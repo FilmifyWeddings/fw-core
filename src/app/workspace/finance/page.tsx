@@ -157,7 +157,18 @@ export default function FinancePage() {
     return [];
   });
 
-  const [auditLogs, setAuditLogs] = useState<FinanceAuditLog[]>([]);
+  const [auditLogs, setAuditLogs] = useState<FinanceAuditLog[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const s = localStorage.getItem('sc_cached_finance_audits');
+        if (s) {
+          const p = JSON.parse(s);
+          if (Array.isArray(p)) return p;
+        }
+      } catch (_) {}
+    }
+    return [];
+  });
   const [loading, setLoading] = useState<boolean>(() => memCachedFinanceRecords.length === 0);
 
   // ─────────────────────────────────────────────────────────────
@@ -201,6 +212,16 @@ export default function FinancePage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'overall_turnover' | 'new_bookings' | 'received' | 'pending' | 'partially_paid' | 'paid' | 'overdue_only' | 'trash'>('all');
   const [historyModalRecord, setHistoryModalRecord] = useState<ClientFinanceRecord | null>(null);
   const financeRecordsRef = React.useRef<ClientFinanceRecord[]>(financeRecords);
+  const fetchSeqRef = React.useRef<number>(0);
+  const lastMutationAtRef = React.useRef<number>(0);
+
+  useEffect(() => {
+    if (auditLogs.length > 0 && typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('sc_cached_finance_audits', JSON.stringify(auditLogs.slice(0, 1000)));
+      } catch (_) {}
+    }
+  }, [auditLogs]);
   const saveTimersRef = React.useRef<Map<string, any>>(new Map());
   const pendingSavesRef = React.useRef<Map<string, ClientFinanceRecord>>(new Map());
 
@@ -780,6 +801,8 @@ export default function FinancePage() {
   // 📥 FETCH FINANCE DATA, AUDIT LOGS, CLIENTS & TEAM
   // ─────────────────────────────────────────────────────────────
   const fetchFinanceData = async () => {
+    const myFetchSeq = ++fetchSeqRef.current;
+    const fetchStartedAt = Date.now();
     if (memCachedFinanceRecords.length === 0) {
       setLoading(true);
     }
@@ -1136,6 +1159,10 @@ export default function FinancePage() {
       }
       deduplicatedRecords.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
 
+      if (myFetchSeq !== fetchSeqRef.current || lastMutationAtRef.current > fetchStartedAt) {
+        console.log('[Finance] Skipping stale fetch overwrite because a newer edit occurred.');
+        return;
+      }
       setFinanceRecords(deduplicatedRecords);
       memCachedFinanceRecords = deduplicatedRecords;
       if (deduplicatedRecords.length > 0) {
@@ -1256,6 +1283,7 @@ export default function FinancePage() {
 
   // Persist finance record changes to Supabase via authenticated server API
   const updateFinanceRecordInDB = async (record: ClientFinanceRecord) => {
+    lastMutationAtRef.current = Date.now();
     try {
       const resolvedWsId = await resolveFinanceWsId();
       if (resolvedWsId === 'ws_demo') return;
@@ -1561,23 +1589,11 @@ export default function FinancePage() {
 
     setFinanceRecords(prev => prev.map(r => (r.id === recordId ? finalUpdated : r)));
 
+    lastMutationAtRef.current = Date.now();
     const prevTimer = saveTimersRef.current.get(recordId);
     if (prevTimer) clearTimeout(prevTimer);
-
-    const isInstantField = field === 'due_date' || field === 'paid_date' || field === 'status' || field === 'payment_mode';
-    if (isInstantField) {
-      pendingSavesRef.current.delete(recordId);
-      updateFinanceRecordInDB(finalUpdated);
-    } else {
-      pendingSavesRef.current.set(recordId, finalUpdated);
-      const t = setTimeout(() => {
-        saveTimersRef.current.delete(recordId);
-        const latest = pendingSavesRef.current.get(recordId);
-        pendingSavesRef.current.delete(recordId);
-        if (latest) updateFinanceRecordInDB(latest);
-      }, 350);
-      saveTimersRef.current.set(recordId, t);
-    }
+    pendingSavesRef.current.delete(recordId);
+    updateFinanceRecordInDB(finalUpdated);
   };
 
   // Handle Deleting a Milestone Step

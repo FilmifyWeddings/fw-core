@@ -245,7 +245,7 @@ export async function GET(req: NextRequest) {
         .select('*')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false })
-        .limit(500),
+        .limit(2000),
     ]);
 
     // Select only needed quotation_documents to load content_json in small chunks (<300ms, zero 57014 timeout)

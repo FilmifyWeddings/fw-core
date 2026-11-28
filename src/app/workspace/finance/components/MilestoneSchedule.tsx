@@ -49,6 +49,20 @@ export function MilestoneSchedule({
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [editingRemarkMilestoneId, setEditingRemarkMilestoneId] = useState<string | null>(null);
   const [remarkDraft, setRemarkDraft] = useState<string>('');
+  const [draftAmounts, setDraftAmounts] = useState<Record<string, string>>({});
+  const commitAmountDraft = (msItem: FinanceMilestoneItem) => {
+    const raw = draftAmounts[msItem.id];
+    if (raw === undefined) return;
+    const nextAmt = Math.max(0, Math.round(Number(raw) || 0));
+    setDraftAmounts(prev => {
+      const copy = { ...prev };
+      delete copy[msItem.id];
+      return copy;
+    });
+    if (nextAmt !== Math.round(Number(msItem.amount) || 0)) {
+      onMilestoneChange(record.id, msItem.id, 'amount', nextAmt);
+    }
+  };
   const milestoneMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -250,9 +264,19 @@ export function MilestoneSchedule({
                     <span className="absolute left-2 top-1.5 text-[10px] text-slate-400 font-bold">₹</span>
                     <input
                       type="number"
-                      value={ms.amount || 0}
+                      value={draftAmounts[ms.id] !== undefined ? draftAmounts[ms.id] : (ms.amount ?? 0)}
                       disabled={isReadOnly}
-                      onChange={(e) => onMilestoneChange(record.id, ms.id, 'amount', Number(e.target.value))}
+                      onFocus={() => setDraftAmounts(prev => ({ ...prev, [ms.id]: String(ms.amount ?? 0) }))}
+                      onChange={(e) => setDraftAmounts(prev => ({ ...prev, [ms.id]: e.target.value }))}
+                      onBlur={() => commitAmountDraft(ms)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        } else if (e.key === 'Escape') {
+                          setDraftAmounts(prev => { const c = { ...prev }; delete c[ms.id]; return c; });
+                          e.currentTarget.blur();
+                        }
+                      }}
                       className={`w-full h-7 pl-4.5 pr-2 bg-white border border-slate-200 rounded-lg text-xs font-sans font-bold [font-variant-numeric:normal] text-slate-900 text-right focus:outline-none focus:border-amber-500 ${isReadOnly ? 'opacity-70 cursor-not-allowed bg-slate-50' : ''}`}
                     />
                   </div>
@@ -481,9 +505,19 @@ export function MilestoneSchedule({
                       <span className="absolute left-1.5 top-1.5 text-[10px] text-slate-400 font-bold">₹</span>
                       <input
                         type="number"
-                        value={ms.amount || ''}
+                        value={draftAmounts[ms.id] !== undefined ? draftAmounts[ms.id] : (ms.amount || '')}
                         disabled={isReadOnly}
-                        onChange={(e) => onMilestoneChange(record.id, ms.id, 'amount', Number(e.target.value))}
+                        onFocus={() => setDraftAmounts(prev => ({ ...prev, [ms.id]: String(ms.amount ?? '') }))}
+                        onChange={(e) => setDraftAmounts(prev => ({ ...prev, [ms.id]: e.target.value }))}
+                        onBlur={() => commitAmountDraft(ms)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          } else if (e.key === 'Escape') {
+                            setDraftAmounts(prev => { const c = { ...prev }; delete c[ms.id]; return c; });
+                            e.currentTarget.blur();
+                          }
+                        }}
                         className={`w-full h-7 pl-4 pr-1.5 text-xs font-sans font-bold [font-variant-numeric:normal] text-slate-900 bg-slate-50 border border-slate-200 rounded-md outline-none text-right focus:bg-white focus:border-amber-500 ${isReadOnly ? 'opacity-70 cursor-not-allowed' : ''}`}
                       />
                     </div>

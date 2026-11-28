@@ -36,6 +36,14 @@ export default function MilestoneStepDropdown({
   const [newInputText, setNewInputText] = useState('');
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [isCustomInline, setIsCustomInline] = useState(false);
+  const [draftCustomName, setDraftCustomName] = useState(value || '');
+  useEffect(() => {
+    setDraftCustomName(value || '');
+  }, [value]);
+  const commitCustomName = () => {
+    const clean = draftCustomName.trim();
+    if (clean && clean !== value) onChange(clean);
+  };
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Close dropdown on outside click
@@ -100,8 +108,18 @@ export default function MilestoneStepDropdown({
         <div className="flex items-center gap-1">
           <input
             type="text"
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
+            value={draftCustomName}
+            onChange={(e) => setDraftCustomName(e.target.value)}
+            onBlur={commitCustomName}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitCustomName();
+                setIsCustomInline(false);
+              } else if (e.key === 'Escape') {
+                setDraftCustomName(value || '');
+                setIsCustomInline(false);
+              }
+            }}
             placeholder="Type milestone name..."
             autoFocus
             className="w-full h-6.5 px-2 bg-white border border-amber-400 rounded-lg text-xs font-bold text-slate-900 focus:outline-none"
