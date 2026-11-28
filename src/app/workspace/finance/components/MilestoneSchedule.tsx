@@ -89,6 +89,27 @@ export function MilestoneSchedule({
     return milestones;
   }, [milestones, isDatePendingFilter, showAllSteps, startDate, endDate]);
 
+  const isFilterHighlightActive = Boolean((statusFilter && statusFilter !== 'all' && statusFilter !== 'trash') || startDate || endDate);
+  const isMilestoneMatchedByFilter = (m: FinanceMilestoneItem, idx: number): boolean => {
+    if (!isFilterHighlightActive) return true;
+    const mPaid = m.status === 'completed' || m.status === 'paid' || (m.status as string) === 'Completed';
+    const pDate = String(m.paid_date || (m as any).paidDate || (m as any).payment_date || m.due_date || '').slice(0, 10);
+    const dDate = String(m.due_date || '').slice(0, 10);
+    const inRange = (dt: string) => {
+      if (!startDate && !endDate) return true;
+      if (!dt) return false;
+      if (startDate && dt < startDate) return false;
+      if (endDate && dt > endDate) return false;
+      return true;
+    };
+    if (statusFilter === 'new_bookings') return idx === 0 && mPaid && inRange(pDate);
+    if (statusFilter === 'paid' || statusFilter === 'received') return mPaid && inRange(pDate);
+    if (statusFilter === 'pending') return !mPaid && inRange(dDate);
+    if (statusFilter === 'overdue_only') return !mPaid && Boolean(dDate && dDate < todayStr);
+    if (startDate || endDate) return mPaid ? inRange(pDate) : inRange(dDate);
+    return true;
+  };
+
   return (
     <div className="space-y-3">
       {/* Header with Add Step */}
@@ -172,8 +193,13 @@ export function MilestoneSchedule({
             </div>
           )}
 
+
+
+
           {/* Milestone Rows */}
-          {visibleMilestones.map((ms) => {
+          {visibleMilestones.map((ms, msIdx) => {
+            const isHighlighted = isFilterHighlightActive && isMilestoneMatchedByFilter(ms, msIdx);
+            const isDimmed = isFilterHighlightActive && !isHighlighted;
             const isPaid = ms.status === 'completed' || ms.status === 'paid' || (ms.status as string) === 'Completed';
             const isOverdue = !isPaid && ms.due_date && ms.due_date < todayStr;
             const overdueDays = isOverdue 
@@ -184,8 +210,12 @@ export function MilestoneSchedule({
               <div key={ms.id}>
                 {/* 💻 Tablet & Desktop Row (>= sm) */}
                 <div
-                  className={`hidden sm:flex items-center gap-2 p-1.5 sm:p-2 rounded-xl transition border text-xs ${
-                    isPaid
+                  className={`hidden sm:flex items-center gap-2 p-1.5 sm:p-2 rounded-xl transition-all border text-xs ${
+                    isHighlighted
+                      ? 'bg-amber-50/90 border-amber-400 ring-2 ring-amber-400/70 shadow-sm animate-[pulse_2.2s_ease-in-out_infinite]'
+                      : isDimmed
+                      ? 'opacity-50 hover:opacity-100 border-slate-100 bg-slate-50/40'
+                      : isPaid
                       ? 'bg-emerald-50/30 border-emerald-100'
                       : isOverdue
                       ? 'bg-rose-50/30 border-rose-200'

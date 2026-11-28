@@ -9,6 +9,134 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const financeGetCache = new Map<string, { payload: any; ts: number }>();
 const FINANCE_CACHE_TTL_MS = 8000;
 
+function normalizeIsoDate(raw: any): string | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const ocMatch = s.match(/^(\d{1,2})\s*-\s*OC/i);
+  if (ocMatch) return `2026-10-${ocMatch[1].padStart(2, '0')}`;
+  const m = s.match(/^(\d{1,2})\s*[-/\s]\s*([A-Za-z]{3,9})\s*[-/\s]\s*(\d{2,4})$/);
+  if (m) {
+    const months: Record<string, string> = {
+      jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+      jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+    };
+    const mo = months[m[2].toLowerCase().slice(0, 3)];
+    if (mo) {
+      const yr = m[3].length === 2 ? '20' + m[3] : m[3];
+      return `${yr}-${mo}-${m[1].padStart(2, '0')}`;
+    }
+  }
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  return s;
+}
+
+function sanitizeMilestones(list: any[]): any[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((m: any) => ({
+    ...m,
+    due_date: normalizeIsoDate(m?.due_date ?? m?.dueDate ?? m?.date) ?? null,
+    paid_date: normalizeIsoDate(m?.paid_date ?? m?.paidDate ?? m?.payment_date) ?? null,
+  }));
+}
+
+function isMsPaid(m: any): boolean {
+  const st = String(m?.status || '').toLowerCase();
+  return st === 'completed' || st === 'paid';
+}
+
+function buildFinanceAuditDiffs(prev: any, next: any, clientName: string, clientId: string, wsId: string, actor: string) {
+  const logs: any[] = [];
+  const nowIso = new Date().toISOString();
+  const pushLog = (log_type: 'INCOME' | 'EXPENSE' | 'ADJUSTMENT', amount: number, description: string, payment_mode: string | null = null) => {
+    logs.push({
+      workspace_id: wsId,
+      user_id: wsId,
+      client_id: UUID_RE.test(clientId) ? clientId : null,
+      client_name: clientName || null,
+      log_type,
+      amount: Math.round(amount || 0),
+      actor_name: actor || 'Studio Admin',
+      description,
+      payment_mode,
+      created_at: nowIso,
+    });
+  };
+
+  if (!prev) {
+    pushLog('ADJUSTMENT', next.final_total_amount, `Created finance record for ${clientName}: Package ₹${Number(next.final_total_amount || 0).toLocaleString('en-IN')}`);
+    return logs;
+  }
+
+  const priceFields: Array<[string, string]> = [
+    ['base_package_price', 'Base Package'],
+    ['discount_amount', 'Discount'],
+    ['accommodation_charges', 'Accommodation'],
+    ['travel_charges', 'Travel'],
+    ['additional_charges', 'Editing/Additional'],
+    ['gst_rate', 'GST %'],
+    ['final_total_amount', 'Total Package'],
+  ];
+  const priceChanges: string[] = [];
+  for (const [k, label] of priceFields) {
+    const ov = Number(prev[k] || 0);
+    const nv = Number(next[k] || 0);
+    if (ov !== nv) {
+      priceChanges.push(k === 'gst_rate' ? `${label}: ${ov}% → ${nv}%` : `${label}: ₹${ov.toLocaleString('en-IN')} → ₹${nv.toLocaleString('en-IN')}`);
+    }
+  }
+  if (priceChanges.length > 0) {
+    pushLog('ADJUSTMENT', Math.abs(Number(next.final_total_amount || 0) - Number(prev.final_total_amount || 0)), `Updated Pricing (${clientName}): ${priceChanges.join(' | ')}`);
+  }
+
+  const prevMs = Array.isArray(prev.milestones) ? prev.milestones : [];
+  const nextMs = Array.isArray(next.milestones) ? next.milestones : [];
+  const prevById = new Map<string, any>();
+  prevMs.forEach((m: any, i: number) => prevById.set(String(m.id || `idx_${i}`), m));
+  const nextIds = new Set(nextMs.map((m: any, i: number) => String(m.id || `idx_${i}`)));
+
+  nextMs.forEach((nm: any, i: number) => {
+    const key = String(nm.id || `idx_${i}`);
+    const pm = prevById.get(key);
+    const stepName = nm.step_name || nm.title || `Step ${i + 1}`;
+    const nAmt = Number(nm.amount || 0);
+    if (!pm) {
+      pushLog(isMsPaid(nm) ? 'INCOME' : 'ADJUSTMENT', nAmt, `Added step "${stepName}" for ${clientName}: ₹${nAmt.toLocaleString('en-IN')} (Due: ${nm.due_date || 'N/A'})`, nm.payment_mode || null);
+      return;
+    }
+    const pName = pm.step_name || pm.title || `Step ${i + 1}`;
+    const pAmt = Number(pm.amount || 0);
+    const wasPaid = isMsPaid(pm);
+    const nowPaid = isMsPaid(nm);
+    if (!wasPaid && nowPaid) {
+      pushLog('INCOME', nAmt, `Marked "${stepName}" PAID for ${clientName}: ₹${nAmt.toLocaleString('en-IN')} (${nm.payment_mode || 'UPI'}, Date: ${nm.paid_date || nowIso.slice(0, 10)})`, nm.payment_mode || null);
+    } else if (wasPaid && !nowPaid) {
+      pushLog('ADJUSTMENT', nAmt, `Reverted "${stepName}" Paid → Pending for ${clientName}: ₹${nAmt.toLocaleString('en-IN')}`, nm.payment_mode || null);
+    }
+    const edits: string[] = [];
+    if (pName !== stepName) edits.push(`Name: "${pName}" → "${stepName}"`);
+    if (pAmt !== nAmt) edits.push(`Amount: ₹${pAmt.toLocaleString('en-IN')} → ₹${nAmt.toLocaleString('en-IN')}`);
+    if ((pm.due_date || '') !== (nm.due_date || '')) edits.push(`Due Date: ${pm.due_date || 'None'} → ${nm.due_date || 'None'}`);
+    if ((pm.paid_date || '') !== (nm.paid_date || '') && wasPaid && nowPaid) edits.push(`Paid Date: ${pm.paid_date || 'None'} → ${nm.paid_date || 'None'}`);
+    if (edits.length > 0) {
+      pushLog('ADJUSTMENT', Math.abs(nAmt - pAmt), `Edited step "${stepName}" (${clientName}): ${edits.join(' | ')}`, nm.payment_mode || null);
+    }
+  });
+
+  prevMs.forEach((pm: any, i: number) => {
+    const key = String(pm.id || `idx_${i}`);
+    if (!nextIds.has(key)) {
+      const pName = pm.step_name || pm.title || `Step ${i + 1}`;
+      pushLog('ADJUSTMENT', Number(pm.amount || 0), `Removed step "${pName}" from ${clientName}: ₹${Number(pm.amount || 0).toLocaleString('en-IN')}`);
+    }
+  });
+
+  return logs;
+}
+
+
 async function fetchPagedClients(wsId: string) {
   let out: any[] = [];
   let from = 0;
@@ -112,7 +240,7 @@ export async function GET(req: NextRequest) {
         .select('*')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false })
-        .limit(150),
+        .limit(500),
     ]);
 
     // Select only needed quotation_documents to load content_json in small chunks (<300ms, zero 57014 timeout)
@@ -278,6 +406,22 @@ export async function POST(req: NextRequest) {
         }
       }
       const nowIso = new Date().toISOString();
+      const sanitizedMs = sanitizeMilestones(Array.isArray(r.milestones) ? r.milestones : []);
+      const computedReceived = sanitizedMs.length > 0
+        ? Math.round(sanitizedMs.filter(isMsPaid).reduce((s, m) => s + (Number(m.amount) || 0), 0))
+        : Math.round(Number(r.received_amount) || 0);
+      const finalTotalAmt = Math.round(Number(r.final_total_amount) || 0);
+      const computedPending = Math.max(0, finalTotalAmt - computedReceived);
+      const hasAnyUnpaidMs = sanitizedMs.some((m) => !isMsPaid(m));
+      const strictStatus =
+        finalTotalAmt === 0 && computedReceived === 0 && sanitizedMs.length === 0
+          ? 'unsettled'
+          : !hasAnyUnpaidMs && computedPending === 0 && finalTotalAmt > 0
+          ? 'paid'
+          : computedReceived > 0
+          ? 'partially_paid'
+          : 'pending';
+
       const payload: any = {
         user_id: effectiveWsId,
         workspace_id: effectiveWsId,
@@ -290,19 +434,20 @@ export async function POST(req: NextRequest) {
         subtotal_amount: Math.round(Number(r.subtotal_amount) || 0),
         gst_rate: Number(r.gst_rate) || 0,
         gst_amount: Math.round(Number(r.gst_amount) || 0),
-        final_total_amount: Math.round(Number(r.final_total_amount) || 0),
-        received_amount: Math.round(Number(r.received_amount) || 0),
-        pending_amount: Math.round(Number(r.pending_amount) || 0),
-        payment_status: r.payment_status || 'pending',
-        milestones: Array.isArray(r.milestones) ? r.milestones : [],
+        final_total_amount: finalTotalAmt,
+        received_amount: computedReceived,
+        pending_amount: computedPending,
+        payment_status: strictStatus,
+        milestones: sanitizedMs,
         updated_at: nowIso,
       };
 
-      const { data: existingCfr } = await supabaseAdmin
-        .from('client_finance_records')
-        .select('id')
-        .eq('client_id', clientId)
-        .maybeSingle();
+      const [{ data: existingCfr }, { data: wcInfo }] = await Promise.all([
+        supabaseAdmin.from('client_finance_records').select('*').eq('client_id', clientId).maybeSingle(),
+        UUID_RE.test(clientId)
+          ? supabaseAdmin.from('workspace_clients').select('name').eq('id', clientId).maybeSingle()
+          : Promise.resolve({ data: null }),
+      ]);
 
       if (existingCfr) {
         const { error: updErr } = await supabaseAdmin
@@ -329,7 +474,20 @@ export async function POST(req: NextRequest) {
         if (wcErr) throw wcErr;
       }
 
-      return NextResponse.json({ success: true });
+      let insertedAuditEntries: any[] = [];
+      try {
+        const cName = wcInfo?.name || r?.client?.name || 'Client';
+        const actor = body.actor_name || auth.userEmail || 'Studio Admin';
+        const diffs = buildFinanceAuditDiffs(existingCfr, payload, cName, clientId, effectiveWsId, actor);
+        if (diffs.length > 0) {
+          const { data: insAudits } = await supabaseAdmin.from('finance_audit_logs').insert(diffs).select('*');
+          if (insAudits) insertedAuditEntries = insAudits;
+        }
+      } catch (auditErr) {
+        console.warn('[finance upsert_record] audit diff log skipped:', auditErr);
+      }
+
+      return NextResponse.json({ success: true, auditEntries: insertedAuditEntries });
     }
 
     if (action === 'assign_team') {
@@ -339,7 +497,7 @@ export async function POST(req: NextRequest) {
 
       const { data: curWc } = await supabaseAdmin
         .from('workspace_clients')
-        .select('custom_data')
+        .select('name, handled_by, custom_data')
         .eq('id', clientId)
         .maybeSingle();
 
@@ -357,6 +515,24 @@ export async function POST(req: NextRequest) {
         .update({ handled_by: memberName || null, updated_at: nowIso })
         .eq('client_id', clientId);
       if (cfrErr) throw cfrErr;
+
+      try {
+        const prevHandler = curWc?.handled_by || (curWc?.custom_data as any)?.handled_by || 'Unassigned';
+        const nextHandler = memberName || 'Unassigned';
+        if (prevHandler !== nextHandler) {
+          await supabaseAdmin.from('finance_audit_logs').insert([{
+            workspace_id: effectiveWsId,
+            user_id: effectiveWsId,
+            client_id: UUID_RE.test(clientId) ? clientId : null,
+            client_name: curWc?.name || null,
+            log_type: 'ADJUSTMENT',
+            amount: 0,
+            actor_name: body.actor_name || auth.userEmail || 'Studio Admin',
+            description: `Handled By changed for ${curWc?.name || 'Client'}: "${prevHandler}" → "${nextHandler}"`,
+            created_at: nowIso,
+          }]);
+        }
+      } catch (_) {}
 
       return NextResponse.json({ success: true });
     }

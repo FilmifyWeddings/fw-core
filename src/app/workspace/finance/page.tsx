@@ -198,7 +198,8 @@ export default function FinancePage() {
   // ─────────────────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'overall_turnover' | 'received' | 'pending' | 'partially_paid' | 'paid' | 'overdue_only' | 'trash'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'overall_turnover' | 'new_bookings' | 'received' | 'pending' | 'partially_paid' | 'paid' | 'overdue_only' | 'trash'>('all');
+  const [historyModalRecord, setHistoryModalRecord] = useState<ClientFinanceRecord | null>(null);
   
   const trashedFinanceCount = useMemo(() => {
     return financeRecords.filter(rec => 
@@ -944,65 +945,45 @@ export default function FinancePage() {
         }
 
         if (existing) {
-          const rawBase = hasFinalQuotation && linkedFinalQuote
-            ? (linkedFinalQuote.base_package_price || linkedFinalQuote.subtotal_amount)
-            : (Number(existing.base_package_price) > 0 ? Math.max(0, Math.round(Number(existing.base_package_price))) : 0);
-          const discount = hasFinalQuotation && linkedFinalQuote
-            ? (linkedFinalQuote.discount_amount || 0)
-            : (Number(existing.discount_amount) > 0 ? Math.max(0, Math.round(Number(existing.discount_amount))) : 0);
-          const accommodation = hasFinalQuotation && linkedFinalQuote
-            ? (linkedFinalQuote.accommodation_charges || 0)
-            : (Number(existing.accommodation_charges) > 0 ? Math.max(0, Math.round(Number(existing.accommodation_charges))) : 0);
-          const travel = hasFinalQuotation && linkedFinalQuote
-            ? (linkedFinalQuote.travel_charges || 0)
-            : (Number(existing.travel_charges) > 0 ? Math.max(0, Math.round(Number(existing.travel_charges))) : 0);
-          const additional = hasFinalQuotation && linkedFinalQuote
-            ? (linkedFinalQuote.additional_charges || 0)
-            : (Number(existing.additional_charges) > 0 ? Math.max(0, Math.round(Number(existing.additional_charges))) : 0);
+          // SINGLE SOURCE OF TRUTH: client_finance_records (existing) NEVER gets overwritten by old Quotation!
+          // Quotation only seeds pricing/milestones when Finance has none saved yet.
+          const hasSavedPricing = Number(existing.final_total_amount) > 0 || Number(existing.base_package_price) > 0;
+          const rawBase = hasSavedPricing
+            ? (Number(existing.base_package_price) > 0 ? Math.max(0, Math.round(Number(existing.base_package_price))) : 0)
+            : (hasFinalQuotation && linkedFinalQuote ? (linkedFinalQuote.base_package_price || linkedFinalQuote.subtotal_amount) : 0);
+          const discount = hasSavedPricing
+            ? (Number(existing.discount_amount) > 0 ? Math.max(0, Math.round(Number(existing.discount_amount))) : 0)
+            : (hasFinalQuotation && linkedFinalQuote ? (linkedFinalQuote.discount_amount || 0) : 0);
+          const accommodation = hasSavedPricing
+            ? (Number(existing.accommodation_charges) > 0 ? Math.max(0, Math.round(Number(existing.accommodation_charges))) : 0)
+            : (hasFinalQuotation && linkedFinalQuote ? (linkedFinalQuote.accommodation_charges || 0) : 0);
+          const travel = hasSavedPricing
+            ? (Number(existing.travel_charges) > 0 ? Math.max(0, Math.round(Number(existing.travel_charges))) : 0)
+            : (hasFinalQuotation && linkedFinalQuote ? (linkedFinalQuote.travel_charges || 0) : 0);
+          const additional = hasSavedPricing
+            ? (Number(existing.additional_charges) > 0 ? Math.max(0, Math.round(Number(existing.additional_charges))) : 0)
+            : (hasFinalQuotation && linkedFinalQuote ? (linkedFinalQuote.additional_charges || 0) : 0);
           const subtotal = Math.max(0, rawBase - discount + accommodation + travel + additional);
-          const gstRate = hasFinalQuotation && linkedFinalQuote
-            ? (linkedFinalQuote.gst_rate || 0)
-            : (Number(existing.gst_rate) > 0 ? Number(existing.gst_rate) : 0);
+          const gstRate = hasSavedPricing
+            ? (Number(existing.gst_rate) > 0 ? Number(existing.gst_rate) : 0)
+            : (hasFinalQuotation && linkedFinalQuote ? (linkedFinalQuote.gst_rate || 0) : 0);
           const gstAmount = Math.round((subtotal * gstRate) / 100);
-          const finalTotal = hasFinalQuotation && linkedFinalQuote
-            ? linkedFinalQuote.final_total_amount
-            : (Number(existing.final_total_amount) > 0 ? Number(existing.final_total_amount) : (subtotal + gstAmount));
+          const finalTotal = hasSavedPricing
+            ? (Number(existing.final_total_amount) > 0 ? Number(existing.final_total_amount) : (subtotal + gstAmount))
+            : (hasFinalQuotation && linkedFinalQuote ? linkedFinalQuote.final_total_amount : (subtotal + gstAmount));
 
           let mergedMilestones: FinanceMilestoneItem[] = [];
-          if (hasFinalQuotation && Array.isArray(linkedFinalQuote?.milestones) && linkedFinalQuote.milestones.length > 0) {
-            const existingCompletedMap = new Map<string, any>();
-            if (Array.isArray(existing.milestones)) {
-              existing.milestones.forEach((m: any, idx: number) => {
-                if (m.status === 'completed' || m.status === 'paid') {
-                  const keyName = String(m.step_name || m.title || '').trim().toLowerCase();
-                  if (keyName) existingCompletedMap.set(keyName, m);
-                  existingCompletedMap.set(`idx_${idx}`, m);
-                }
-              });
-            }
-
-            mergedMilestones = linkedFinalQuote.milestones.map((qm: any, idx: number) => {
-              const qKey = String(qm.step_name || qm.title || '').trim().toLowerCase();
-              const existingDone = existingCompletedMap.get(qKey) || existingCompletedMap.get(`idx_${idx}`);
-              if (existingDone) {
-                return {
-                  ...qm,
-                  status: 'completed' as const,
-                  paid_date: existingDone.paid_date || qm.paid_date || new Date().toISOString().split('T')[0],
-                  payment_mode: existingDone.payment_mode || qm.payment_mode || 'UPI'
-                };
-              }
-              return qm;
-            });
-          } else if (Array.isArray(existing.milestones) && existing.milestones.length > 0) {
+          if (Array.isArray(existing.milestones) && existing.milestones.length > 0) {
             mergedMilestones = existing.milestones;
+          } else if (hasFinalQuotation && Array.isArray(linkedFinalQuote?.milestones) && linkedFinalQuote.milestones.length > 0) {
+            mergedMilestones = linkedFinalQuote.milestones;
           }
 
           const calculatedCompletedTotal = mergedMilestones
-            .filter(m => m.status === 'completed')
+            .filter(m => m.status === 'completed' || m.status === 'paid' || (m.status as string) === 'Completed')
             .reduce((sum, m) => sum + (Number(m.amount) || 0), 0);
           const received = Math.max(0, Math.round(
-            calculatedCompletedTotal > 0
+            mergedMilestones.length > 0
               ? calculatedCompletedTotal
               : (Number(existing.received_amount) || Number(c.paid_amount) || (hasFinalQuotation ? linkedFinalQuote!.received_amount : 0) || 0)
           ));
@@ -1034,7 +1015,7 @@ export default function FinancePage() {
             final_total_amount: finalTotal,
             received_amount: received,
             pending_amount: pending,
-            payment_status: (!hasFinalQuotation && finalTotal === 0 && received === 0) ? 'unsettled' : (pending === 0 && finalTotal > 0 ? 'paid' : received > 0 ? 'partially_paid' : 'pending'),
+            payment_status: (!hasFinalQuotation && finalTotal === 0 && received === 0 && mergedMilestones.length === 0) ? 'unsettled' : (pending === 0 && finalTotal > 0 && !mergedMilestones.some(m => m.status !== 'completed' && m.status !== 'paid') ? 'paid' : received > 0 ? 'partially_paid' : 'pending'),
             milestones: mergedMilestones
           });
         } else {
@@ -1266,14 +1247,18 @@ export default function FinancePage() {
       const resolvedWsId = await resolveFinanceWsId();
       if (resolvedWsId === 'ws_demo') return;
 
-      await authFetchJson('/api/workspace/finance', {
+      const res = await authFetchJson('/api/workspace/finance', {
         method: 'POST',
         body: JSON.stringify({
           action: 'upsert_record',
           workspace_id: resolvedWsId,
+          actor_name: userName || userEmail || 'Studio Admin',
           record,
         }),
       });
+      if (Array.isArray(res?.auditEntries) && res.auditEntries.length > 0) {
+        setAuditLogs(prev => [...res.auditEntries, ...prev]);
+      }
     } catch (e: any) {
       console.error('Error updating finance record in DB:', e);
       alert('Failed to save finance update: ' + (e?.message || 'Please check your connection and try again.'));
@@ -2582,10 +2567,24 @@ export default function FinancePage() {
         return true;
       }
 
+      if (statusFilter === 'new_bookings') {
+        if (milestones.length === 0) return false;
+        const firstStep = milestones.find(m => (m as any).step_number === 1 || (m as any).step === 1) || milestones[0];
+        if (!firstStep || !isMilestonePaid(firstStep)) return false;
+        if (isDateActive) {
+          const firstPaidDate = firstStep.paid_date || (firstStep as any).paidDate || (firstStep as any).payment_date || firstStep.due_date;
+          if (!isInRange(firstPaidDate)) return false;
+        }
+        return true;
+      }
+
       if (statusFilter === 'paid') {
-        const isFullyPaid = rec.payment_status === 'paid' || 
+        const hasUnpaidStep = milestones.some(m => !isMilestonePaid(m));
+        const isFullyPaid = !hasUnpaidStep && (
+          rec.payment_status === 'paid' || 
           (Number(rec.final_total_amount) > 0 && Number(rec.pending_amount) <= 0) ||
-          (milestones.length > 0 && milestones.every(m => isMilestonePaid(m)));
+          (milestones.length > 0 && milestones.every(m => isMilestonePaid(m)))
+        );
         if (!isFullyPaid) return false;
 
         if (isDateActive) {
@@ -3821,6 +3820,7 @@ export default function FinancePage() {
                   onAssignTeamMember={handleAssignTeamMember}
                   onAddNewTeamMember={handleAddNewTeamMember}
                   onOpenPricingEditModal={handleOpenPricingEditModal}
+                  onOpenHistory={(rec) => setHistoryModalRecord(rec)}
                   onOpenRecordPayment={(rec) => setShowRecordPaymentModal({ open: true, client: rec.client || undefined, financeRecord: rec })}
                   onOpenInvoiceModal={(rec) => setShowInvoiceModal({ open: true, client: rec.client || undefined, financeRecord: rec })}
                   onOpenCompletePaymentModal={handleOpenCompletePaymentModal}
@@ -5087,6 +5087,83 @@ export default function FinancePage() {
         </div>
       )}
 
+
+      {/* Per-Card Point-to-Point Finance History Modal */}
+      {historyModalRecord && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs" onClick={() => setHistoryModalRecord(null)}>
+          <div className="w-full max-w-2xl bg-white rounded-3xl border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <div>
+                <h3 className="text-sm sm:text-base font-black text-slate-900">
+                  Finance History — {historyModalRecord.client?.name || 'Client'}
+                </h3>
+                <p className="text-[11px] text-slate-500 font-medium">
+                  Point-to-point audit trail of every payment, pricing, step, date &amp; handler change
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryModalRecord(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">
+              {(() => {
+                const cardLogs = auditLogs.filter(
+                  (l) =>
+                    (l.client_id && l.client_id === historyModalRecord.client_id) ||
+                    (l.client_name &&
+                      historyModalRecord.client?.name &&
+                      l.client_name.toLowerCase() === historyModalRecord.client.name.toLowerCase())
+                );
+                if (cardLogs.length === 0) {
+                  return (
+                    <div className="py-12 text-center text-xs text-slate-400 font-medium">
+                      No history entries recorded for this card yet. Future edits (amounts, dates, status, steps, handler) will appear here automatically.
+                    </div>
+                  );
+                }
+                return cardLogs.map((l) => (
+                  <div key={l.id} className="p-3 rounded-2xl border border-slate-200/80 bg-slate-50/50 flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
+                          l.log_type === 'INCOME'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : l.log_type === 'EXPENSE'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {l.log_type}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-600">{l.actor_name || 'Studio Admin'}</span>
+                        {l.payment_mode && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-500 font-bold">
+                            {l.payment_mode}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-slate-800 leading-relaxed">{l.description}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      {Number(l.amount || 0) > 0 && (
+                        <div className="text-xs font-black font-mono text-slate-900">
+                          ₹{Number(l.amount).toLocaleString('en-IN')}
+                        </div>
+                      )}
+                      <div className="text-[10px] text-slate-400 font-medium mt-0.5">
+                        {l.created_at ? new Date(l.created_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                      </div>
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

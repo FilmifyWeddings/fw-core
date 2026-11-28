@@ -10,6 +10,7 @@ import {
   ChevronUp,
   ChevronDown,
   MoreVertical,
+  History,
   UserCheck,
   Check,
   X,
@@ -45,6 +46,7 @@ interface ClientFinanceCardProps {
   onRestoreRecord?: (record: ClientFinanceRecord) => void;
   onPermanentDelete?: (record: ClientFinanceRecord) => void;
   statusFilter?: string;
+  onOpenHistory?: (record: ClientFinanceRecord) => void;
   startDate?: string;
   endDate?: string;
   revenueTypeFilter?: 'ALL' | 'NEW_BOOKING' | 'DUE_BALANCE';
@@ -114,6 +116,7 @@ export function ClientFinanceCard({
   onRestoreRecord,
   onPermanentDelete,
   statusFilter,
+  onOpenHistory,
   startDate,
   endDate,
   revenueTypeFilter = 'ALL',
@@ -512,6 +515,20 @@ export function ClientFinanceCard({
                         >
                           <Pencil className="w-3.5 h-3.5 text-slate-500" />
                           <span>Edit Pricing Breakdown</span>
+                        </button>
+                      )}
+
+                      {onOpenHistory && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenu(false);
+                            onOpenHistory(record);
+                          }}
+                          className="w-full px-3 py-2 text-left text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 cursor-pointer font-bold"
+                        >
+                          <History className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>Card History</span>
                         </button>
                       )}
 

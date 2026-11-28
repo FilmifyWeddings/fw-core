@@ -712,6 +712,7 @@ export function FinanceFiltersModal({
                 >
                   <option value="all">⚡ All Status</option>
                   <option value="overall_turnover">📈 Overall Turnover</option>
+                  <option value="new_bookings">🆕 New Bookings (1st Step Paid)</option>
                   <option value="received">💰 Payment Received</option>
                   <option value="paid">✅ Fully Paid</option>
                   <option value="pending">⏳ Pending Due</option>
