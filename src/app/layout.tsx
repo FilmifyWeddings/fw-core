@@ -206,6 +206,36 @@ export default function RootLayout({
                       document.cookie = 'supabase.auth.token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
                     }
                   } catch (_) {}
+                
+                  // 4. Auto-recover from stale chunk / CSS 404 errors (loop-protected: max 1 reload per 10s)
+                  var triggerChunkRecover = function() {
+                    try {
+                      var now = Date.now();
+                      var last = Number(sessionStorage.getItem('sc_chunk_reload_ts') || '0');
+                      if (now - last > 10000) {
+                        sessionStorage.setItem('sc_chunk_reload_ts', String(now));
+                        var url = new URL(window.location.href);
+                        url.searchParams.set('_r', String(now));
+                        window.location.replace(url.toString());
+                      }
+                    } catch (_) {}
+                  };
+                  window.addEventListener('error', function(ev) {
+                    var msg = (ev && ev.message) || '';
+                    var target = ev && ev.target;
+                    var isAssetErr = target && (target.tagName === 'SCRIPT' || (target.tagName === 'LINK' && target.rel === 'stylesheet'));
+                    if (isAssetErr || /ChunkLoadError|Loading chunk|Loading CSS chunk/i.test(msg)) {
+                      triggerChunkRecover();
+                    }
+                  }, true);
+                  window.addEventListener('unhandledrejection', function(ev) {
+                    var reason = ev && ev.reason;
+                    var msg = (reason && (reason.message || String(reason))) || '';
+                    if (/ChunkLoadError|Loading chunk|Loading CSS chunk|Failed to fetch dynamically imported module/i.test(msg)) {
+                      triggerChunkRecover();
+                    }
+                  });
+
                 } catch(e){}
               })();
             `,
@@ -220,7 +250,7 @@ export default function RootLayout({
         <QueryProvider>
         <WorkspaceProvider>
           <WorkspaceDataProvider>
-            <Suspense fallback={<div className="min-h-screen w-full bg-zinc-50 dark:bg-[#070708]" />}>
+            <Suspense fallback={<div className="min-h-screen w-full bg-zinc-50 dark:bg-[#070708] flex items-center justify-center text-xs font-bold text-zinc-400">Loading StudioCore...</div>}>
               {process.env.NODE_ENV === 'production' ? (
                 <VersionGuard>
                   <SidebarLayout>{children}</SidebarLayout>
