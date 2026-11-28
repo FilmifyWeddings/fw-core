@@ -52,6 +52,7 @@ function buildFinanceAuditDiffs(prev: any, next: any, clientName: string, client
   const nowIso = new Date().toISOString();
   const pushLog = (log_type: 'INCOME' | 'EXPENSE' | 'ADJUSTMENT', amount: number, description: string, payment_mode: string | null = null) => {
     logs.push({
+      id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
       workspace_id: wsId,
       user_id: wsId,
       client_id: UUID_RE.test(clientId) ? clientId : null,
@@ -120,6 +121,10 @@ function buildFinanceAuditDiffs(prev: any, next: any, clientName: string, client
     if (pAmt !== nAmt) edits.push(`Amount: ₹${pAmt.toLocaleString('en-IN')} → ₹${nAmt.toLocaleString('en-IN')}`);
     if ((pm.due_date || '') !== (nm.due_date || '')) edits.push(`Due Date: ${pm.due_date || 'None'} → ${nm.due_date || 'None'}`);
     if ((pm.paid_date || '') !== (nm.paid_date || '') && wasPaid && nowPaid) edits.push(`Paid Date: ${pm.paid_date || 'None'} → ${nm.paid_date || 'None'}`);
+    const pNote = String(pm.remarks ?? pm.notes ?? '').trim();
+    const nNote = String(nm.remarks ?? nm.notes ?? '').trim();
+    if (pNote !== nNote) edits.push(`Note: "${pNote || 'None'}" → "${nNote || 'None'}"`);
+    if ((pm.payment_mode || '') !== (nm.payment_mode || '') && nowPaid) edits.push(`Mode: ${pm.payment_mode || 'None'} → ${nm.payment_mode || 'None'}`);
     if (edits.length > 0) {
       pushLog('ADJUSTMENT', Math.abs(nAmt - pAmt), `Edited step "${stepName}" (${clientName}): ${edits.join(' | ')}`, nm.payment_mode || null);
     }
@@ -520,7 +525,8 @@ export async function POST(req: NextRequest) {
         const prevHandler = curWc?.handled_by || (curWc?.custom_data as any)?.handled_by || 'Unassigned';
         const nextHandler = memberName || 'Unassigned';
         if (prevHandler !== nextHandler) {
-          await supabaseAdmin.from('finance_audit_logs').insert([{
+          const { data: teamAudit } = await supabaseAdmin.from('finance_audit_logs').insert([{
+            id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
             workspace_id: effectiveWsId,
             user_id: effectiveWsId,
             client_id: UUID_RE.test(clientId) ? clientId : null,
@@ -530,7 +536,8 @@ export async function POST(req: NextRequest) {
             actor_name: body.actor_name || auth.userEmail || 'Studio Admin',
             description: `Handled By changed for ${curWc?.name || 'Client'}: "${prevHandler}" → "${nextHandler}"`,
             created_at: nowIso,
-          }]);
+          }]).select('*').maybeSingle();
+          if (teamAudit) (globalThis as any).__lastTeamAudit = teamAudit;
         }
       } catch (_) {}
 
@@ -695,6 +702,7 @@ export async function POST(req: NextRequest) {
       const { data, error } = await supabaseAdmin
         .from('finance_audit_logs')
         .insert([{
+          id: l.id || `log_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
           workspace_id: effectiveWsId,
           user_id: effectiveWsId,
           client_id: UUID_RE.test(String(l.client_id || '')) ? l.client_id : null,

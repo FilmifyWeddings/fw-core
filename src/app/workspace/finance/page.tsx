@@ -200,6 +200,19 @@ export default function FinancePage() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'overall_turnover' | 'new_bookings' | 'received' | 'pending' | 'partially_paid' | 'paid' | 'overdue_only' | 'trash'>('all');
   const [historyModalRecord, setHistoryModalRecord] = useState<ClientFinanceRecord | null>(null);
+  const financeRecordsRef = React.useRef<ClientFinanceRecord[]>(financeRecords);
+  const saveTimersRef = React.useRef<Map<string, any>>(new Map());
+  const pendingSavesRef = React.useRef<Map<string, ClientFinanceRecord>>(new Map());
+
+  useEffect(() => {
+    financeRecordsRef.current = financeRecords;
+    if (financeRecords.length > 0 && typeof window !== 'undefined') {
+      memCachedFinanceRecords = financeRecords;
+      try {
+        localStorage.setItem('sc_cached_finance_records', JSON.stringify(financeRecords));
+      } catch (_) {}
+    }
+  }, [financeRecords]);
   
   const trashedFinanceCount = useMemo(() => {
     return financeRecords.filter(rec => 
@@ -780,7 +793,7 @@ export default function FinancePage() {
         return;
       }
 
-      const apiData = await authFetchJson(`/api/workspace/finance?workspace_id=${encodeURIComponent(workspaceId)}`);
+      const apiData = await authFetchJson(`/api/workspace/finance?workspace_id=${encodeURIComponent(workspaceId)}&fresh=1`);
       const clientList: WorkspaceClient[] = Array.isArray(apiData.clients) ? [...apiData.clients] : [];
 
       const leadsData: any[] = Array.isArray(apiData.leads) ? apiData.leads : [];
@@ -1265,6 +1278,26 @@ export default function FinancePage() {
     }
   };
 
+  
+  useEffect(() => {
+    const flushPending = () => {
+      if (pendingSavesRef.current.size === 0) return;
+      pendingSavesRef.current.forEach((rec, recId) => {
+        const t = saveTimersRef.current.get(recId);
+        if (t) clearTimeout(t);
+        saveTimersRef.current.delete(recId);
+        updateFinanceRecordInDB(rec);
+      });
+      pendingSavesRef.current.clear();
+    };
+    window.addEventListener('beforeunload', flushPending);
+    window.addEventListener('pagehide', flushPending);
+    return () => {
+      window.removeEventListener('beforeunload', flushPending);
+      window.removeEventListener('pagehide', flushPending);
+    };
+  }, []);
+
   // ─────────────────────────────────────────────────────────────
   // 👥 TEAM ATTRIBUTION: HANDLE ASSIGN MEMBER TO CLIENT
   // ─────────────────────────────────────────────────────────────
@@ -1512,22 +1545,39 @@ export default function FinancePage() {
     setShowCompletePaymentModal({ open: false, recordId: '', clientName: '', milestone: null });
   };
 
-  // Handle Milestone Inline Editing
+  // Handle Milestone Inline Editing (0ms UI + localStorage sync, race-free DB save)
   const handleMilestoneStepChange = (recordId: string, milestoneId: string, field: string, val: any) => {
-    setFinanceRecords(prev => prev.map(rec => {
-      if (rec.id === recordId) {
-        const updatedMilestones = (rec.milestones || []).map(m => {
-          if (m.id === milestoneId) {
-            return { ...m, [field]: val };
-          }
-          return m;
-        });
-        const finalUpdated = computeFinanceTotals(rec, updatedMilestones);
-        updateFinanceRecordInDB(finalUpdated);
-        return finalUpdated;
+    const currentList = financeRecordsRef.current;
+    const targetRec = currentList.find(r => r.id === recordId);
+    if (!targetRec) return;
+
+    const updatedMilestones = (targetRec.milestones || []).map(m => {
+      if (m.id === milestoneId) {
+        return { ...m, [field]: val };
       }
-      return rec;
-    }));
+      return m;
+    });
+    const finalUpdated = computeFinanceTotals(targetRec, updatedMilestones);
+
+    setFinanceRecords(prev => prev.map(r => (r.id === recordId ? finalUpdated : r)));
+
+    const prevTimer = saveTimersRef.current.get(recordId);
+    if (prevTimer) clearTimeout(prevTimer);
+
+    const isInstantField = field === 'due_date' || field === 'paid_date' || field === 'status' || field === 'payment_mode';
+    if (isInstantField) {
+      pendingSavesRef.current.delete(recordId);
+      updateFinanceRecordInDB(finalUpdated);
+    } else {
+      pendingSavesRef.current.set(recordId, finalUpdated);
+      const t = setTimeout(() => {
+        saveTimersRef.current.delete(recordId);
+        const latest = pendingSavesRef.current.get(recordId);
+        pendingSavesRef.current.delete(recordId);
+        if (latest) updateFinanceRecordInDB(latest);
+      }, 350);
+      saveTimersRef.current.set(recordId, t);
+    }
   };
 
   // Handle Deleting a Milestone Step
