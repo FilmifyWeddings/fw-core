@@ -236,6 +236,17 @@ export default function RootLayout({
                     }
                   });
 
+                
+                  // 5. Hydration-stall watchdog (sc_hydration_watchdog)
+                  setTimeout(function() {
+                    try {
+                      var txt = (document.body && document.body.innerText || '').trim();
+                      if (txt === 'Loading StudioCore...' || txt === '') {
+                        triggerChunkRecover();
+                      }
+                    } catch (_) {}
+                  }, 4500);
+
                 } catch(e){}
               })();
             `,

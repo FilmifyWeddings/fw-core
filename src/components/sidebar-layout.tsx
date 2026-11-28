@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
 
 // Crisp, Modern StudioCore SC Brand Emblem (Never cut-off, always prominent)
@@ -123,8 +123,15 @@ export interface SidebarLayoutProps {
 export function SidebarLayout({ children }: SidebarLayoutProps) {
   const rawPathname = usePathname();
   const pathname = rawPathname || '';
-  const searchParams = useSearchParams();
-  const isPublicPreviewParam = searchParams?.get('preview') === 'public';
+  const [isPublicPreviewParam, setIsPublicPreviewParam] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.get('preview') === 'public') setIsPublicPreviewParam(true);
+      }
+    } catch (_) {}
+  }, [pathname]);
   const isStandalonePage = isPublicStandaloneRoute(pathname) || isPublicPreviewParam;
 
   if (isStandalonePage) {
