@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase';
 import { SUBSCRIPTION_TIERS } from '@/lib/billing/plans';
+import { normalizePlanId, getDefaultFeatureFlagsForPlan } from '@/lib/billing/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,13 +45,13 @@ export async function POST(req: NextRequest) {
 
     const { data: profile } = await supabaseAdmin
       .from('profiles')
-      .select('id, email, studio_name, subscription_expires_at, custom_overrides')
+      .select('id, email, workspace_name, business_name, full_name, subscription_expires_at, custom_overrides')
       .eq('id', userId)
       .maybeSingle();
 
     if (profile) {
       userEmail = profile.email || userEmail;
-      studioName = profile.studio_name || studioName;
+      studioName = profile.workspace_name || profile.business_name || profile.full_name || studioName;
     }
 
     // 2. Validate Tier (Dynamic DB first, static fallback)
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
 
     if (dbPlan) {
       planName = dbPlan.name;
-      priceRupees = billingCycle === 'yearly' ? dbPlan.price_yearly : dbPlan.price_monthly;
+      priceRupees = billingCycle === 'yearly' ? Number(dbPlan.price_yearly) : billingCycle === '6months' ? Number(dbPlan.price_6months || Math.round(Number(dbPlan.price_yearly) / 2)) : Number(dbPlan.price_monthly);
       planStorageGB = Math.round((Number(dbPlan.storage_bytes_limit) || 0) / (1024 * 1024 * 1024)) || 30;
       planTeamSeats = Number(dbPlan.team_members_limit) || 1;
       planEventsPerMonth = Number(dbPlan.events_per_month_limit) || 5;
@@ -91,11 +92,15 @@ export async function POST(req: NextRequest) {
       planAiScans = targetTier.aiScans || 1500;
     }
 
-    // 3. Signature Verification (if live keys present)
+    // 3. Signature Verification (strictly enforced whenever Razorpay secret is configured)
     const keySecret = process.env.RAZORPAY_KEY_SECRET || '';
-    const isLive = Boolean(keySecret && !demo && razorpay_order_id && razorpay_payment_id && razorpay_signature);
-
-    if (isLive) {
+    if (keySecret) {
+      if (demo || !razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+        return NextResponse.json(
+          { success: false, error: 'Payment signature verification required' },
+          { status: 400 }
+        );
+      }
       const hmac = crypto.createHmac('sha256', keySecret);
       hmac.update(`${razorpay_order_id}|${razorpay_payment_id}`);
       const expectedSignature = hmac.digest('hex');
@@ -110,7 +115,7 @@ export async function POST(req: NextRequest) {
 
     // 4. Calculate Expiry Date (Stack onto remaining days if active)
     const now = Date.now();
-    const durationDays = billingCycle === 'yearly' ? 365 : 30;
+    const durationDays = billingCycle === 'yearly' ? 365 : billingCycle === '6months' ? 180 : 30;
     const durationMs = durationDays * 86400000;
 
     let baseTime = now;
@@ -123,19 +128,28 @@ export async function POST(req: NextRequest) {
     const newExpiresAt = new Date(baseTime + durationMs);
 
     // 5. Update Profile with Plan & Limits
+    const normPlanId = normalizePlanId(planId);
     const updatedOverrides = {
       ...(profile?.custom_overrides || {}),
-      storage_quota_gb: profile?.custom_overrides?.storage_quota_gb || planStorageGB,
-      team_members_limit: profile?.custom_overrides?.team_members_limit || planTeamSeats,
-      events_per_month_limit: profile?.custom_overrides?.events_per_month_limit || planEventsPerMonth,
-      ai_scans_limit: profile?.custom_overrides?.ai_scans_limit || planAiScans,
+      storage_quota_gb: planStorageGB,
+      team_members_limit: planTeamSeats,
+      events_per_month_limit: planEventsPerMonth,
+      ai_scans_limit: planAiScans,
+      features: getDefaultFeatureFlagsForPlan(normPlanId),
+      custom_limits: {
+        team_members: planTeamSeats,
+        events_per_month: planEventsPerMonth,
+        ai_scans: planAiScans,
+      },
+      updated_by: 'razorpay_checkout',
+      updated_at: new Date().toISOString(),
     };
 
     const { error: updateErr } = await supabaseAdmin
       .from('profiles')
       .update({
-        subscription_plan: planId,
-        subscription_tier: planId,
+        subscription_plan: normPlanId,
+        subscription_tier: normPlanId,
         subscription_status: 'active',
         subscription_expires_at: newExpiresAt.toISOString(),
         billing_cycle: billingCycle,
@@ -154,7 +168,7 @@ export async function POST(req: NextRequest) {
       .from('subscriptions')
       .insert({
         workspace_id: userId,
-        plan_id: planId,
+        plan_id: normPlanId,
         status: 'active',
         billing_cycle: billingCycle,
         amount_paid_inr: priceRupees,

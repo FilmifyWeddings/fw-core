@@ -234,14 +234,11 @@ export async function GET(req: NextRequest) {
       const studioName = profile.workspace_name || authUser?.user_metadata?.workspace_name || 'My Studio';
 
       // Plan normalization
-      let plan = (profile.subscription_plan || 'trial').toLowerCase();
-      if (!['trial', 'pro', 'business', 'enterprise'].includes(plan)) {
-        plan = 'trial';
-      }
+      const plan = (profile.subscription_plan || profile.subscription_tier || 'trial').toLowerCase();
 
       const isBlocked = !!profile.is_platform_blocked;
       if (isBlocked) blockedCount++;
-      if (['pro', 'business', 'enterprise'].includes(plan)) {
+      if (!['trial', 'gallery_starter'].includes(plan)) {
         paidCount++;
       } else {
         trialCount++;

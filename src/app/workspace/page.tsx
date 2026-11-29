@@ -11,6 +11,9 @@ import {
   CreditCard, UserPlus, FilePlus, CalendarPlus
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import FeatureLockModal from '@/components/billing/FeatureLockModal';
+import UpgradePlanModal from '@/components/billing/UpgradePlanModal';
+import { FeatureKey, RequiredPlanLabel, SubscriptionSnapshot, resolveSubscriptionSnapshot, isFeatureUnlocked } from '@/lib/billing/entitlements';
 import { 
   CrmDecoration, ClientsDecoration, QuotationsDecoration, 
   BookingsDecoration, TeamDecoration, PostProdDecoration, 
@@ -27,6 +30,8 @@ interface WorkspaceModule {
   iconBg: string;
   iconColor: string;
   decoration: React.FC<{ className?: string }>;
+  featureKey?: FeatureKey;
+  requiredPlan?: RequiredPlanLabel;
 }
 
 const MODULES_LIST: WorkspaceModule[] = [
@@ -42,6 +47,8 @@ const MODULES_LIST: WorkspaceModule[] = [
   },
   {
     id: 'clients',
+    featureKey: 'clients_directory',
+    requiredPlan: 'Pro',
     title: 'Clients Directory',
     description: 'Centralized client roster with contact info, package details and billing records.',
     href: '/workspace/clients',
@@ -102,6 +109,8 @@ const MODULES_LIST: WorkspaceModule[] = [
   },
   {
     id: 'attendance',
+    featureKey: 'smart_attendance',
+    requiredPlan: 'Studio',
     title: 'Attendance',
     description: 'GPS based attendance, leaves, overtime, shifts and team productivity.',
     href: '/workspace/attendance',
@@ -112,6 +121,8 @@ const MODULES_LIST: WorkspaceModule[] = [
   },
   {
     id: 'integrations',
+    featureKey: 'integrations_hub',
+    requiredPlan: 'Studio',
     title: 'Integrations',
     description: 'Connect WhatsApp, Email, Google Calendar, Drive and 50+ tools.',
     href: '/workspace/integrations',
@@ -164,6 +175,41 @@ let memCachedHubStats = {
 export default function WorkspaceHubPage() {
   const [userName, setUserName] = useState<string>('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [subSnap, setSubSnap] = useState<SubscriptionSnapshot>(() => resolveSubscriptionSnapshot({ subscription_plan: 'trial' }));
+  const [subLoaded, setSubLoaded] = useState(false);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [lockModal, setLockModal] = useState<{ open: boolean; name: string; plan: RequiredPlanLabel }>({ open: false, name: '', plan: 'Pro' });
+
+  useEffect(() => {
+    let active = true;
+    const loadSub = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) return;
+        const res = await fetch('/api/user/profile-setup', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (!res.ok) return;
+        const j = await res.json();
+        if (active && j?.profile) {
+          setSubSnap(resolveSubscriptionSnapshot({
+            subscription_plan: j.profile.subscriptionPlan,
+            subscription_status: j.profile.subscriptionStatus,
+            subscription_expires_at: j.profile.subscriptionExpiresAt,
+            billing_cycle: j.profile.billingCycle,
+            custom_overrides: j.profile.customOverrides,
+            is_platform_blocked: j.profile.isBlocked,
+            created_at: j.profile.createdAt,
+          }));
+          setSubLoaded(true);
+        }
+      } catch (_) {}
+    };
+    loadSub();
+    const onSubUpdated = () => loadSub();
+    window.addEventListener('sc_subscription_updated', onSubUpdated);
+    return () => { active = false; window.removeEventListener('sc_subscription_updated', onSubUpdated); };
+  }, []);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [stats, setStats] = useState(memCachedHubStats);
 
@@ -550,6 +596,7 @@ export default function WorkspaceHubPage() {
           {MODULES_LIST.map((mod, idx) => {
             const Icon = mod.icon;
             const Decoration = mod.decoration;
+            const isLocked = Boolean(subLoaded && mod.featureKey && !isFeatureUnlocked(subSnap, mod.featureKey));
 
             return (
               <motion.div
@@ -560,7 +607,13 @@ export default function WorkspaceHubPage() {
               >
                 <Link
                   href={mod.href}
-                  className="group block relative bg-white hover:bg-gradient-to-br hover:from-white hover:to-[#FAF8F5] border border-[#EBE7DF] hover:border-amber-400/50 rounded-[20px] p-5 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden h-full"
+                  onClick={(e) => {
+                    if (isLocked) {
+                      e.preventDefault();
+                      setLockModal({ open: true, name: mod.title, plan: mod.requiredPlan || 'Pro' });
+                    }
+                  }}
+                  className={`group block relative bg-white hover:bg-gradient-to-br hover:from-white hover:to-[#FAF8F5] border rounded-[20px] p-5 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 overflow-hidden h-full ${isLocked ? 'border-stone-200/90 opacity-90' : 'border-[#EBE7DF] hover:border-amber-400/50'}`}
                 >
                   {/* Rich 3D Pastel Vector Decoration in Bottom-Right Corner */}
                   <div className="absolute -bottom-2 -right-2 pointer-events-none opacity-85 group-hover:opacity-100 group-hover:scale-108 transition-all duration-300 z-0">
@@ -585,7 +638,7 @@ export default function WorkspaceHubPage() {
 
                     {/* Action Arrow */}
                     <div className="pt-0.5 flex items-center gap-1.5 text-xs font-bold text-zinc-700 group-hover:text-amber-600 transition-colors">
-                      <span>Open</span>
+                      <span>{isLocked ? `Unlock (${mod.requiredPlan})` : 'Open'}</span>
                       <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                     </div>
                   </div>
@@ -675,6 +728,23 @@ export default function WorkspaceHubPage() {
         </div>
       </motion.div>
 
+
+      <FeatureLockModal
+        isOpen={lockModal.open}
+        featureName={lockModal.name}
+        requiredPlan={lockModal.plan}
+        onClose={() => setLockModal(p => ({ ...p, open: false }))}
+        onUpgrade={() => {
+          setLockModal(p => ({ ...p, open: false }));
+          setShowUpgradeModal(true);
+        }}
+      />
+      <UpgradePlanModal
+        isOpen={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        currentPlanId={subSnap.planId}
+        onSuccess={() => setShowUpgradeModal(false)}
+      />
     </div>
   );
 }

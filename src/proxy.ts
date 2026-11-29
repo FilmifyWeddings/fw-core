@@ -354,6 +354,8 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith('/pdf-preview') ||
       pathname.startsWith('/auth') ||
       pathname.startsWith('/api/webhooks') ||
+      pathname.startsWith('/api/billing/razorpay/webhook') ||
+      pathname.startsWith('/api/sushant') ||
       pathname.startsWith('/api/public') ||
       pathname.startsWith('/attendance') ||
       pathname.startsWith('/_next') ||
@@ -773,6 +775,8 @@ export async function proxy(request: NextRequest) {
         pathname.startsWith('/api/facebook') ||
         pathname.startsWith('/api/meta') ||
         pathname.startsWith('/api/billing/plans') ||
+        pathname.startsWith('/api/billing/razorpay/webhook') ||
+        pathname.startsWith('/api/sushant') ||
         pathname.startsWith('/api/fonts') ||
         pathname.startsWith('/api/gallery') ||
         pathname.startsWith('/api/moodboard') ||

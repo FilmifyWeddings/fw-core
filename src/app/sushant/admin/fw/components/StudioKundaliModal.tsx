@@ -68,7 +68,7 @@ export default function StudioKundaliModal({
   // Sync state whenever selected studio changes
   useEffect(() => {
     if (studio) {
-      setCustomPlan(studio.subscription_plan || 'trial');
+      setCustomPlan(normalizePlanId(studio.subscription_plan || 'trial'));
       setCustomExpiresAt(
         studio.subscription_expires_at
           ? new Date(studio.subscription_expires_at).toISOString().slice(0, 10)
@@ -459,12 +459,15 @@ export default function StudioKundaliModal({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-1">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                   {[
-                    { id: 'trial', name: 'Free Trial', price: '₹0 (14d)', quota: '10GB' },
-                    { id: 'starter', name: 'Starter Solo', price: '₹799/mo', quota: '30GB' },
-                    { id: 'pro', name: 'Studio Pro', price: '₹1,799/mo', quota: '150GB', popular: true },
-                    { id: 'enterprise', name: 'Agency Ent.', price: '₹3,499/mo', quota: '600GB' },
+                    { id: 'trial', name: '14d Free Trial', price: '₹0 (14d)', quota: '10GB' },
+                    { id: 'solo', name: 'Solo Photographer', price: '₹299/mo', quota: '30GB' },
+                    { id: 'pro', name: 'Studio Pro', price: '₹699/mo', quota: '150GB', popular: true },
+                    { id: 'studio', name: 'Advanced Studio', price: '₹1,499/mo', quota: '500GB' },
+                    { id: 'gallery_50', name: 'Gallery 50', price: '₹500/mo', quota: '50GB' },
+                    { id: 'gallery_100', name: 'Gallery 100', price: '₹1,000/mo', quota: '120GB' },
+                    { id: 'gallery_250', name: 'Gallery 250', price: '₹1,800/mo', quota: '300GB' },
                     { id: 'vip', name: 'Lifetime VIP', price: 'Founder Gift', quota: '1TB' },
                   ].map((p) => {
                     const isSelected = customPlan === p.id;
@@ -474,19 +477,16 @@ export default function StudioKundaliModal({
                         type="button"
                         onClick={() => {
                           setCustomPlan(p.id);
-                          if (p.id === 'starter') {
-                            setCustomStorageGb(30);
-                            setCustomLimits(prev => ({ ...prev, team_members: 1, events_per_month: 5 }));
-                          } else if (p.id === 'pro') {
-                            setCustomStorageGb(150);
-                            setCustomLimits(prev => ({ ...prev, team_members: 5, events_per_month: 25 }));
-                          } else if (p.id === 'enterprise') {
-                            setCustomStorageGb(600);
-                            setCustomLimits(prev => ({ ...prev, team_members: 99, events_per_month: 999 }));
-                          } else if (p.id === 'vip') {
-                            setCustomStorageGb(1000);
-                            setCustomLimits(prev => ({ ...prev, team_members: 999, events_per_month: 999 }));
+                          const spec = PLAN_PRICES_INR[p.id];
+                          if (spec) {
+                            setCustomStorageGb(spec.storageGB);
+                            setCustomLimits({
+                              team_members: spec.teamSeats,
+                              events_per_month: spec.eventsPerMonth,
+                              ai_scans: spec.aiScans,
+                            });
                           }
+                          setFeatureOverrides(getDefaultFeatureFlagsForPlan(p.id) as any);
                         }}
                         className={`p-3 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between relative ${
                           isSelected 
@@ -537,6 +537,7 @@ export default function StudioKundaliModal({
                       { label: '+15 Days', days: 15 },
                       { label: '+30 Days (1 Mo)', days: 30 },
                       { label: '+90 Days (3 Mo)', days: 90 },
+                      { label: '+180 Days (6 Mo)', days: 180 },
                       { label: '+1 Year', days: 365 },
                     ].map((btn) => (
                       <button
@@ -755,6 +756,7 @@ export default function StudioKundaliModal({
                       features: featureOverrides,
                       customLimits,
                       adminNotes,
+                      billingCycle: 'manual',
                     });
                   }}
                   className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black text-xs hover:from-amber-600 hover:to-orange-600 shadow-md transition cursor-pointer flex items-center gap-2 disabled:opacity-50"

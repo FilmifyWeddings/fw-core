@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { resolveRequestUser } from '@/lib/auth/admin-guard';
+import { resolveSubscriptionSnapshot } from '@/lib/billing/entitlements';
 
 export const runtime = 'nodejs';
 
@@ -34,13 +35,16 @@ export async function GET(req: NextRequest) {
     // 3. Fetch Auth User metadata
     let userMeta: Record<string, any> = {};
     let email = userEmail;
+    let authCreatedAt: string | null = null;
     try {
       const { data: userRec } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
       if (userRec?.user) {
         userMeta = userRec.user.user_metadata || {};
         email = userRec.user.email || email;
+        authCreatedAt = userRec.user.created_at || null;
       }
     } catch (e) {}
+    const subSnap = resolveSubscriptionSnapshot(profile, authCreatedAt);
 
     const effectiveStudioName = wsData?.name || profile?.workspace_name || userMeta.workspace_name || 'My Studio';
     const effectiveStudioSubtitle = profile?.studio_subtitle || profile?.leads_table_preferences?.studio_subtitle || userMeta.studio_subtitle || '';
@@ -64,9 +68,18 @@ export async function GET(req: NextRequest) {
         phoneVerified: !!(profile?.phone_verified || userMeta.phone_verified),
         platformRole: profile?.platform_role || userMeta.role || userMeta.platform_role || 'owner',
         authProvider: profile?.auth_provider || userMeta.auth_provider || '',
-        subscriptionPlan: profile?.subscription_plan || profile?.subscription_tier || 'trial',
-        subscriptionStatus: profile?.subscription_status || 'active',
-        subscriptionExpiresAt: profile?.subscription_expires_at || null,
+        subscriptionPlan: subSnap.planId,
+        subscriptionPlanName: subSnap.planName,
+        subscriptionStatus: subSnap.status,
+        subscriptionExpiresAt: subSnap.expiresAt,
+        billingCycle: subSnap.billingCycle,
+        durationMonths: subSnap.durationMonths,
+        daysRemaining: subSnap.daysRemaining,
+        isExpired: subSnap.isExpired,
+        isExpiringSoon: subSnap.isExpiringSoon,
+        isBlocked: subSnap.isBlocked,
+        customOverrides: subSnap.customOverrides,
+        createdAt: profile?.created_at || authCreatedAt,
       },
     });
   } catch (err: any) {

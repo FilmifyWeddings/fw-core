@@ -20,6 +20,13 @@ import { WorkspaceSwitcher } from '@/components/workspace/WorkspaceSwitcher';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
 import UpgradePlanModal from '@/components/billing/UpgradePlanModal';
 import FeatureLockModal from '@/components/billing/FeatureLockModal';
+import TrialExpiredPaywallModal from '@/components/billing/TrialExpiredPaywallModal';
+import {
+  SubscriptionSnapshot,
+  resolveSubscriptionSnapshot,
+  isFeatureUnlocked,
+  getFeatureForPathname,
+} from '@/lib/billing/entitlements';
 
 interface SidebarLayoutProps {
   children: React.ReactNode;
@@ -218,6 +225,10 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
   const [showUpgradeModal, setShowUpgradeModal] = useState<boolean>(false);
   const [subscriptionPlan, setSubscriptionPlan] = useState<string>('trial');
   const [trialDaysRemaining, setTrialDaysRemaining] = useState<number>(14);
+  const [subscriptionLoaded, setSubscriptionLoaded] = useState<boolean>(false);
+  const [subscriptionSnapshot, setSubscriptionSnapshot] = useState<SubscriptionSnapshot>(() =>
+    resolveSubscriptionSnapshot({ subscription_plan: 'trial' })
+  );
   const [lockModalInfo, setLockModalInfo] = useState<{
     isOpen: boolean;
     featureName: string;
@@ -278,6 +289,15 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
   }, [pathname]);
 
   const handleSwitchAppMode = useCallback((mode: 'crm' | 'gallery') => {
+    if (mode === 'gallery' && isOwner && subscriptionLoaded && !isFeatureUnlocked(subscriptionSnapshot, 'gallery')) {
+      setLockModalInfo({
+        isOpen: true,
+        featureName: 'Client AI Galleries',
+        requiredPlan: 'Gallery',
+        description: 'Client AI Galleries & Face Search require a Gallery plan, Studio Pro/Advanced Studio plan, or active trial.',
+      });
+      return;
+    }
     setAppMode(mode);
     try {
       localStorage.setItem('sc_workspace_app_mode', mode);
@@ -358,17 +378,22 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
               if (finalStudio) setWorkspaceName(finalStudio);
               if (finalName) setUserName(finalName);
               if (finalAvatar) setUserAvatarUrl(finalAvatar);
-              if (p.subscriptionPlan) setSubscriptionPlan(p.subscriptionPlan);
-
-              // Calculate 14-day free trial remaining days
-              const createdDateStr = session.user?.created_at || p?.createdAt || p?.created_at;
-              if (createdDateStr) {
-                const cDate = new Date(createdDateStr);
-                if (!isNaN(cDate.getTime())) {
-                  const diff = Math.floor((Date.now() - cDate.getTime()) / (1000 * 60 * 60 * 24));
-                  setTrialDaysRemaining(Math.max(0, 14 - diff));
-                }
-              }
+              const snap = resolveSubscriptionSnapshot(
+                {
+                  subscription_plan: p.subscriptionPlan || 'trial',
+                  subscription_status: p.subscriptionStatus,
+                  subscription_expires_at: p.subscriptionExpiresAt,
+                  billing_cycle: p.billingCycle,
+                  custom_overrides: p.customOverrides,
+                  is_platform_blocked: p.isBlocked,
+                  created_at: p.createdAt,
+                },
+                session.user?.created_at
+              );
+              setSubscriptionSnapshot(snap);
+              setSubscriptionPlan(snap.planId);
+              setTrialDaysRemaining(snap.daysRemaining);
+              setSubscriptionLoaded(true);
 
               if (typeof window !== 'undefined') {
                 if (finalStudio) {
@@ -394,6 +419,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
             }
           }
         } catch (_) {}
+        setSubscriptionLoaded(true);
       }
     } catch (err) {
       console.warn('Error loading user profile in sidebar handled safely:', err);
@@ -480,9 +506,29 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       fetchUserProfile(true);
     };
 
+    const handleSubUpdate = (e: any) => {
+      if (isStandalonePage) return;
+      const d = e?.detail;
+      if (d?.planId) {
+        const nextSnap = resolveSubscriptionSnapshot({
+          subscription_plan: d.planId,
+          subscription_status: 'active',
+          subscription_expires_at: d.expiresAt || new Date(Date.now() + 30 * 86400000).toISOString(),
+          billing_cycle: d.billingCycle || 'monthly',
+        });
+        setSubscriptionSnapshot(nextSnap);
+        setSubscriptionPlan(nextSnap.planId);
+        setTrialDaysRemaining(nextSnap.daysRemaining);
+        setSubscriptionLoaded(true);
+      }
+      fetchUserProfile(true);
+    };
+
     window.addEventListener('sc_profile_updated', handleProfileUpdate);
+    window.addEventListener('sc_subscription_updated', handleSubUpdate);
     return () => {
       window.removeEventListener('sc_profile_updated', handleProfileUpdate);
+      window.removeEventListener('sc_subscription_updated', handleSubUpdate);
     };
   }, [fetchUserProfile, isStandalonePage]);
 
@@ -539,9 +585,8 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
 
   const hasPartnerWorkspaces = mounted && Boolean(availableWorkspaces?.some(w => !w.isOwner));
 
-  const isPlanSolo = subscriptionPlan === 'solo';
-  const isPlanPro = subscriptionPlan === 'pro';
-  const isTrialExpired = subscriptionPlan === 'trial' && trialDaysRemaining <= 0;
+  const isSubExpired = subscriptionLoaded && subscriptionSnapshot.isExpired;
+  const checkLocked = (feat: any) => isOwner && subscriptionLoaded && !isFeatureUnlocked(subscriptionSnapshot, feat);
 
   const baseMenuItems = isOwner ? [
     {
@@ -575,7 +620,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       icon: Users,
       iconBg: 'bg-[#F3E8FF] text-[#7E22CE]',
       requiredPlan: 'Pro',
-      isLocked: isPlanSolo || isTrialExpired,
+      isLocked: checkLocked('clients_directory'),
     },
     {
       id: 'gallery',
@@ -584,7 +629,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       icon: Camera,
       iconBg: 'bg-[#FEF3C7] text-[#D97706]',
       requiredPlan: 'Gallery',
-      isLocked: isPlanSolo || isTrialExpired,
+      isLocked: checkLocked('clients_directory'),
     },
     {
       id: 'quotations',
@@ -621,7 +666,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       icon: PlaySquare,
       iconBg: 'bg-[#EDE9FE] text-[#7C3AED]',
       requiredPlan: 'Pro',
-      isLocked: isPlanSolo || isTrialExpired,
+      isLocked: checkLocked('clients_directory'),
     },
     {
       id: 'storage',
@@ -651,7 +696,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       icon: Clock,
       iconBg: 'bg-[#DCFCE7] text-[#15803D]',
       requiredPlan: 'Studio',
-      isLocked: isPlanSolo || isPlanPro || isTrialExpired,
+      isLocked: checkLocked('integrations_hub'),
     },
     {
       id: 'integrations',
@@ -660,7 +705,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       icon: Layers,
       iconBg: 'bg-[#E0E7FF] text-[#4338CA]',
       requiredPlan: 'Studio',
-      isLocked: isPlanSolo || isPlanPro || isTrialExpired,
+      isLocked: checkLocked('integrations_hub'),
     },
     {
       id: 'settings',
@@ -1076,33 +1121,33 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
                 <div 
                   onClick={() => setShowUpgradeModal(true)}
                   className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl border hover:shadow-xs transition group cursor-pointer ${
-                    subscriptionPlan === 'trial' && trialDaysRemaining <= 2
+                    isSubExpired || subscriptionSnapshot.isExpiringSoon
                       ? 'bg-rose-50 border-rose-300/80 hover:border-rose-400'
                       : 'bg-gradient-to-r from-amber-500/10 via-amber-50 to-orange-50/50 border-amber-300/60 hover:border-amber-400'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 min-w-0">
                     <Sparkles className={`w-3.5 h-3.5 shrink-0 ${
-                      subscriptionPlan === 'trial' && trialDaysRemaining <= 2
+                      (isSubExpired || subscriptionSnapshot.isExpiringSoon)
                         ? 'text-rose-600 fill-rose-600'
                         : 'text-[#D9822B] fill-[#D9822B]'
                     }`} />
                     <span className={`text-[11px] font-extrabold uppercase tracking-wider truncate ${
-                      subscriptionPlan === 'trial' && trialDaysRemaining <= 2
+                      (isSubExpired || subscriptionSnapshot.isExpiringSoon)
                         ? 'text-rose-900'
                         : 'text-amber-950'
                     }`}>
-                      {subscriptionPlan === 'trial' ? (
-                        trialDaysRemaining > 0 
-                          ? `${trialDaysRemaining} Days Left in Trial`
-                          : 'Trial Expired'
+                      {isSubExpired ? (
+                        subscriptionPlan === 'trial' ? 'Trial Expired — Renew' : `${subscriptionSnapshot.planName} Expired`
+                      ) : subscriptionPlan === 'trial' ? (
+                        `${trialDaysRemaining} Days Left in Trial`
                       ) : (
-                        `${subscriptionPlan.toUpperCase()} Plan`
+                        `${subscriptionPlan.toUpperCase()} · ${trialDaysRemaining}d left`
                       )}
                     </span>
                   </div>
                   <span className={`text-[10px] font-bold group-hover:underline transition flex items-center shrink-0 ${
-                    subscriptionPlan === 'trial' && trialDaysRemaining <= 2
+                    (isSubExpired || subscriptionSnapshot.isExpiringSoon)
                       ? 'text-rose-600'
                       : 'text-[#D9822B]'
                   }`}>
@@ -1222,9 +1267,61 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
           </div>
         </header>
 
-        {/* Viewport Content */}
+        {/* Viewport Content (with Route-Level Plan Feature Gate) */}
         <main className="flex-1 min-w-0">
-          {children}
+          {(() => {
+            const isAdminPath = pathname.startsWith('/sushant') || pathname.startsWith('/admin');
+            const isExemptPath = isAdminPath || pathname.startsWith('/support') || pathname.startsWith('/clear-cookies');
+            if (isOwner && subscriptionLoaded && !isExemptPath) {
+              if (subscriptionSnapshot.isExpired) {
+                return (
+                  <div className="min-h-[80vh] flex items-center justify-center p-6 text-center text-xs text-zinc-500">
+                    Subscription renewal required to access this workspace.
+                  </div>
+                );
+              }
+              const routeFeat = getFeatureForPathname(pathname);
+              if (routeFeat && !isFeatureUnlocked(subscriptionSnapshot, routeFeat.feature)) {
+                return (
+                  <div className="min-h-[75vh] flex items-center justify-center p-4 sm:p-8">
+                    <div className="max-w-md w-full bg-white rounded-3xl p-7 border border-amber-200/80 shadow-xl text-center space-y-5">
+                      <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center shadow-lg">
+                        <Sparkles className="w-7 h-7" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <span className="inline-flex px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-black uppercase tracking-wider">
+                          Requires {routeFeat.requiredPlan} Plan
+                        </span>
+                        <h2 className="text-xl font-black text-zinc-900">
+                          {routeFeat.name} is Locked
+                        </h2>
+                        <p className="text-xs text-zinc-500 leading-relaxed">
+                          Your current <strong>{subscriptionSnapshot.planName}</strong> plan does not include {routeFeat.name}. Upgrade to the <strong>{routeFeat.requiredPlan}</strong> plan to unlock it instantly.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => router.push('/workspace')}
+                          className="flex-1 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-xs font-bold cursor-pointer"
+                        >
+                          Back to Home
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowUpgradeModal(true)}
+                          className="flex-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white text-xs font-black shadow-md cursor-pointer"
+                        >
+                          Upgrade to {routeFeat.requiredPlan} →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+            }
+            return children;
+          })()}
         </main>
       </div>
 
@@ -1347,7 +1444,21 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
                         onTouchStart={() => {
                           try { router.prefetch(formatPathWithStudio(item.path)); } catch (_) {}
                         }}
-                        onClick={() => setMobileDrawerOpen(false)}
+                        onClick={(e) => {
+                          if ((item as any).isLocked) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setMobileDrawerOpen(false);
+                            setLockModalInfo({
+                              isOpen: true,
+                              featureName: item.name,
+                              requiredPlan: (item as any).requiredPlan || 'Pro',
+                              description: `${item.name} is included in the StudioCore ${(item as any).requiredPlan || 'Pro'} tier. Upgrade now to unlock instant access.`,
+                            });
+                            return;
+                          }
+                          setMobileDrawerOpen(false);
+                        }}
                         className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-bold transition-all active:scale-[0.98] select-none ${
                           isActive
                             ? 'bg-[#FDF6EC] text-[#92400E] border border-[#F5E6CC]'
@@ -1357,7 +1468,12 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
                         <div className={`w-6 h-6 rounded-lg flex items-center justify-center ${item.iconBg}`}>
                           <Icon className="w-3.5 h-3.5" />
                         </div>
-                        <span>{item.name}</span>
+                        <span className="flex-1 truncate">{item.name}</span>
+                        {(item as any).isLocked && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-500 text-[9px] font-black border border-stone-200 shrink-0">
+                            🔒 {(item as any).requiredPlan}
+                          </span>
+                        )}
                       </Link>
 
                       {item.id === 'leads' && (item as any).subItems && pathname.startsWith('/leads') && (
@@ -1432,6 +1548,30 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
         onSuccess={(newPlan) => {
           setSubscriptionPlan(newPlan.toLowerCase());
         }}
+      />
+
+      {/* Non-Dismissible Trial / Plan Expired Renewal Paywall */}
+      <TrialExpiredPaywallModal
+        isOpen={Boolean(isOwner && subscriptionLoaded && subscriptionSnapshot.isExpired && !pathname.startsWith('/sushant') && !pathname.startsWith('/admin') && !pathname.startsWith('/support') && !pathname.startsWith('/clear-cookies'))}
+        planId={subscriptionSnapshot.planId}
+        planName={subscriptionSnapshot.planName}
+        expiresAt={subscriptionSnapshot.expiresAt}
+        isBlocked={subscriptionSnapshot.isBlocked}
+        userId={userId || null}
+        studioName={workspaceName || undefined}
+        onRenewed={(data) => {
+          const nextSnap = resolveSubscriptionSnapshot({
+            subscription_plan: data.planId,
+            subscription_status: 'active',
+            subscription_expires_at: data.expiresAt,
+            billing_cycle: data.billingCycle,
+          });
+          setSubscriptionSnapshot(nextSnap);
+          setSubscriptionPlan(nextSnap.planId);
+          setTrialDaysRemaining(nextSnap.daysRemaining);
+          fetchUserProfile(true);
+        }}
+        onRefreshStatus={() => fetchUserProfile(true)}
       />
 
       {/* Feature Lock UX Modal */}

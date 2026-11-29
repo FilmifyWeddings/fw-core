@@ -9,6 +9,7 @@ import {
 import { SubscriptionTier } from '@/lib/billing/plans';
 import { openRazorpayCheckout } from '@/lib/billing/razorpay';
 import UnifiedPricingCatalog from '@/components/pricing/UnifiedPricingCatalog';
+import { supabase } from '@/lib/supabase';
 
 interface UpgradePlanModalProps {
   isOpen: boolean;
@@ -40,10 +41,16 @@ export default function UpgradePlanModal({
     setErrorMessage(null);
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
+      } catch (_) {}
+
       // 1. Create Order
       const res = await fetch('/api/billing/razorpay/create-order', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           planId: tier.id,
           billingCycle,
@@ -60,7 +67,7 @@ export default function UpgradePlanModal({
       if (orderData.demoMode) {
         const verifyRes = await fetch('/api/billing/razorpay/verify-payment', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             planId: tier.id,
             billingCycle,
@@ -78,7 +85,10 @@ export default function UpgradePlanModal({
             expiresAt: verifyData.plan?.expiresAt || new Date(Date.now() + 365 * 86400000).toISOString(),
             invoiceNumber: verifyData.invoice?.invoiceNumber || `INV-SC-${Date.now().toString().slice(-6)}`,
           });
-          if (onSuccess) onSuccess(tier.name);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('sc_subscription_updated', { detail: { planId: tier.id, planName: tier.name, expiresAt: verifyData.plan?.expiresAt, billingCycle } }));
+          }
+          if (onSuccess) onSuccess(tier.id);
         } else {
           throw new Error(verifyData.error || 'Payment verification failed.');
         }
@@ -98,9 +108,14 @@ export default function UpgradePlanModal({
         onSuccess: async (rzpResponse) => {
           try {
             setLoading(true);
+            const vHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+            try {
+              const { data: { session } } = await supabase.auth.getSession();
+              if (session?.access_token) vHeaders['Authorization'] = `Bearer ${session.access_token}`;
+            } catch (_) {}
             const verifyRes = await fetch('/api/billing/razorpay/verify-payment', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: vHeaders,
               body: JSON.stringify({
                 planId: tier.id,
                 billingCycle,
@@ -116,7 +131,10 @@ export default function UpgradePlanModal({
                 expiresAt: verifyData.plan?.expiresAt || '',
                 invoiceNumber: verifyData.invoice?.invoiceNumber || '',
               });
-              if (onSuccess) onSuccess(tier.name);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('sc_subscription_updated', { detail: { planId: tier.id, planName: tier.name, expiresAt: verifyData.plan?.expiresAt, billingCycle } }));
+              }
+              if (onSuccess) onSuccess(tier.id);
             } else {
               setErrorMessage(verifyData.error || 'Payment recorded, but verification requires admin confirmation.');
             }

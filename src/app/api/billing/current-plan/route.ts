@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { SUBSCRIPTION_TIERS } from '@/lib/billing/plans';
+import { resolveSubscriptionSnapshot, getDefaultFeatureFlagsForPlan } from '@/lib/billing/entitlements';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
     // 2. Fetch studio profile and overrides
     const { data: profile, error: profErr } = await supabaseAdmin
       .from('profiles')
-      .select('id, email, studio_name, subscription_plan, subscription_tier, subscription_status, subscription_expires_at, billing_cycle, custom_overrides, created_at')
+      .select('id, email, workspace_name, business_name, full_name, subscription_plan, subscription_tier, subscription_status, subscription_expires_at, billing_cycle, custom_overrides, created_at')
       .eq('id', userId)
       .maybeSingle();
 
@@ -52,13 +53,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Studio profile not found' }, { status: 404 });
     }
 
-    const currentPlanId = (profile.subscription_plan || profile.subscription_tier || 'trial').toLowerCase();
-    const expiresAt = profile.subscription_expires_at || new Date(Date.now() + 14 * 86400000).toISOString();
-    const expiryTimestamp = new Date(expiresAt).getTime();
-    const now = Date.now();
-    const daysRemaining = Math.max(0, Math.ceil((expiryTimestamp - now) / (1000 * 3600 * 24)));
-    const isExpired = expiryTimestamp < now;
-    const isExpiringSoon = daysRemaining <= 7 && !isExpired;
+    const subSnap = resolveSubscriptionSnapshot(profile, profile.created_at);
+    const currentPlanId = subSnap.planId;
+    const expiresAt = subSnap.expiresAt || new Date(Date.now() + 14 * 86400000).toISOString();
+    const daysRemaining = subSnap.daysRemaining;
+    const isExpired = subSnap.isExpired;
+    const isExpiringSoon = subSnap.isExpiringSoon;
 
     // 3. Matched Plan Spec & Quotas
     const matchedTier = SUBSCRIPTION_TIERS.find((t) => t.id === currentPlanId) || null;
@@ -112,9 +112,9 @@ export async function GET(req: NextRequest) {
       success: true,
       currentPlan: {
         id: currentPlanId,
-        name: matchedTier?.name || (currentPlanId === 'trial' ? 'Free Trial' : currentPlanId.toUpperCase()),
+        name: subSnap.planName || matchedTier?.name || currentPlanId.toUpperCase(),
         tagline: matchedTier?.tagline || 'StudioCore Creative Cloud',
-        status: profile.subscription_status || 'active',
+        status: subSnap.status,
         billingCycle: profile.billing_cycle || 'monthly',
         expiresAt,
         daysRemaining,
@@ -140,14 +140,7 @@ export async function GET(req: NextRequest) {
           total: allocatedAiScans,
         },
       },
-      features: overrides.features || {
-        ai_face_search: true,
-        video_review: currentPlanId !== 'starter',
-        team_payroll: currentPlanId !== 'starter',
-        whatsapp_automation: currentPlanId !== 'starter',
-        white_label: currentPlanId === 'enterprise' || currentPlanId === 'vip',
-        client_portal: true,
-      },
+      features: overrides.features || getDefaultFeatureFlagsForPlan(currentPlanId),
       invoices,
     });
   } catch (err: any) {

@@ -32,12 +32,12 @@ export async function POST(req: NextRequest) {
     if (userId) {
       const { data: profile } = await supabaseAdmin
         .from('profiles')
-        .select('id, email, studio_name')
+        .select('id, email, workspace_name, business_name, full_name')
         .eq('id', userId)
         .maybeSingle();
       if (profile) {
         userEmail = profile.email || userEmail;
-        studioName = profile.studio_name || studioName;
+        studioName = profile.workspace_name || profile.business_name || profile.full_name || studioName;
       }
     }
 

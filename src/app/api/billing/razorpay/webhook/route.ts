@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
         const amountRupees = Math.round(amountPaise / 100);
 
         if (userId && userId !== 'anonymous' && planId) {
-          const durationDays = billingCycle === 'yearly' ? 365 : 30;
+          const durationDays = billingCycle === 'yearly' ? 365 : billingCycle === '6months' ? 180 : 30;
           const { data: profile } = await supabaseAdmin
             .from('profiles')
             .select('subscription_expires_at')

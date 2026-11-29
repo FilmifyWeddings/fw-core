@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '@/lib/supabase';
+import { normalizePlanId, PLAN_PRICES_INR, billingCycleToMonths, PLAN_DISPLAY_NAMES } from '@/lib/billing/entitlements';
 
 export interface StudioTelemetryItem {
   id: string;
@@ -148,6 +149,10 @@ async function safeDbQuery<T>(promise: PromiseLike<T>, timeoutMs = 2800, fallbac
  * Executes all database queries in a single concurrent Promise.all batch.
  * Guarantees zero schema mismatches and sub-second execution with strict timeout circuit breakers.
  */
+export function invalidateSuperAdminTelemetryCache() {
+  cachedTelemetry = null;
+}
+
 export async function getSuperAdminTelemetry(
   startDate?: string | null,
   endDate?: string | null
@@ -195,6 +200,7 @@ export async function getSuperAdminTelemetry(
       baileysRes,
       authRes,
       logsRes,
+      subsRes,
     ] = await Promise.all([
       safeDbQuery(supabaseAdmin.from('profiles').select('*').order('created_at', { ascending: false }).limit(500), 2800, emptyRes),
       safeDbQuery(supabaseAdmin.from('workspaces').select('id, owner_id, name, slug').limit(500), 2800, emptyRes),
@@ -226,6 +232,15 @@ export async function getSuperAdminTelemetry(
         2000,
         emptyRes
       ),
+      safeDbQuery(
+        supabaseAdmin
+          .from('subscriptions')
+          .select('workspace_id, plan_id, status, billing_cycle, payment_method, amount_paid_inr, current_period_start, current_period_end, last_payment_date, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(500),
+        2000,
+        emptyRes
+      ),
     ]);
 
   const tenantList = profilesRes.data || [];
@@ -240,6 +255,13 @@ export async function getSuperAdminTelemetry(
   const baileysSessions = baileysRes.data || [];
   const authUsers = (authRes as any)?.data?.users || [];
   const liveLogs = (logsRes as any)?.data || [];
+  const subRows = (subsRes as any)?.data || [];
+  const latestSubMap: Record<string, any> = {};
+  subRows.forEach((s: any) => {
+    if (s?.workspace_id && !latestSubMap[s.workspace_id]) {
+      latestSubMap[s.workspace_id] = s;
+    }
+  });
 
   // 1. Build Quick Index Maps
   const authUsersMap: Record<string, any> = {};
@@ -412,26 +434,30 @@ export async function getSuperAdminTelemetry(
       profile.studio_code ||
       `studio-${profile.id.slice(0, 6)}`;
 
-    let plan = (profile.subscription_plan || profile.subscription_tier || 'trial').toLowerCase();
-    if (!['trial', 'starter', 'pro', 'business', 'enterprise', 'vip'].includes(plan)) plan = 'trial';
+    const rawPlan = profile.subscription_plan || profile.subscription_tier || 'trial';
+    const plan = normalizePlanId(rawPlan);
+    const subRow = latestSubMap[profile.id] || null;
+    const billingCycle = String(profile.billing_cycle || subRow?.billing_cycle || (plan === 'trial' ? 'trial_14d' : 'monthly')).toLowerCase();
+    const durationMonths = billingCycleToMonths(billingCycle);
 
     const isBlocked = !!profile.is_platform_blocked;
     if (isBlocked) suspendedCount++;
 
-    const isPaid = ['starter', 'pro', 'business', 'enterprise', 'vip'].includes(plan);
+    const isPaid = plan !== 'trial' && plan !== 'gallery_starter';
     if (isPaid) {
       paidCount++;
-      if (plan === 'starter') {
+      const planSpec = PLAN_PRICES_INR[plan];
+      if (plan === 'solo' || plan === 'starter') {
         paidBreakdown.starter++;
-        monthlyRecurringRevenue += 799;
       } else if (plan === 'pro') {
         paidBreakdown.pro++;
-        monthlyRecurringRevenue += 1799;
-      } else if (plan === 'business' || plan === 'enterprise') {
+      } else if (plan === 'studio' || plan === 'business' || plan === 'enterprise') {
         paidBreakdown.enterprise++;
-        monthlyRecurringRevenue += 3499;
       } else if (plan === 'vip') {
         paidBreakdown.vip++;
+      }
+      if (planSpec && planSpec.monthly > 0) {
+        monthlyRecurringRevenue += planSpec.monthly;
       }
     } else {
       trialCount++;
@@ -555,6 +581,13 @@ export async function getSuperAdminTelemetry(
       website_url: profile.website_url || '',
       platform_role: profile.platform_role || 'owner',
       subscription_plan: plan,
+      plan_name: PLAN_DISPLAY_NAMES[plan] || plan.toUpperCase(),
+      billing_cycle: billingCycle,
+      duration_months: durationMonths,
+      subscription_status: isBlocked ? 'suspended' : (daysRemaining <= 0 && expiresTime < now ? 'expired' : plan === 'trial' ? 'trialing' : 'active'),
+      last_payment_amount: subRow?.amount_paid_inr || null,
+      last_payment_date: subRow?.last_payment_date || null,
+      payment_method: subRow?.payment_method || null,
       subscription_expires_at: expiresAt,
       days_remaining: daysRemaining,
       is_expiring_soon: isExpiringSoon,

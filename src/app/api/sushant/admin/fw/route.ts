@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySuperAdminSession } from '@/lib/auth/super-admin-auth';
-import { getSuperAdminTelemetry } from '@/lib/services/super-admin-telemetry';
+import { getSuperAdminTelemetry, invalidateSuperAdminTelemetryCache } from '@/lib/services/super-admin-telemetry';
+import { normalizePlanId, getDefaultFeatureFlagsForPlan } from '@/lib/billing/entitlements';
 import { supabaseAdmin } from '@/lib/supabase';
 
 export const runtime = 'nodejs';
@@ -81,9 +82,14 @@ export async function POST(req: NextRequest) {
           adminNotes,
         } = payload;
 
-        if (plan) {
-          updateProfileFields.subscription_plan = plan.toLowerCase();
-          updateProfileFields.subscription_tier = plan.toLowerCase();
+        const resolvedNormPlan = plan ? normalizePlanId(plan) : null;
+        if (resolvedNormPlan) {
+          updateProfileFields.subscription_plan = resolvedNormPlan;
+          updateProfileFields.subscription_tier = resolvedNormPlan;
+        }
+        updateProfileFields.subscription_status = isBlocked ? 'suspended' : 'active';
+        if (payload.billingCycle) {
+          updateProfileFields.billing_cycle = payload.billingCycle;
         }
 
         if (expiresAt) {
@@ -103,10 +109,9 @@ export async function POST(req: NextRequest) {
         const mergedOverrides = {
           ...currentOverrides,
           storage_quota_gb: (typeof storageQuotaGb === 'number' && storageQuotaGb > 0) ? storageQuotaGb : (currentOverrides.storage_quota_gb ?? null),
-          features: {
-            ...(currentOverrides.features || {}),
-            ...(features || {}),
-          },
+          features: features
+            ? { ...(currentOverrides.features || {}), ...features }
+            : (resolvedNormPlan ? getDefaultFeatureFlagsForPlan(resolvedNormPlan) : (currentOverrides.features || {})),
           custom_limits: {
             ...(currentOverrides.custom_limits || {}),
             ...(customLimits || {}),
@@ -133,13 +138,19 @@ export async function POST(req: NextRequest) {
             .from('subscriptions')
             .upsert({
               workspace_id: targetId,
-              plan_id: plan ? plan.toLowerCase() : existingProfile.subscription_plan || 'trial',
+              plan_id: resolvedNormPlan || existingProfile.subscription_plan || 'trial',
               status: isBlocked ? 'suspended' : 'active',
+              billing_cycle: payload.billingCycle || 'manual',
+              payment_method: 'ADMIN_MANUAL',
+              amount_paid_inr: 0,
+              current_period_start: new Date().toISOString(),
               current_period_end: updateProfileFields.subscription_expires_at || existingProfile.subscription_expires_at,
+              last_payment_date: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             }, { onConflict: 'workspace_id' });
         } catch (_) {}
 
+        invalidateSuperAdminTelemetryCache();
         return NextResponse.json({
           success: true,
           message: 'God-Mode settings applied successfully!',

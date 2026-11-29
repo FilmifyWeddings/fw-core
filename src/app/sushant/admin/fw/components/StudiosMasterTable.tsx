@@ -137,7 +137,7 @@ export default function StudiosMasterTable({
       .filter((s) => {
         // Tab filter
         if (activeTab === 'paid') {
-          if (!['starter', 'pro', 'business', 'enterprise', 'vip'].includes(s.subscription_plan)) return false;
+          if (['trial', 'gallery_starter'].includes(s.subscription_plan)) return false;
         } else if (activeTab === 'expiring_soon') {
           const days = s.days_remaining ?? Math.ceil((new Date(s.subscription_expires_at).getTime() - Date.now()) / (1000 * 3600 * 24));
           if (days > 7 || days < 0) return false;
@@ -180,7 +180,7 @@ export default function StudiosMasterTable({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs font-bold">
           {[
             { id: 'all', label: 'All Studios', count: studios.length },
-            { id: 'paid', label: 'Paid Tier', count: studios.filter(s => ['starter', 'pro', 'business', 'enterprise', 'vip'].includes(s.subscription_plan)).length },
+            { id: 'paid', label: 'Paid Tier', count: studios.filter(s => !['trial', 'gallery_starter'].includes(s.subscription_plan)).length },
             { id: 'expiring_soon', label: '⚠️ Expiring in 7d', count: studios.filter(s => {
               const d = s.days_remaining ?? Math.ceil((new Date(s.subscription_expires_at).getTime() - Date.now()) / (1000 * 3600 * 24));
               return d <= 7 && d >= 0 && s.subscription_plan !== 'trial';
@@ -354,22 +354,32 @@ export default function StudiosMasterTable({
                     <div className="space-y-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider inline-block border ${
-                          s.subscription_plan === 'enterprise' ? 'bg-purple-100 text-purple-900 border-purple-300' :
+                          (s.subscription_plan === 'studio' || s.subscription_plan === 'enterprise') ? 'bg-purple-100 text-purple-900 border-purple-300' :
                           s.subscription_plan === 'vip' ? 'bg-amber-400 text-slate-950 border-amber-500 font-extrabold' :
                           s.subscription_plan === 'pro' ? 'bg-emerald-100 text-emerald-900 border-emerald-300' :
-                          s.subscription_plan === 'starter' ? 'bg-blue-100 text-blue-900 border-blue-300' :
+                          (s.subscription_plan === 'solo' || s.subscription_plan === 'starter') ? 'bg-blue-100 text-blue-900 border-blue-300' :
+                          s.subscription_plan.startsWith('gallery_') ? 'bg-indigo-100 text-indigo-900 border-indigo-300' :
                           'bg-amber-100 text-amber-900 border-amber-300'
                         }`}>
-                          {s.subscription_plan}
+                          {(s as any).plan_name || s.subscription_plan}
                         </span>
-                        {s.is_expiring_soon && (
+                        {(s as any).billing_cycle && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-700 border border-slate-200 uppercase">
+                            {(s as any).billing_cycle === 'yearly' ? '12 Mo' : (s as any).billing_cycle === '6months' ? '6 Mo' : (s as any).billing_cycle === 'monthly' ? '1 Mo' : (s as any).billing_cycle}
+                          </span>
+                        )}
+                        {s.days_remaining <= 0 ? (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-600 text-white">
+                            EXPIRED
+                          </span>
+                        ) : s.is_expiring_soon ? (
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-black bg-rose-100 text-rose-800 border border-rose-300">
                             {s.days_remaining}d left
                           </span>
-                        )}
+                        ) : null}
                       </div>
                       <p className="text-[10px] text-slate-400 font-medium">
-                        Expires: {new Date(s.subscription_expires_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+                        Expires: {new Date(s.subscription_expires_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
                       </p>
                     </div>
                   </td>
