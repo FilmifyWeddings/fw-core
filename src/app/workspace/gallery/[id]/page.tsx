@@ -72,6 +72,7 @@ import GalleryDesignStudio from '@/components/gallery/GalleryDesignStudio';
 import GalleryShareModal from '@/components/gallery/GalleryShareModal';
 import { FaceAiFocusIcon } from '@/components/gallery/CoverPresetEffects';
 import { UploadSettingsModal } from '@/components/gallery/UploadSettingsModal';
+import GalleryWhatsAppLogsPanel from '@/components/gallery/GalleryWhatsAppLogsPanel';
 
 interface EventGallery {
   id: string;
@@ -350,6 +351,28 @@ function AlbumStudioContent() {
   // Publish Confirmation & Email Re-send Modal State
   const [showPublishConfirmModal, setShowPublishConfirmModal] = useState(false);
   const [sendEmailNotification, setSendEmailNotification] = useState(true);
+  const [sendWhatsAppNotification, setSendWhatsAppNotification] = useState(true);
+  const [waGatewayStatus, setWaGatewayStatus] = useState<{ checked: boolean; connected: boolean; phone: string | null }>({
+    checked: false,
+    connected: false,
+    phone: null,
+  });
+
+  useEffect(() => {
+    if (!showPublishConfirmModal || !gallery?.id) return;
+    fetch(`/api/gallery/whatsapp-logs?gallery_id=${encodeURIComponent(gallery.id)}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.summary) {
+          setWaGatewayStatus({
+            checked: true,
+            connected: Boolean(d.summary.whatsappConnected),
+            phone: d.summary.connectedPhone || null,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [showPublishConfirmModal, gallery?.id]);
   const [isPublishingEvent, setIsPublishingEvent] = useState(false);
   const [registeredGuestsCount, setRegisteredGuestsCount] = useState<number>(0);
 
@@ -741,16 +764,28 @@ function AlbumStudioContent() {
 
     let isCancelled = false;
     const fetchGuestMatches = async () => {
-      setLoadingGuestPhotos(true);
+      const hasPreMatched = Array.isArray(selectedGuest.matched_photo_ids) && selectedGuest.matched_photo_ids.length > 0;
+      setLoadingGuestPhotos(!hasPreMatched);
       try {
-        // Safely parse face embedding
+        // 1. Instant display from pre-matched IDs so there is zero 30s waiting spinner
+        let resolvedPhotos: any[] = [];
+        if (hasPreMatched) {
+          try {
+            const preRes = await fetch(`/api/gallery/photos?gallery_id=${gallery.id}&ids=${selectedGuest.matched_photo_ids.slice(0, 200).join(',')}`);
+            const preJson = await preRes.json();
+            if (!isCancelled && preJson.success && Array.isArray(preJson.photos) && preJson.photos.length > 0) {
+              resolvedPhotos = preJson.photos;
+              setGuestMatchedPhotos(resolvedPhotos);
+              setLoadingGuestPhotos(false);
+            }
+          } catch (_) {}
+        }
+
+        // 2. Run fast paginated Float32 match across ALL faces at 0.36 threshold (<20ms warm cache)
         const rawEmb = Array.isArray(selectedGuest.face_embedding)
           ? selectedGuest.face_embedding
           : (typeof selectedGuest.face_embedding === 'string' ? JSON.parse(selectedGuest.face_embedding) : null);
 
-        let resolvedPhotos: any[] = [];
-
-        // 1. Run authoritative face match at 0.40 threshold
         if (rawEmb && rawEmb.length === 512) {
           try {
             const res = await fetch('/api/gallery/match-face', {
@@ -759,23 +794,12 @@ function AlbumStudioContent() {
               body: JSON.stringify({
                 gallery_id: gallery.id,
                 embedding: rawEmb,
-                match_threshold: 0.40,
+                match_threshold: 0.36,
               }),
             });
             const json = await res.json();
             if (json.success && Array.isArray(json.photos)) {
               resolvedPhotos = json.photos;
-            }
-          } catch (_) {}
-        }
-
-        // 2. Fallback to existing pre-matched IDs if match-face didn't return photos
-        if (resolvedPhotos.length === 0 && Array.isArray(selectedGuest.matched_photo_ids) && selectedGuest.matched_photo_ids.length > 0) {
-          try {
-            const preRes = await fetch(`/api/gallery/photos?gallery_id=${gallery.id}&ids=${selectedGuest.matched_photo_ids.join(',')}`);
-            const preJson = await preRes.json();
-            if (preJson.success && Array.isArray(preJson.photos)) {
-              resolvedPhotos = preJson.photos;
             }
           } catch (_) {}
         }
@@ -897,27 +921,40 @@ function AlbumStudioContent() {
     if (!gallery) return;
     setIsPublishingEvent(true);
     try {
+      const chosenChannels: string[] = [];
+      if (sendEmailNotification) chosenChannels.push('EMAIL');
+      if (sendWhatsAppNotification) chosenChannels.push('WHATSAPP');
+
       const res = await fetch('/api/gallery/events/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           gallery_id: gallery.id,
           send_email: sendEmailNotification,
-          notifyChannels: sendEmailNotification ? ['WHATSAPP', 'EMAIL'] : ['WHATSAPP'],
+          send_whatsapp: sendWhatsAppNotification,
+          notifyChannels: chosenChannels,
         }),
       });
       const data = await res.json();
       if (data.success) {
         setGallery((prev) => (prev ? { ...prev, status: 'PUBLISHED', is_active: true } : null));
         setShowPublishConfirmModal(false);
-        loadRegisteredGuests(gallery.id);
-        if (sendEmailNotification) {
-          setResendBanner(`🎉 Gallery published! Emails dispatched to ${data.total_notified || registeredGuestsCount} registered guests.`);
-          setTimeout(() => setResendBanner(null), 5000);
-        } else {
-          setResendBanner('🎉 Gallery published successfully (without emails)!');
-          setTimeout(() => setResendBanner(null), 4000);
+        setTimeout(() => loadRegisteredGuests(gallery.id), 1500);
+        const parts: string[] = [];
+        if (sendEmailNotification) parts.push('Emails dispatching');
+        if (sendWhatsAppNotification) {
+          parts.push(
+            data.whatsapp_connected
+              ? 'WhatsApp Anti-Ban queue scheduled'
+              : 'WhatsApp disconnected (check Delivery Logs)'
+          );
         }
+        setResendBanner(
+          parts.length > 0
+            ? `🎉 Gallery published! ${parts.join(' + ')} for ${data.total_registered || registeredGuestsCount} guests.`
+            : '🎉 Gallery published successfully!'
+        );
+        setTimeout(() => setResendBanner(null), 6000);
       } else {
         alert(data.error || 'Failed to publish event');
       }
@@ -3605,6 +3642,13 @@ function AlbumStudioContent() {
                   </button>
                 </div>
               </form>
+
+              <GalleryWhatsAppLogsPanel
+                workspaceId={gallery.workspace_id}
+                galleryId={gallery.id}
+                title="Event WhatsApp Delivery & Anti-Ban Logs"
+                subtitle="Live audit of every guest WhatsApp message dispatched for this gallery card."
+              />
             </div>
           )}
 
@@ -4567,31 +4611,81 @@ function AlbumStudioContent() {
               </p>
             </div>
 
-            <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#FAF9F5] border border-[#E7E2D8] cursor-pointer hover:bg-amber-50/50 transition">
-              <input
-                type="checkbox"
-                checked={notifyGuestsOnPublish && sendEmailNotification}
-                onChange={(e) => {
-                  const val = e.target.checked;
-                  setSendEmailNotification(val);
-                  setNotifyGuestsOnPublish(val);
-                  try {
-                    localStorage.setItem(`notify_guests_${gallery.id}`, String(val));
-                  } catch (_) {}
-                }}
-                className="mt-0.5 w-4 h-4 rounded text-amber-600 focus:ring-amber-500 accent-amber-600 cursor-pointer"
-              />
-              <div className="space-y-0.5">
-                <div className="text-xs font-bold text-zinc-900">
-                  {registeredGuestsCount > 0
-                    ? `Send emails to ${registeredGuestsCount} registered guests`
-                    : 'Notify registered guests on publish'}
+            <div className="space-y-2.5">
+              {/* Email Checkbox */}
+              <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#FAF9F5] border border-[#E7E2D8] cursor-pointer hover:bg-amber-50/50 transition">
+                <input
+                  type="checkbox"
+                  checked={sendEmailNotification}
+                  onChange={(e) => setSendEmailNotification(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-amber-600 focus:ring-amber-500 accent-amber-600 cursor-pointer"
+                />
+                <div className="space-y-0.5 flex-1">
+                  <div className="text-xs font-bold text-zinc-900">
+                    {registeredGuestsCount > 0
+                      ? `Send Email to ${registeredGuestsCount} registered guests`
+                      : 'Send Email to registered guests'}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    Uses your official Studio Profile brand name &amp; dispatches cleanly in background.
+                  </p>
                 </div>
-                <p className="text-[11px] text-zinc-500 leading-relaxed">
-                  If turned OFF, future publishing happens directly without showing this confirmation popup.
-                </p>
-              </div>
-            </label>
+              </label>
+
+              {/* WhatsApp Anti-Ban Checkbox */}
+              <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-[#FAF9F5] border border-[#E7E2D8] cursor-pointer hover:bg-emerald-50/40 transition">
+                <input
+                  type="checkbox"
+                  checked={sendWhatsAppNotification}
+                  onChange={(e) => setSendWhatsAppNotification(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 accent-emerald-600 cursor-pointer"
+                />
+                <div className="space-y-1 flex-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-zinc-900">
+                      Send WhatsApp with personal photo link
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-black border ${
+                        !waGatewayStatus.checked
+                          ? 'bg-zinc-100 text-zinc-600 border-zinc-200'
+                          : waGatewayStatus.connected
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}
+                    >
+                      {!waGatewayStatus.checked
+                        ? 'Checking WA...'
+                        : waGatewayStatus.connected
+                          ? `Connected (+${waGatewayStatus.phone})`
+                          : 'WA Disconnected'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500 leading-relaxed">
+                    <strong className="text-emerald-700">Anti-Ban Protected:</strong> Sends via studio WhatsApp with 12–26s random stagger delays &amp; batch cooldowns. Logs saved in Settings &amp; Integrations.
+                  </p>
+                </div>
+              </label>
+
+              {/* Popup Preference */}
+              <label className="flex items-center gap-2.5 px-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={notifyGuestsOnPublish}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    setNotifyGuestsOnPublish(val);
+                    try {
+                      localStorage.setItem(`notify_guests_${gallery.id}`, String(val));
+                    } catch (_) {}
+                  }}
+                  className="w-3.5 h-3.5 rounded accent-amber-600 cursor-pointer"
+                />
+                <span className="text-[11px] text-zinc-500 font-medium">
+                  Always ask before publishing this gallery
+                </span>
+              </label>
+            </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
@@ -4611,11 +4705,19 @@ function AlbumStudioContent() {
                 {isPublishingEvent ? (
                   <>
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Publishing &amp; Dispatching...</span>
+                    <span>Publishing...</span>
                   </>
                 ) : (
                   <>
-                    <span>{sendEmailNotification ? 'Publish & Send Emails' : 'Publish Only'}</span>
+                    <span>
+                      {sendEmailNotification && sendWhatsAppNotification
+                        ? 'Publish & Notify (Email + WA)'
+                        : sendEmailNotification
+                          ? 'Publish & Send Emails'
+                          : sendWhatsAppNotification
+                            ? 'Publish & Queue WhatsApp'
+                            : 'Publish Only'}
+                    </span>
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   </>
                 )}

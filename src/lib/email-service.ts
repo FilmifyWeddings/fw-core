@@ -770,11 +770,11 @@ export async function sendGuestGalleryPublishedEmail({
   gallerySlug,
   matchedCount = 0,
   portalUrl,
-  studioName = 'StudioCore Photography',
+  studioName = 'StudioCore',
   studioLogoUrl,
   studioPhone,
 }: SendGuestGalleryPublishedEmailParams) {
-  const brandName = studioName?.trim() || 'StudioCore Photography';
+  const brandName = studioName?.trim() || 'StudioCore';
   const defaultFrom = process.env.RESEND_FROM || process.env.SMTP_FROM || 'support@studiocore.in';
   const fromEmail = defaultFrom.includes('<')
     ? (defaultFrom.match(/<([^>]+)>/)?.[1] || 'support@studiocore.in')
@@ -952,7 +952,7 @@ export async function sendGuestGalleryPublishedEmail({
         ${brandName}
       </h2>
       <p style="margin: 5px 0 0 0; font-size: 11px; color: #d4d4d8; letter-spacing: 1.2px; text-transform: uppercase;">
-        Official Photography &amp; Cinematography
+        Official Event Gallery
       </p>
     </div>
 
@@ -970,7 +970,7 @@ export async function sendGuestGalleryPublishedEmail({
 
       <h1>Hello ${guestName}, your celebration memories are here!</h1>
       <p>
-        The photography team at <strong>${brandName}</strong> has finalized and published the collection for <strong>${eventTitle}</strong>. 
+        <strong>${brandName}</strong> has finalized and published the collection for <strong>${eventTitle}</strong>. 
         Our AI recognition system has matched the moments where you were captured during this beautiful celebration.
       </p>
 

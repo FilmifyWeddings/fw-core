@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { sendGuestGalleryPublishedEmail } from '@/lib/email-service';
+import { resolveOfficialStudioBranding } from '@/lib/gallery/studioBranding';
+import { queueAntiBanGalleryWhatsAppBatch, type GuestDispatchInput } from '@/lib/gallery/whatsappGuestDispatcher';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,34 +40,7 @@ export async function POST(req: NextRequest) {
       baseUrl = 'https://studiocore.in';
     }
 
-    // Studio details
-    let studioName = 'StudioCore Photography';
-    let studioLogoUrl = '';
-    let studioPhone = '';
-
-    try {
-      const { data: wsRow } = await supabaseAdmin
-        .from('workspace_settings')
-        .select('config')
-        .eq('workspace_id', workspaceId)
-        .maybeSingle();
-
-      const gSet = wsRow?.config?.gallery_settings;
-      if (gSet?.studio_name) studioName = gSet.studio_name;
-      if (gSet?.logo_url) studioLogoUrl = gSet.logo_url;
-      if (gSet?.phone) studioPhone = gSet.phone;
-
-      if (!studioName || studioName === 'StudioCore Photography') {
-        const { data: prof } = await supabaseAdmin
-          .from('profiles')
-          .select('studio_name, logo_url, phone')
-          .eq('id', workspaceId)
-          .maybeSingle();
-        if (prof?.studio_name) studioName = prof.studio_name;
-        if (prof?.logo_url) studioLogoUrl = prof.logo_url;
-        if (prof?.phone) studioPhone = prof.phone;
-      }
-    } catch (_) {}
+    const { studioName, studioLogoUrl, studioPhone } = await resolveOfficialStudioBranding(workspaceId);
 
     // 2. Fetch Guests to Resend
     let guestQuery = supabaseAdmin
@@ -140,26 +115,24 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // 2. Resend WhatsApp Log
+        // 2. Queue Real Anti-Ban WhatsApp Resend
         if (guestPhone) {
-          const rawPhone = guestPhone.split('#')[0];
-          const messageText = matchedPhotoIds.length > 0
-            ? `🎉 Hello ${guestName}! Your photos from "${gallery.title}" are ready! View & download your ${matchedPhotoIds.length} photos: ${guestPortalUrl}`
-            : `🎉 Hello ${guestName}! Photos from "${gallery.title}" are published! View celebration: ${guestPortalUrl}`;
-
-          try {
-            await supabaseAdmin.from('guest_delivery_logs').insert({
-              workspace_id: workspaceId,
-              gallery_id: targetGalleryId,
-              guest_id: guest.id,
-              channel: 'WHATSAPP',
-              status: 'DELIVERED',
-              recipient: rawPhone,
-              matched_count: matchedPhotoIds.length,
-              payload: { message: messageText, link: guestPortalUrl, is_resend: true },
-            });
-            sentSuccess = true;
-          } catch (_) {}
+          const waRes = await queueAntiBanGalleryWhatsAppBatch({
+            workspaceId,
+            galleryId: targetGalleryId,
+            eventTitle: gallery.title,
+            studioBrandName: studioName,
+            forceResend: true,
+            guests: [{
+              guestId: guest.id,
+              guestName,
+              guestPhone,
+              matchedCount: matchedPhotoIds.length,
+              portalUrl: guestPortalUrl,
+              isResend: true,
+            }],
+          });
+          if (waRes.queuedCount > 0) sentSuccess = true;
         }
 
         if (sentSuccess) {

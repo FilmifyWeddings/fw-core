@@ -1382,6 +1382,8 @@ async function executeAction(action: {
   // Pre-flight check: If workflow log, lead, or workflow execution was stopped/deleted/already-sent, abort dispatch immediately
   const actPayload = (action.payload || {}) as Record<string, any>;
   const checkLogId = actPayload.workflowLogId || actPayload.logId;
+  const guestDeliveryLogId = actPayload._guestDeliveryLogId;
+  const guestRegId = actPayload._guestId;
   const checkLeadId =
     actPayload.leadId ||
     actPayload.lead_id ||
@@ -1705,6 +1707,21 @@ async function executeAction(action: {
         }
       }
 
+      if (guestDeliveryLogId) {
+        try {
+          await supabase
+            .from('guest_delivery_logs')
+            .update({ status: 'FAILED', error_message: 'WhatsApp Session Expired. Please reconnect QR code.' })
+            .eq('id', guestDeliveryLogId);
+          if (guestRegId) {
+            await supabase
+              .from('event_guest_registrations')
+              .update({ notification_status: 'FAILED', updated_at: new Date().toISOString() })
+              .eq('id', guestRegId);
+          }
+        } catch (_) {}
+      }
+
       await dbWriteCritical(
         supabase
           .from('baileys_sessions')
@@ -1747,6 +1764,21 @@ async function executeAction(action: {
       }
     }
 
+    if (guestDeliveryLogId) {
+      try {
+        await supabase
+          .from('guest_delivery_logs')
+          .update({ status: 'FAILED', error_message: errStr })
+          .eq('id', guestDeliveryLogId);
+        if (guestRegId) {
+          await supabase
+            .from('event_guest_registrations')
+            .update({ notification_status: 'FAILED', updated_at: new Date().toISOString() })
+            .eq('id', guestRegId);
+        }
+      } catch (_) {}
+    }
+
     throw err;
   }
 
@@ -1784,6 +1816,37 @@ async function executeAction(action: {
           .eq('id', checkLogId);
       } catch (logErr) {
         logger.warn({ logErr, checkLogId }, 'Failed to update workflow log sent status');
+      }
+    }
+
+    if (guestDeliveryLogId) {
+      try {
+        const nowIso = new Date().toISOString();
+        const { data: gLog } = await supabase
+          .from('guest_delivery_logs')
+          .select('payload')
+          .eq('id', guestDeliveryLogId)
+          .maybeSingle();
+        await supabase
+          .from('guest_delivery_logs')
+          .update({
+            status: 'DELIVERED',
+            error_message: null,
+            payload: { ...(gLog?.payload || {}), wa_message_id: waMessageId, delivered_at: nowIso },
+          })
+          .eq('id', guestDeliveryLogId);
+        if (guestRegId) {
+          await supabase
+            .from('event_guest_registrations')
+            .update({
+              whatsapp_sent_at: nowIso,
+              notification_status: 'SENT',
+              updated_at: nowIso,
+            })
+            .eq('id', guestRegId);
+        }
+      } catch (gLogErr) {
+        logger.warn({ gLogErr, guestDeliveryLogId }, 'Failed to update guest_delivery_logs sent status');
       }
     }
   } catch (dbWriteErr: unknown) {

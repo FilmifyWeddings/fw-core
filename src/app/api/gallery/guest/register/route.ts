@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { extractEmbeddingFromBase64, normalizeVector, cosineSimilarity } from '@/lib/faceAI';
+import { extractEmbeddingFromBase64, normalizeVector } from '@/lib/faceAI';
+import { matchGalleryFacesFast, DEFAULT_FACE_MATCH_THRESHOLD } from '@/lib/gallery/faceMatchEngine';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { galleryB2Client, B2_GALLERY_BUCKET_NAME } from '@/lib/storage/galleryB2Client';
 import sharp from 'sharp';
@@ -135,54 +136,21 @@ export async function POST(req: NextRequest) {
       embedding = [];
     }
 
-    // 4.5. Compute instant matches against existing photo faces in this gallery (Only if published!)
+    // 4.5. Compute instant matches across ALL indexed photo faces in this gallery (paginated & cached, never truncated at 1000)
     const matchedPhotoIds: string[] = [];
-    const isGalleryPublished = gallery.status !== 'UNPUBLISHED';
-    if (isGalleryPublished && embedding && embedding.length === 512) {
-      // Try high-speed pgvector RPC first (< 20ms)
-      let rpcSuccess = false;
+    if (embedding && embedding.length === 512) {
       try {
-        const { data: rpcMatches, error: rpcErr } = await supabaseAdmin.rpc('match_guest_faces', {
-          query_embedding: embedding,
-          match_gallery_id: gallery.id,
-          match_threshold: 0.40,
-          match_limit: 500,
-        });
-        if (!rpcErr && Array.isArray(rpcMatches) && rpcMatches.length > 0) {
-          rpcSuccess = true;
-          for (const m of rpcMatches) {
-            if (m.photo_id) matchedPhotoIds.push(m.photo_id);
-          }
+        const fastMatches = await matchGalleryFacesFast(
+          gallery.id,
+          embedding,
+          DEFAULT_FACE_MATCH_THRESHOLD,
+          false
+        );
+        for (const m of fastMatches) {
+          matchedPhotoIds.push(m.photoId);
         }
-      } catch (_) {}
-
-      // Fallback: In-memory cosine similarity
-      if (!rpcSuccess && matchedPhotoIds.length === 0) {
-        try {
-          const { data: existingFaces } = await supabaseAdmin
-            .from('photo_faces')
-            .select('photo_id, embedding')
-            .eq('gallery_id', gallery.id);
-
-          if (existingFaces && existingFaces.length > 0) {
-            const matchedSet = new Set<string>();
-            for (const ef of existingFaces) {
-              const efEmb = Array.isArray(ef.embedding)
-                ? ef.embedding
-                : (typeof ef.embedding === 'string' ? JSON.parse(ef.embedding) : null);
-
-              if (efEmb && efEmb.length === 512) {
-                const sim = cosineSimilarity(embedding, efEmb);
-                if (sim >= 0.40) {
-                  matchedSet.add(ef.photo_id);
-                }
-              }
-            }
-            matchedPhotoIds.push(...Array.from(matchedSet));
-          }
-        } catch (err) {
-          console.warn('[GuestRegister] Error matching against existing gallery faces:', err);
-        }
+      } catch (err) {
+        console.warn('[GuestRegister] Fast face matching warning:', err);
       }
     }
 

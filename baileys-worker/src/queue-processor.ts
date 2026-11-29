@@ -420,6 +420,23 @@ export async function processQueueAction(
       }
     }
 
+    const guestDeliveryLogId = p._guestDeliveryLogId;
+    const guestRegId = p._guestId;
+    if (guestDeliveryLogId) {
+      try {
+        await supabaseAdmin
+          .from('guest_delivery_logs')
+          .update({ status: 'FAILED', error_message: errMsg })
+          .eq('id', guestDeliveryLogId);
+        if (guestRegId) {
+          await supabaseAdmin
+            .from('event_guest_registrations')
+            .update({ notification_status: 'FAILED', updated_at: new Date().toISOString() })
+            .eq('id', guestRegId);
+        }
+      } catch (_) {}
+    }
+
     // Log failure to live_logs
     await supabaseAdmin.from('live_logs').insert({
       workspace_id,

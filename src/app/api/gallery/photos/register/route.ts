@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getGalleryPresignedDownloadUrl } from '@/lib/storage/galleryB2Client';
-import { extractFacesFromS3Key, extractFacesBatchFromS3Keys, cosineSimilarity, normalizeVector } from '@/lib/faceAI';
+import { extractFacesFromS3Key, extractFacesBatchFromS3Keys, normalizeVector } from '@/lib/faceAI';
+import { upsertGalleryFacesInCache, matchGalleryFacesFast, DEFAULT_FACE_MATCH_THRESHOLD } from '@/lib/gallery/faceMatchEngine';
 import { incrementWorkspaceStorage } from '@/lib/storage/galleryStorageQuota';
 
 export const dynamic = 'force-dynamic';
@@ -179,8 +180,8 @@ export async function POST(req: NextRequest) {
             const chunk = inserted.slice(i, i + BATCH_SIZE);
             const batchItems = chunk.map((p) => ({
               id: p.id,
-              // Rule 3: Prefer 640px thumbnail_key over 2048px preview_key for 8x speed & 80% bandwidth saving
-              key: p.thumbnail_key || p.preview_key,
+              // High-accuracy extraction: use preview_key (~150-400KB WebP) so small/angled/full-body faces keep clear facial landmarks
+              key: p.preview_key || p.thumbnail_key,
             }));
 
             const resultMap = await extractFacesBatchFromS3Keys(batchItems);
@@ -215,13 +216,18 @@ export async function POST(req: NextRequest) {
             if (allFaceRecords.length > 0) {
               await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
             }
+            upsertGalleryFacesInCache(
+              galleryId,
+              photoIds,
+              allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+            );
             await Promise.all(photoUpdatePromises);
           }
 
-          // Update gallery aggregate total_faces
+          // Update gallery aggregate total_faces safely (estimated count avoids sequential scan timeout)
           const { count: faceCount } = await supabaseAdmin
             .from('photo_faces')
-            .select('id', { count: 'exact', head: true })
+            .select('id', { count: 'estimated', head: true })
             .eq('gallery_id', galleryId);
 
           if (typeof faceCount === 'number') {
@@ -231,54 +237,46 @@ export async function POST(req: NextRequest) {
               .eq('id', galleryId);
           }
 
-          // Automatic Guest Re-Sync: Match new photo faces against registered guests in background
+          // Automatic Race-Free Guest Re-Sync using full cached gallery vector index
           const { data: guests } = await supabaseAdmin
             .from('event_guest_registrations')
             .select('id, face_embedding, matched_photo_ids')
             .eq('gallery_id', galleryId);
 
           if (guests && guests.length > 0) {
-            const { data: newFaces } = await supabaseAdmin
-              .from('photo_faces')
-              .select('photo_id, embedding')
-              .in('photo_id', inserted.map((p) => p.id));
+            for (const guest of guests) {
+              const rawEmb = Array.isArray(guest.face_embedding)
+                ? guest.face_embedding
+                : (typeof guest.face_embedding === 'string' ? JSON.parse(guest.face_embedding) : null);
 
-            if (newFaces && newFaces.length > 0) {
-              for (const guest of guests) {
-                const rawEmb = Array.isArray(guest.face_embedding)
-                  ? guest.face_embedding
-                  : (typeof guest.face_embedding === 'string' ? JSON.parse(guest.face_embedding) : null);
-
-                if (!rawEmb || rawEmb.length !== 512) continue;
-                const guestVector = normalizeVector(rawEmb);
-                const currentMatches = new Set<string>(
-                  Array.isArray(guest.matched_photo_ids) ? guest.matched_photo_ids : []
+              if (!rawEmb || rawEmb.length !== 512) continue;
+              const guestVector = normalizeVector(rawEmb);
+              const fullMatches = await matchGalleryFacesFast(
+                galleryId,
+                guestVector,
+                DEFAULT_FACE_MATCH_THRESHOLD,
+                false
+              );
+              const nextIds = fullMatches.map((m) => m.photoId);
+              if (nextIds.length > 0) {
+                const { data: latestGuest } = await supabaseAdmin
+                  .from('event_guest_registrations')
+                  .select('matched_photo_ids')
+                  .eq('id', guest.id)
+                  .maybeSingle();
+                const merged = Array.from(
+                  new Set([
+                    ...(Array.isArray(latestGuest?.matched_photo_ids) ? latestGuest.matched_photo_ids : []),
+                    ...nextIds,
+                  ])
                 );
-                let hasNewMatch = false;
-
-                for (const nf of newFaces) {
-                  const nfEmb = Array.isArray(nf.embedding)
-                    ? nf.embedding
-                    : (typeof nf.embedding === 'string' ? JSON.parse(nf.embedding) : null);
-
-                  if (nfEmb && nfEmb.length === 512) {
-                    const sim = cosineSimilarity(guestVector, nfEmb);
-                    if (sim >= 0.40) {
-                      currentMatches.add(nf.photo_id);
-                      hasNewMatch = true;
-                    }
-                  }
-                }
-
-                if (hasNewMatch) {
-                  await supabaseAdmin
-                    .from('event_guest_registrations')
-                    .update({
-                      matched_photo_ids: Array.from(currentMatches),
-                      updated_at: new Date().toISOString(),
-                    })
-                    .eq('id', guest.id);
-                }
+                await supabaseAdmin
+                  .from('event_guest_registrations')
+                  .update({
+                    matched_photo_ids: merged,
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq('id', guest.id);
               }
             }
           }

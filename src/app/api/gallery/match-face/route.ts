@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { extractEmbeddingFromBase64, cosineSimilarity, normalizeVector } from '@/lib/faceAI';
-import { getPublicGalleryUrl } from '@/lib/r2';
+import { extractEmbeddingFromBase64, normalizeVector } from '@/lib/faceAI';
+import { matchGalleryFacesFast, DEFAULT_FACE_MATCH_THRESHOLD } from '@/lib/gallery/faceMatchEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,9 +17,10 @@ export async function POST(req: NextRequest) {
       selfieBase64,
       image_base64,
       image,
-      threshold = 0.40,
+      threshold,
       match_threshold,
       similarityThreshold,
+      forceRefresh = false,
     } = body;
 
     const targetGalleryId = gallery_id || galleryId;
@@ -35,78 +36,59 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedQuery = normalizeVector(queryEmbedding);
-    const finalThreshold = match_threshold ?? threshold ?? similarityThreshold ?? 0.40;
+    const finalThreshold = Number(match_threshold ?? threshold ?? similarityThreshold ?? DEFAULT_FACE_MATCH_THRESHOLD);
 
-    let matchedPhotoMap = new Map<string, number>(); // photo_id -> max similarity
+    // Fast paginated + cached Float32 scan across ALL indexed faces (never truncated at 1000 rows, never times out on RPC)
+    const fastMatches = await matchGalleryFacesFast(
+      targetGalleryId,
+      normalizedQuery,
+      finalThreshold,
+      Boolean(forceRefresh)
+    );
 
-    // 1. Try Supabase RPC match_guest_faces first
-    try {
-      const { data: matches, error: matchErr } = await supabaseAdmin.rpc('match_guest_faces', {
-        query_embedding: normalizedQuery,
-        match_gallery_id: targetGalleryId,
-        match_threshold: finalThreshold,
-        match_limit: 500,
-      });
-
-      if (!matchErr && Array.isArray(matches) && matches.length > 0) {
-        for (const m of matches) {
-          matchedPhotoMap.set(m.photo_id, Math.max(matchedPhotoMap.get(m.photo_id) || 0, Number(m.similarity || 0.5)));
-        }
-      }
-    } catch (_) {}
-
-    // 2. Fallback: Direct DB query on photo_faces with accurate in-memory Cosine Similarity
-    if (matchedPhotoMap.size === 0) {
-      const { data: faces } = await supabaseAdmin
-        .from('photo_faces')
-        .select('photo_id, embedding')
-        .eq('gallery_id', targetGalleryId);
-
-      if (faces && faces.length > 0) {
-        for (const f of faces) {
-          const emb = Array.isArray(f.embedding) ? f.embedding : (typeof f.embedding === 'string' ? JSON.parse(f.embedding) : null);
-          if (emb && emb.length === 512) {
-            const sim = cosineSimilarity(normalizedQuery, emb);
-            if (sim >= finalThreshold) {
-              matchedPhotoMap.set(f.photo_id, Math.max(matchedPhotoMap.get(f.photo_id) || 0, sim));
-            }
-          }
-        }
-      }
-    }
-
-    const matchedPhotoIds = Array.from(matchedPhotoMap.keys());
-
-    if (matchedPhotoIds.length === 0) {
+    if (fastMatches.length === 0) {
       return NextResponse.json({ success: true, photos: [], count: 0, matches: [] });
     }
 
-    // 3. Fetch matched photo details
-    const { data: matchedPhotos, error: photoErr } = await supabaseAdmin
-      .from('gallery_photos')
-      .select('*')
-      .in('id', matchedPhotoIds);
+    const matchedPhotoMap = new Map<string, number>();
+    for (const m of fastMatches) {
+      matchedPhotoMap.set(m.photoId, m.similarity);
+    }
+    const matchedPhotoIds = fastMatches.map((m) => m.photoId);
 
-    if (photoErr) {
-      return NextResponse.json({ error: photoErr.message, photos: [], count: 0 }, { status: 500 });
+    // Fetch matched photo details in chunks of 200 to avoid PostgREST URL length limits
+    const matchedPhotos: any[] = [];
+    for (let i = 0; i < matchedPhotoIds.length; i += 200) {
+      const slice = matchedPhotoIds.slice(i, i + 200);
+      const { data: chunkPhotos, error: photoErr } = await supabaseAdmin
+        .from('gallery_photos')
+        .select('id, gallery_id, collection_id, preview_key, thumbnail_key, original_key, width, height, face_count, created_at')
+        .in('id', slice);
+
+      if (photoErr) {
+        return NextResponse.json({ error: photoErr.message, photos: [], count: 0 }, { status: 500 });
+      }
+      if (chunkPhotos) matchedPhotos.push(...chunkPhotos);
     }
 
-    const formattedPhotos = (matchedPhotos || []).map((p: any) => {
-      const sim = Number(matchedPhotoMap.get(p.id) || 0.5);
-      return {
-        id: p.id,
-        gallery_id: p.gallery_id,
-        collection_id: p.collection_id,
-        preview_url: `/api/gallery/image?key=${encodeURIComponent(p.preview_key)}`,
-        thumbnail_url: `/api/gallery/image?key=${encodeURIComponent(p.thumbnail_key || p.preview_key)}`,
-        original_key: p.original_key,
-        width: p.width,
-        height: p.height,
-        face_count: p.face_count || 1,
-        similarity: sim,
-        confidencePercent: Math.round(sim * 100),
-      };
-    }).sort((a, b) => b.confidencePercent - a.confidencePercent);
+    const formattedPhotos = matchedPhotos
+      .map((p: any) => {
+        const sim = Number(matchedPhotoMap.get(p.id) || 0.45);
+        return {
+          id: p.id,
+          gallery_id: p.gallery_id,
+          collection_id: p.collection_id,
+          preview_url: `/api/gallery/image?key=${encodeURIComponent(p.preview_key)}`,
+          thumbnail_url: `/api/gallery/image?key=${encodeURIComponent(p.thumbnail_key || p.preview_key)}`,
+          original_key: p.original_key,
+          width: p.width,
+          height: p.height,
+          face_count: p.face_count || 1,
+          similarity: sim,
+          confidencePercent: Math.round(sim * 100),
+        };
+      })
+      .sort((a, b) => b.confidencePercent - a.confidencePercent);
 
     return NextResponse.json({
       success: true,

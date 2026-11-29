@@ -30,6 +30,7 @@ import { useWorkspace } from '@/lib/context/BhamstraContext';
 import StudioCoreLiquidLoader from '@/components/ui/StudioCoreLiquidLoader';
 import GalleryDesignStudio from '@/components/gallery/GalleryDesignStudio';
 import CountryPhoneInput from '@/components/ui/CountryPhoneInput';
+import GalleryWhatsAppLogsPanel from '@/components/gallery/GalleryWhatsAppLogsPanel';
 
 function InstagramIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
@@ -131,7 +132,7 @@ const DEFAULT_SETTINGS: GallerySettingsData = {
   cover_overlay_opacity: 40,
 };
 
-type ActiveTab = 'profile' | 'branding' | 'design' | 'framing';
+type ActiveTab = 'profile' | 'branding' | 'design' | 'framing' | 'whatsapp_logs';
 
 export default function GallerySettingsPage() {
   const { workspaceId, activeWorkspace, workspaceName, workspaceConfig, userId, loading: wsLoading } = useWorkspace();
@@ -227,6 +228,7 @@ export default function GallerySettingsPage() {
     { id: 'branding', label: 'Branding & Social', icon: Globe, desc: 'Contact info, phone & social channels' },
     { id: 'design', label: 'Design & Templates', icon: Palette, desc: 'Color palettes, typography & themes' },
     { id: 'framing', label: 'Cover Framing', icon: Layout, desc: 'Desktop vs. mobile responsive crop preview' },
+    { id: 'whatsapp_logs', label: 'WhatsApp Logs', icon: MessageCircle, desc: 'Card-wise guest dispatch & anti-ban audit' },
   ];
 
   if (loading) {
@@ -915,6 +917,13 @@ export default function GallerySettingsPage() {
           </div>
         )}
 
+        {activeTab === 'whatsapp_logs' && (
+          <GalleryWhatsAppLogsPanel
+            workspaceId={effectiveWsId}
+            title="All Galleries WhatsApp Delivery Audit"
+            subtitle="Card-wise & guest-wise record of every gallery WhatsApp notification, delivery status, and failure reason."
+          />
+        )}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { extractFacesFromS3Key, extractFacesBatchFromS3Keys } from '@/lib/faceAI';
 import { getPublicGalleryUrl } from '@/lib/r2';
+import { upsertGalleryFacesInCache } from '@/lib/gallery/faceMatchEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
       const chunk = (photos || []).slice(i, i + BATCH_SIZE);
       const batchItems = chunk.map((p) => ({
         id: p.id,
-        key: p.thumbnail_key || p.preview_key,
+        key: p.preview_key || p.thumbnail_key,
       }));
 
       const resultMap = await extractFacesBatchFromS3Keys(batchItems);
@@ -98,6 +99,13 @@ export async function POST(req: NextRequest) {
       await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
       if (allFaceRecords.length > 0) {
         await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+      }
+      if (galleryId) {
+        upsertGalleryFacesInCache(
+          galleryId,
+          photoIds,
+          allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+        );
       }
       await Promise.all(photoUpdatePromises);
     }

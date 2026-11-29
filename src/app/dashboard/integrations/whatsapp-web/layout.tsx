@@ -12,7 +12,7 @@ import { supabase } from '@/lib/supabase';
 
 const MOCK_WORKSPACE_ID = '00000000-0000-0000-0000-000000000000';
 
-type WaTab = 'device' | 'analytics-console' | 'single-send' | 'templates' | 'workflows' | 'groups' | 'analytics' | 'system-health' | 'message-queue';
+type WaTab = 'device' | 'analytics-console' | 'single-send' | 'templates' | 'workflows' | 'groups' | 'analytics' | 'system-health' | 'message-queue' | 'gallery-logs';
 
 const TABS: { id: WaTab; label: string; icon: React.ReactNode; path: string }[] = [
   {
@@ -58,6 +58,12 @@ const TABS: { id: WaTab; label: string; icon: React.ReactNode; path: string }[] 
     path: '/dashboard/integrations/whatsapp-web/message-queue'
   },
   {
+    id: 'gallery-logs',
+    label: 'Gallery Logs',
+    icon: <BarChart3 className="w-4 h-4 text-amber-500" />,
+    path: '/dashboard/integrations/whatsapp-web/gallery-logs'
+  },
+  {
     id: 'analytics',
     label: 'Workflow Analytics',
     icon: <BarChart3 className="w-4 h-4" />,
@@ -83,6 +89,7 @@ function WhatsAppLayoutCore({ children }: { children: React.ReactNode }) {
   else if (pathname === '/dashboard/integrations/whatsapp-web/workflows/analytics') activeTab = 'analytics';
   else if (pathname === '/dashboard/integrations/whatsapp-web/groups') activeTab = 'groups';
   else if (pathname === '/dashboard/integrations/whatsapp-web/message-queue') activeTab = 'message-queue';
+  else if (pathname === '/dashboard/integrations/whatsapp-web/gallery-logs') activeTab = 'gallery-logs';
   else if (pathname === '/dashboard/integrations/whatsapp-web/system-health') activeTab = 'system-health';
 
   // Sync WA connection status from API (consistent with BaileysQrConnect)

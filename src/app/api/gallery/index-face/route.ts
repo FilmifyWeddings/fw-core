@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { extractFacesFromImageUrl, extractFacesFromS3Key, DetectedFace } from '@/lib/faceAI';
 import { getGalleryPublicUrl } from '@/lib/storage/galleryB2Client';
+import { upsertGalleryFacesInCache } from '@/lib/gallery/faceMatchEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
         .maybeSingle();
 
       if (photo) {
-        targetKey = photo.thumbnail_key || photo.preview_key;
+        targetKey = photo.preview_key || photo.thumbnail_key;
       }
     }
 
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
         .from('gallery_photos')
         .update({ face_count: faces.length })
         .eq('id', targetPhotoId);
+      upsertGalleryFacesInCache(galleryId, [targetPhotoId], faces.map((f) => ({ photoId: targetPhotoId, embedding: f.embedding })));
     }
 
     return NextResponse.json({
