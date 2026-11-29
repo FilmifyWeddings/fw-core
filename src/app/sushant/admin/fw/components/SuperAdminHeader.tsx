@@ -69,7 +69,7 @@ export default function SuperAdminHeader({
         <div className="flex items-center gap-2.5 flex-wrap">
           
           {/* Preset Buttons */}
-          <div className="flex items-center bg-[#FAF8F5] p-1 rounded-xl border border-[#EAE5DA] text-xs font-bold">
+          <div className="flex items-center bg-[#FAF8F5] p-1 rounded-xl border border-[#EAE5DA] text-xs font-bold overflow-x-auto max-w-full">
             {[
               { id: 'all', label: 'All-Time' },
               { id: 'today', label: 'Today' },
@@ -93,7 +93,7 @@ export default function SuperAdminHeader({
           </div>
 
           {/* Custom Date Inputs */}
-          <div className="flex items-center gap-1.5 text-xs bg-white border border-[#EAE5DA] rounded-xl px-2.5 py-1 shadow-2xs">
+          <div className="flex items-center gap-1 text-xs bg-white border border-[#EAE5DA] rounded-xl px-2 py-1 shadow-2xs max-w-full flex-wrap">
             <Calendar className="w-3.5 h-3.5 text-amber-600 shrink-0" />
             <input
               type="date"

@@ -9,6 +9,7 @@ import {
   Camera, Film, Users2, Zap, CheckCircle2, Lock, Unlock, Crown
 } from 'lucide-react';
 import { StudioItem } from './StudiosMasterTable';
+import { normalizePlanId } from '@/lib/billing/entitlements';
 
 interface StudioKundaliModalProps {
   studio: StudioItem | null;
@@ -64,6 +65,25 @@ export default function StudioKundaliModal({
     ai_scans: 10000,
   });
   const [adminNotes, setAdminNotes] = useState<string>('');
+  const [liveExtraPlans, setLiveExtraPlans] = useState<Array<{ id: string; name: string; price?: string }>>([]);
+
+  useEffect(() => {
+    fetch('/api/billing/plans')
+      .then((r) => r.json())
+      .then((d) => {
+        const list = Array.isArray(d?.plans) ? d.plans : [];
+        const known = new Set(['trial', 'solo', 'pro', 'studio', 'gallery_50', 'gallery_100', 'gallery_250', 'vip']);
+        const extras = list
+          .filter((p: any) => p?.id && !known.has(String(p.id).toLowerCase()))
+          .map((p: any) => ({
+            id: String(p.id).toLowerCase(),
+            name: String(p.name || p.id),
+            price: p.price_monthly ? `₹${p.price_monthly}/mo` : 'Custom',
+          }));
+        if (extras.length > 0) setLiveExtraPlans(extras);
+      })
+      .catch(() => {});
+  }, []);
 
   // Sync state whenever selected studio changes
   useEffect(() => {
@@ -120,7 +140,12 @@ export default function StudioKundaliModal({
       setStatusMsg(null);
       const res = await fetch('/api/sushant/admin/fw', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(typeof window !== 'undefined' && sessionStorage.getItem('fw_admin_token')
+            ? { Authorization: `Bearer ${sessionStorage.getItem('fw_admin_token')}` }
+            : {}),
+        },
         body: JSON.stringify({
           action,
           studioId: studio.id,
@@ -171,8 +196,16 @@ export default function StudioKundaliModal({
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl font-black text-slate-900">{studio.studio_name}</h2>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300">
-                {studio.subscription_plan.toUpperCase()}
+                {studio.plan_name || studio.subscription_plan.toUpperCase()}
               </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                {(studio.platform_role || 'owner').toLowerCase().includes('freelanc') ? 'Freelancer' : 'Studio Owner'}
+              </span>
+              {(studio.subscription_status === 'expired' || (studio.subscription_expires_at && new Date(studio.subscription_expires_at).getTime() < Date.now())) && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300">
+                  EXPIRED
+                </span>
+              )}
               {studio.is_platform_blocked && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-800 border border-rose-300">
                   🚫 SUSPENDED
@@ -240,6 +273,12 @@ export default function StudioKundaliModal({
                 <div className="p-4 rounded-2xl bg-white border border-[#EAE5DA] space-y-2">
                   <span className="text-[10px] font-black uppercase text-slate-400 block tracking-wider">Account Lifecycle</span>
                   <div className="space-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Account Role:</span>
+                      <span className="font-bold text-slate-800">
+                        {(studio.platform_role || 'owner').toLowerCase().includes('freelanc') ? 'Freelancer / Crew' : 'Studio Owner'}
+                      </span>
+                    </div>
                     <div className="flex justify-between">
                       <span className="text-slate-500">First Onboarded:</span>
                       <span className="font-bold text-slate-800">{new Date(studio.created_at).toLocaleString('en-IN')}</span>

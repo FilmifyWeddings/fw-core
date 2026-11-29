@@ -124,9 +124,9 @@ export default function HeroKpiGrid({ kpis, isLoading = false }: HeroKpiGridProp
           <div className="mt-1 text-[11px] font-bold text-slate-500">
             <span>{kpis.paidBreakdown?.pro || 0} Pro</span>
             <span className="text-slate-300 mx-1">•</span>
-            <span>{kpis.paidBreakdown?.starter || 0} Starter</span>
+            <span>{kpis.paidBreakdown?.starter || 0} Solo</span>
             <span className="text-slate-300 mx-1">•</span>
-            <span>{kpis.paidBreakdown?.enterprise || 0} Agency</span>
+            <span>{kpis.paidBreakdown?.enterprise || 0} Studio</span>
           </div>
         </div>
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400 font-medium">

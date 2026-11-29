@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import SuperAdminHeader, { DateFilterPreset } from './SuperAdminHeader';
 import HeroKpiGrid from './HeroKpiGrid';
 import StudiosMasterTable, { StudioItem } from './StudiosMasterTable';
+import AdminAnalyticsSection from './AdminAnalyticsSection';
 import Pm2HeartbeatWidget from './Pm2HeartbeatWidget';
 import WhatsAppTelemetryView from './WhatsAppTelemetryView';
 import StudioKundaliModal from './StudioKundaliModal';
@@ -191,7 +192,7 @@ export default function SuperAdminDashboardClient({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-slate-900 font-sans flex flex-col">
+    <div className="min-h-screen bg-[#FAF8F5] text-slate-900 font-sans flex flex-col overflow-x-hidden">
       {/* ── STICKY TOP BAR ── */}
       <SuperAdminHeader
         adminEmail={adminEmail}
@@ -213,7 +214,7 @@ export default function SuperAdminDashboardClient({
         {/* Error notification banner if any */}
         {errorMsg && (
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 w-full sm:w-auto">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>{errorMsg}</span>
             </div>
@@ -289,14 +290,24 @@ export default function SuperAdminDashboardClient({
 
         {/* ── TAB CONTENT ── */}
         {activeMainTab === 'studios' && (
-          <StudiosMasterTable 
-            studios={studios} 
-            isLoading={isLoading} 
-            onInspectStudio={(s, tab) => {
-              setInspectedStudio(s);
-              setInspectedStudioTab(tab || 'overview');
-            }}
-          />
+          <div className="space-y-6">
+            <AdminAnalyticsSection
+              studios={studios}
+              isLoading={isLoading}
+              onInspectStudio={(s, tab) => {
+                setInspectedStudio(s);
+                setInspectedStudioTab(tab || 'overview');
+              }}
+            />
+            <StudiosMasterTable
+              studios={studios}
+              isLoading={isLoading}
+              onInspectStudio={(s, tab) => {
+                setInspectedStudio(s);
+                setInspectedStudioTab(tab || 'overview');
+              }}
+            />
+          </div>
         )}
 
         {activeMainTab === 'plans' && (
@@ -317,7 +328,7 @@ export default function SuperAdminDashboardClient({
       {/* ── INSPECT STUDIO KUNDALI DRAWER / MODAL ── */}
       {inspectedStudio && (
         <StudioKundaliModal
-          studio={inspectedStudio}
+          studio={studios.find((s) => s.id === inspectedStudio.id) || inspectedStudio}
           initialTab={inspectedStudioTab}
           onClose={() => setInspectedStudio(null)}
           onStudioUpdated={() => loadDashboardData(true)}
