@@ -1572,6 +1572,7 @@ LEAD & CLIENT CONTEXT:
         const { token } = await getTokenAndUser();
 
         if (!quotationId && lId && lId !== 'draft') {
+          const resolvedLId = (typeof window !== 'undefined' && (window as any).__resolvedLeadIds?.[lId]) || lId;
           const createRes = await fetch('/api/quotations/create-for-lead', {
             method: 'POST',
             headers: {
@@ -1579,7 +1580,11 @@ LEAD & CLIENT CONTEXT:
               'Authorization': `Bearer ${token}`
             },
             body: JSON.stringify({
-              leadId: lId,
+              leadId: resolvedLId,
+              leadName: effectiveLead?.name,
+              leadPhone: effectiveLead?.phone,
+              leadEmail: effectiveLead?.email,
+              workspaceId: effectiveLead?.workspace_id,
               quotationId: targetQId,
               clientName: coupleName,
               explicitTemplateId: resolvedExplicitTemplateId,

@@ -1692,6 +1692,18 @@ export default function LeadsPage() {
 
       if (savedLead) {
         // Seamlessly replace optimistic temporary ID with real DB ID
+        if (typeof window !== 'undefined' && tempId && savedLead.id && tempId !== savedLead.id) {
+          (window as any).__resolvedLeadIds = (window as any).__resolvedLeadIds || {};
+          (window as any).__resolvedLeadIds[tempId] = savedLead.id;
+          window.dispatchEvent(new CustomEvent('lead_id_resolved', { detail: { tempId, realLead: savedLead } }));
+          if (tempId.startsWith('lead_opt_')) {
+            supabase
+              .from('quotation_documents')
+              .update({ lead_id: savedLead.id })
+              .eq('lead_id', tempId)
+              .then(() => {});
+          }
+        }
         setLeads(prev => {
           const updated = prev.map(l => l.id === tempId ? { ...l, ...savedLead } : l);
           memCachedLeads = updated;

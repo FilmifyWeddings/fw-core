@@ -643,6 +643,16 @@ export function LeadTable({
   const waWorkflowsMapRef = useRef(waWorkflowsMap);
   waWorkflowsMapRef.current = waWorkflowsMap;
   const [quotationModalLead, setQuotationModalLead] = useState<Lead | null>(null);
+
+  useEffect(() => {
+    const onLeadIdResolved = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail?.tempId || !detail?.realLead) return;
+      setQuotationModalLead(prev => (prev && prev.id === detail.tempId ? { ...prev, ...detail.realLead } : prev));
+    };
+    window.addEventListener('lead_id_resolved', onLeadIdResolved);
+    return () => window.removeEventListener('lead_id_resolved', onLeadIdResolved);
+  }, []);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [bulkGroupModalOpen, setBulkGroupModalOpen] = useState(false);

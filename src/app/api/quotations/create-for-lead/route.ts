@@ -23,33 +23,30 @@ export async function POST(req: NextRequest) {
     const { userId, isSuperAdmin } = await resolveRequestUser(req);
 
     const body = await req.json().catch(() => ({}));
-    const { leadId } = body;
+    let leadId: string = body.leadId;
     const explicitTemplateId = body.explicitTemplateId || body.templateId;
 
     if (!leadId) {
       return NextResponse.json({ error: 'leadId is required' }, { status: 400 });
     }
 
-    let workspaceId = userId;
-    const leadShortLower = leadId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase();
-    const leadShortUpper = leadId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase();
+    let workspaceId = body.workspaceId || userId;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(leadId);
 
-    // 1. Fetch Lead details, profile, existing versions & direct explicitTemplateId in parallel
-    const [{ data: lead }, { data: profile }, { data: existingDocs }, { data: directTemplateRow }] = await Promise.all([
-      supabaseAdmin
-        .from('leads')
-        .select('id, name, full_name, location, raw_payload, phone, email, workspace_id')
-        .eq('id', leadId)
-        .maybeSingle(),
+    // 1. Fetch profile & direct explicitTemplateId first, plus Lead if leadId is a valid UUID
+    const [{ data: directLead }, { data: profile }, { data: directTemplateRow }] = await Promise.all([
+      isUuid
+        ? supabaseAdmin
+            .from('leads')
+            .select('id, name, full_name, location, raw_payload, phone, email, workspace_id')
+            .eq('id', leadId)
+            .maybeSingle()
+        : Promise.resolve({ data: null } as any),
       supabaseAdmin
         .from('profiles')
         .select('id, workspace_id, workspace_name')
         .eq('id', userId)
         .maybeSingle(),
-      supabaseAdmin
-        .from('quotation_documents')
-        .select('id, template_id, version, lead_version')
-        .or(`lead_id.eq.${leadId},template_id.ilike.%${leadShortLower}%,template_id.ilike.%${leadShortUpper}%`),
       explicitTemplateId && explicitTemplateId !== 'GLOBAL_DEFAULT'
         ? supabaseAdmin
             .from('quotation_documents')
@@ -61,6 +58,81 @@ export async function POST(req: NextRequest) {
         : Promise.resolve({ data: null } as any),
     ]);
 
+    if (profile?.workspace_id) {
+      workspaceId = profile.workspace_id;
+    } else if (profile?.id) {
+      workspaceId = profile.id;
+    }
+
+    let lead = directLead;
+
+    // Auto-resolve optimistic lead_opt_* IDs to the real Supabase UUID so quotations never become orphaned!
+    if (!lead && !isUuid) {
+      const candidateName = String(body.leadName || body.clientName || '').trim();
+      const candidatePhone = String(body.leadPhone || body.phone || '').trim();
+      const candidateEmail = String(body.leadEmail || body.email || '').trim();
+      const wsScope = body.workspaceId || workspaceId;
+
+      const tryResolveOptimisticLead = async () => {
+        if (!wsScope) return null;
+        if (candidatePhone) {
+          const cleanDigits = candidatePhone.replace(/\D/g, '').slice(-10);
+          if (cleanDigits.length >= 6) {
+            const { data: byPhone } = await supabaseAdmin
+              .from('leads')
+              .select('id, name, full_name, location, raw_payload, phone, email, workspace_id')
+              .eq('workspace_id', wsScope)
+              .ilike('phone', `%${cleanDigits}%`)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (byPhone) return byPhone;
+          }
+        }
+        if (candidateEmail) {
+          const { data: byEmail } = await supabaseAdmin
+            .from('leads')
+            .select('id, name, full_name, location, raw_payload, phone, email, workspace_id')
+            .eq('workspace_id', wsScope)
+            .ilike('email', candidateEmail)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (byEmail) return byEmail;
+        }
+        if (candidateName && !['client', 'valued client', 'new lead'].includes(candidateName.toLowerCase())) {
+          const { data: byName } = await supabaseAdmin
+            .from('leads')
+            .select('id, name, full_name, location, raw_payload, phone, email, workspace_id')
+            .eq('workspace_id', wsScope)
+            .ilike('name', candidateName)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          if (byName) return byName;
+        }
+        return null;
+      };
+
+      lead = await tryResolveOptimisticLead();
+      if (!lead) {
+        // Wait briefly in case POST /api/leads is still completing in parallel
+        await new Promise(r => setTimeout(r, 450));
+        lead = await tryResolveOptimisticLead();
+      }
+      if (lead?.id) {
+        leadId = lead.id;
+      }
+    }
+
+    const leadShortLower = leadId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toLowerCase();
+    const leadShortUpper = leadId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8).toUpperCase();
+
+    const { data: existingDocs } = await supabaseAdmin
+      .from('quotation_documents')
+      .select('id, template_id, version, lead_version')
+      .or(`lead_id.eq.${leadId},template_id.ilike.%${leadShortLower}%,template_id.ilike.%${leadShortUpper}%`);
+
     const clientNameInput = body.clientName || body.leadName || 'Valued Client';
     const effectiveLead = lead || {
       id: leadId,
@@ -70,11 +142,7 @@ export async function POST(req: NextRequest) {
       raw_payload: {}
     };
 
-    if (profile?.workspace_id) {
-      workspaceId = profile.workspace_id;
-    } else if (profile?.id) {
-      workspaceId = profile.id;
-    } else if (lead?.workspace_id) {
+    if (lead?.workspace_id) {
       workspaceId = lead.workspace_id;
     }
 

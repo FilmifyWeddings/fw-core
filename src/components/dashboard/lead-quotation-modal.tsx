@@ -680,6 +680,7 @@ export function LeadQuotationModal({
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token || '';
+      const resolvedLeadId = (typeof window !== 'undefined' && (window as any).__resolvedLeadIds?.[lead.id]) || lead.id;
       const createRes = await fetch('/api/quotations/create-for-lead', {
         method: 'POST',
         headers: {
@@ -687,7 +688,11 @@ export function LeadQuotationModal({
           'Authorization': 'Bearer ' + token
         },
         body: JSON.stringify({
-          leadId: lead.id,
+          leadId: resolvedLeadId,
+          leadName: lead.name,
+          leadPhone: lead.phone,
+          leadEmail: lead.email,
+          workspaceId: lead.workspace_id,
           quotationId: qId,
           clientName: openingCouple,
           version: nextVersion,
