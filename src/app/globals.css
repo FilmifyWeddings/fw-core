@@ -565,3 +565,5 @@ input[type="time"]::-webkit-calendar-picker-indicator:hover {
   animation: waveChurn 2s linear infinite;
 }
 
+
+:root { --sc-css-rev: "20261129-r3"; }

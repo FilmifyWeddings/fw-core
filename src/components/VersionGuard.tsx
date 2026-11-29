@@ -26,7 +26,7 @@ function isPublicRoute(pathname: string): boolean {
 // Auto-purge legacy pre-repair cached data from localStorage across all clients
 if (typeof window !== 'undefined') {
   try {
-    const BUILD_STAMP = '20261129_css_chunk_fix_v1';
+    const BUILD_STAMP = '20261129_full_site_fix_v3';
     if (localStorage.getItem('sc_last_purged_build') !== BUILD_STAMP) {
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) {

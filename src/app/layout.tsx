@@ -62,9 +62,6 @@ export default function RootLayout({
         <link 
           rel="stylesheet" 
           href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Josefin+Sans:ital,wght@0,300;0,400;0,600;0,700;1,400&family=Outfit:wght@400;500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Roboto:wght@400;500;700;900&display=swap" 
-          media="print"
-          // @ts-expect-error non-blocking font swap
-          onLoad="this.media='all'"
         />
         <noscript>
           <link 
@@ -81,9 +78,6 @@ export default function RootLayout({
         <link 
           rel="stylesheet" 
           href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Baskervville:ital@0;1&family=Bellefair&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=Castoro+Titling&family=Caveat:wght@400;500;600;700&family=Cinzel+Decorative:wght@400;700;900&family=Cinzel:wght@400;600;700;800;900&family=Cormorant+Upright:wght@300;400;500;600;700&family=DM+Serif+Display:ital@0;1&family=Ephesis&family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=Great+Vibes&family=Italiana&family=Josefin+Sans:ital,wght@0,300;0,400;0,600;1,400&family=Marcellus&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Prata&family=Syne:wght@400;500;600;700;800&family=Tenor+Sans&family=Urbanist:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" 
-          media="print"
-          // @ts-expect-error non-blocking font swap
-          onLoad="this.media='all'"
         />
         <script
           dangerouslySetInnerHTML={{
@@ -206,48 +200,7 @@ export default function RootLayout({
                       document.cookie = 'supabase.auth.token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax';
                     }
                   } catch (_) {}
-                
-                  // 4. Auto-recover from stale chunk / CSS 404 errors (loop-protected: max 1 reload per 10s)
-                  var triggerChunkRecover = function() {
-                    try {
-                      var now = Date.now();
-                      var last = Number(sessionStorage.getItem('sc_chunk_reload_ts') || '0');
-                      if (now - last > 10000) {
-                        sessionStorage.setItem('sc_chunk_reload_ts', String(now));
-                        var url = new URL(window.location.href);
-                        url.searchParams.set('_r', String(now));
-                        window.location.replace(url.toString());
-                      }
-                    } catch (_) {}
-                  };
-                  window.addEventListener('error', function(ev) {
-                    var msg = (ev && ev.message) || '';
-                    var target = ev && ev.target;
-                    var isAssetErr = target && (target.tagName === 'SCRIPT' || (target.tagName === 'LINK' && target.rel === 'stylesheet'));
-                    if (isAssetErr || /ChunkLoadError|Loading chunk|Loading CSS chunk/i.test(msg)) {
-                      triggerChunkRecover();
-                    }
-                  }, true);
-                  window.addEventListener('unhandledrejection', function(ev) {
-                    var reason = ev && ev.reason;
-                    var msg = (reason && (reason.message || String(reason))) || '';
-                    if (/ChunkLoadError|Loading chunk|Loading CSS chunk|Failed to fetch dynamically imported module/i.test(msg)) {
-                      triggerChunkRecover();
-                    }
-                  });
-
-                
-                  // 5. Hydration-stall watchdog (sc_hydration_watchdog)
-                  setTimeout(function() {
-                    try {
-                      var txt = (document.body && document.body.innerText || '').trim();
-                      if (txt === 'Loading StudioCore...' || txt === '') {
-                        triggerChunkRecover();
-                      }
-                    } catch (_) {}
-                  }, 4500);
-
-                } catch(e){}
+} catch(e){}
               })();
             `,
           }}
