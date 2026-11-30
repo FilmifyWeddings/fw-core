@@ -39,21 +39,10 @@ export async function POST(req: NextRequest) {
         if (profile && profile.email) {
           targetEmail = profile.email.toLowerCase();
         } else {
-          // Fallback: search auth users list metadata
-          const { data: userList } = await supabaseAdmin.auth.admin.listUsers();
-          const found = userList?.users?.find(
-            u => u.user_metadata?.phone === cleanPhone ||
-                 u.phone === cleanPhone ||
-                 (u.user_metadata?.phone && u.user_metadata.phone.replace(/\D/g, '').includes(raw10))
+          return NextResponse.json(
+            { success: false, error: 'No account found matching this mobile number. Please check or sign up.' },
+            { status: 404 }
           );
-          if (found && found.email) {
-            targetEmail = found.email.toLowerCase();
-          } else {
-            return NextResponse.json(
-              { success: false, error: 'No account found matching this mobile number. Please check or sign up.' },
-              { status: 404 }
-            );
-          }
         }
       } catch (phoneErr) {
         console.warn('[Phone Login Lookup Warning]:', phoneErr);
@@ -77,10 +66,18 @@ export async function POST(req: NextRequest) {
       }
     );
 
-    const { data: signInData, error: signInErr } = await ssrClient.auth.signInWithPassword({
+    let signInRes = await ssrClient.auth.signInWithPassword({
       email: targetEmail,
       password: (password || '').trim(),
     });
+    if (signInRes.error && /522|timeout|fetch|network/i.test(signInRes.error.message || '')) {
+      await new Promise((r) => setTimeout(r, 800));
+      signInRes = await ssrClient.auth.signInWithPassword({
+        email: targetEmail,
+        password: (password || '').trim(),
+      });
+    }
+    const { data: signInData, error: signInErr } = signInRes;
 
     if (signInErr || !signInData?.session) {
       return NextResponse.json(

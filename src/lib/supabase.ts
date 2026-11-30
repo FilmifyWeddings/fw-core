@@ -34,17 +34,50 @@ export function clearAllSupabaseAuthCookies() {
   } catch (_) {}
 }
 
-// Resilient fetch wrapper with 20-second hard abort to prevent indefinite hanging while allowing heavy operations
-const customResilientFetch = (url: RequestInfo | URL, options: RequestInit = {}) => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 20000); // 20s circuit-breaker timeout (safe for bulk operations)
-  const originalSignal = options.signal;
-  if (originalSignal) {
-    originalSignal.addEventListener('abort', () => controller.abort());
+// Resilient fetch wrapper with 18s per-attempt timeout and automatic retry on transient 522/502-504/network glitches (GET/HEAD)
+const customResilientFetch = async (url: RequestInfo | URL, options: RequestInit = {}): Promise<Response> => {
+  const method = (options.method || 'GET').toUpperCase();
+  const isIdempotent = method === 'GET' || method === 'HEAD';
+  const maxAttempts = isIdempotent ? 3 : 1;
+
+  let lastError: any = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
+    const originalSignal = options.signal;
+    const onAbort = () => controller.abort();
+    if (originalSignal) {
+      if (originalSignal.aborted) {
+        clearTimeout(timeoutId);
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      originalSignal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    try {
+      const res = await fetch(url, { ...options, signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (originalSignal) originalSignal.removeEventListener('abort', onAbort);
+
+      // Retry transient Cloudflare/Supabase gateway errors on idempotent reads
+      if (isIdempotent && attempt < maxAttempts && [502, 503, 504, 520, 521, 522, 523, 524].includes(res.status)) {
+        await new Promise((r) => setTimeout(r, 600 * attempt));
+        continue;
+      }
+      return res;
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      if (originalSignal) originalSignal.removeEventListener('abort', onAbort);
+      lastError = err;
+      if (originalSignal?.aborted) throw err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 600 * attempt));
+        continue;
+      }
+      throw err;
+    }
   }
-  return fetch(url, { ...options, signal: controller.signal }).finally(() => {
-    clearTimeout(timeoutId);
-  });
+  throw lastError || new Error('Database request failed');
 };
 
 // Standard client for client-side or scoped user actions with native @supabase/ssr cookie sync

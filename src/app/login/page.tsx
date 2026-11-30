@@ -385,7 +385,7 @@ function LoginContent() {
       })();
 
       const timeoutPromise = new Promise<{ user: any; session: any; error: any }>((_, reject) =>
-        setTimeout(() => reject(new Error('Connection timed out. Please check your network and try again.')), 25000)
+        setTimeout(() => reject(new Error('Connection timed out. Please check your network and try again.')), 35000)
       );
 
       const result = await Promise.race([loginPromise, timeoutPromise]);
