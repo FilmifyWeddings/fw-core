@@ -12,10 +12,44 @@ export default function WorkspaceError({
   reset: () => void;
 }) {
   const [showDetails, setShowDetails] = useState(false);
+  const isStaleBundleError = Boolean(
+    error?.name === 'ChunkLoadError' ||
+    (error?.message && /(?:is not defined|Loading chunk|Loading CSS chunk|ChunkLoadError|dynamically imported module|module factory)/i.test(error.message))
+  );
+
+  const runCacheBustReload = (forceManual = false) => {
+    if (typeof window === 'undefined') return;
+    try {
+      if ((window as any).__scForceCacheBustReload) {
+        (window as any).__scForceCacheBustReload(forceManual);
+        return;
+      }
+      if ('caches' in window && window.caches?.keys) {
+        window.caches.keys().then((keys) => keys.forEach((k) => window.caches.delete(k))).catch(() => {});
+      }
+      const u = new URL(window.location.href);
+      u.searchParams.delete('fresh');
+      u.searchParams.set('_cb', String(Date.now()));
+      window.location.replace(u.pathname + u.search + u.hash);
+    } catch (_) {
+      window.location.reload();
+    }
+  };
 
   useEffect(() => {
     console.error('[Workspace Error Caught by Boundary]:', error);
-  }, [error]);
+    if (isStaleBundleError && typeof window !== 'undefined') {
+      try {
+        const lastReload = Number(sessionStorage.getItem('sc_ws_error_reload_at') || 0);
+        const count = Number(sessionStorage.getItem('sc_ws_error_reload_count') || 0);
+        if (count < 2 && Date.now() - lastReload > 10000) {
+          sessionStorage.setItem('sc_ws_error_reload_at', String(Date.now()));
+          sessionStorage.setItem('sc_ws_error_reload_count', String(count + 1));
+          runCacheBustReload(false);
+        }
+      } catch (_) {}
+    }
+  }, [error, isStaleBundleError]);
 
   const handleHardReset = () => {
     try {
@@ -25,14 +59,14 @@ export default function WorkspaceError({
         const keysToRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i++) {
           const key = localStorage.key(i);
-          if (key && (key.startsWith('sc_cache_') || key.startsWith('wg_') || key.includes('temp_'))) {
+          if (key && (key.startsWith('sc_cache_') || key.startsWith('sc_cached_') || key.startsWith('wg_') || key.includes('temp_'))) {
             keysToRemove.push(key);
           }
         }
         keysToRemove.forEach(k => localStorage.removeItem(k));
       }
     } catch (_) {}
-    window.location.reload();
+    runCacheBustReload(true);
   };
 
   return (
@@ -72,7 +106,7 @@ export default function WorkspaceError({
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
           <button
-            onClick={() => reset()}
+            onClick={() => (isStaleBundleError ? runCacheBustReload(true) : reset())}
             className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-xs cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />

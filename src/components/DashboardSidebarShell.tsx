@@ -536,19 +536,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
     localStorage.setItem('sidebar_collapsed', String(collapsed));
   }, [collapsed]);
 
-  // Clean idle prefetch - prewarm primary studio routes for instant 0ms switching
-  useEffect(() => {
-    if (isStandalonePage) return;
-    const timer = setTimeout(() => {
-      try {
-        router.prefetch(formatPathWithStudio('/workspace'));
-        router.prefetch(formatPathWithStudio('/workspace/leads'));
-        router.prefetch(formatPathWithStudio('/team-manager'));
-        router.prefetch(formatPathWithStudio('/workspace/quotations'));
-      } catch (_) {}
-    }, 1200);
-    return () => clearTimeout(timer);
-  }, [isStandalonePage, router]);
+  // On-demand hover/touch prefetching handles route warming without saturating initial page load
 
   useEffect(() => {
     if (pathname.startsWith('/leads')) {
@@ -882,7 +870,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
             <>
               <Link
                 href={isOwner ? "/workspace" : formatPathWithStudio("/assigned-shoots")}
-                prefetch={true}
+                prefetch={false}
                 className="flex items-center gap-3 overflow-hidden group active:scale-[0.98] transition-transform select-none"
               >
                 <StudioCoreBrandIcon className="w-9 h-9" isCollapsed={false} />
@@ -1021,7 +1009,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
               <div key={item.id} className="relative group">
                 <Link
                   href={formatPathWithStudio(item.path)}
-                  prefetch={true}
+                  prefetch={false}
                   suppressHydrationWarning
                   onMouseEnter={() => {
                     try { router.prefetch(formatPathWithStudio(item.path)); } catch (_) {}
@@ -1439,7 +1427,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
                     <div key={item.id}>
                       <Link
                         href={formatPathWithStudio(item.path)}
-                        prefetch={true}
+                        prefetch={false}
                         suppressHydrationWarning
                         onTouchStart={() => {
                           try { router.prefetch(formatPathWithStudio(item.path)); } catch (_) {}

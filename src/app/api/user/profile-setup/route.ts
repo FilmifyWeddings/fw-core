@@ -18,32 +18,32 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized: Session required' }, { status: 401 });
     }
 
-    // 1. Fetch Profile row
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('*')
-      .eq('id', targetUserId)
-      .maybeSingle();
+    // 1-3. Fetch Profile, Workspace & Auth User metadata in parallel (Zero Waterfall)
+    const [profileRes, wsRes, userRecRes] = await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, workspace_name, studio_subtitle, phone, phone_verified, address, avatar_url, logo_url, instagram_handle, youtube_handle, facebook_handle, platform_role, auth_provider, subscription_plan, subscription_status, subscription_expires_at, billing_cycle, custom_overrides, is_platform_blocked, created_at, leads_table_preferences')
+        .eq('id', targetUserId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('workspaces')
+        .select('name, logo_url')
+        .or(`id.eq.${targetUserId},owner_id.eq.${targetUserId}`)
+        .maybeSingle(),
+      supabaseAdmin.auth.admin.getUserById(targetUserId).catch(() => ({ data: null }))
+    ]);
 
-    // 2. Fetch Workspace row
-    const { data: wsData } = await supabaseAdmin
-      .from('workspaces')
-      .select('name, logo_url')
-      .or(`id.eq.${targetUserId},owner_id.eq.${targetUserId}`)
-      .maybeSingle();
-
-    // 3. Fetch Auth User metadata
+    const profile = profileRes.data as any;
+    const wsData = wsRes.data as any;
+    const userRec = (userRecRes as any)?.data;
     let userMeta: Record<string, any> = {};
     let email = userEmail;
     let authCreatedAt: string | null = null;
-    try {
-      const { data: userRec } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
-      if (userRec?.user) {
-        userMeta = userRec.user.user_metadata || {};
-        email = userRec.user.email || email;
-        authCreatedAt = userRec.user.created_at || null;
-      }
-    } catch (e) {}
+    if (userRec?.user) {
+      userMeta = userRec.user.user_metadata || {};
+      email = userRec.user.email || email;
+      authCreatedAt = userRec.user.created_at || null;
+    }
     const subSnap = resolveSubscriptionSnapshot(profile, authCreatedAt);
 
     const effectiveStudioName = wsData?.name || profile?.workspace_name || userMeta.workspace_name || 'My Studio';

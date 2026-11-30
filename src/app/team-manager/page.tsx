@@ -577,7 +577,7 @@ export default function TeamManagerPage() {
 
       let membersQuery = supabase
         .from('fw_team_members')
-        .select('*')
+        .select('id, user_id, name, email, phone_number, country_code, primary_role, roles, role_code, member_types, primary_type, default_daily_rate, payout_frequency, default_currency, is_active, is_sales_person, avatar_url')
         .order('name', { ascending: true });
 
       if (isAllStudios) {

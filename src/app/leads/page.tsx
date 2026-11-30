@@ -571,10 +571,31 @@ export default function LeadsPage() {
 
       let sanitizedLeads: Lead[] = [];
       let fetchedSuccessfully = false;
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token || '';
+
+      // Fire /api/leads + /api/settings + user_table_preferences concurrently on page 0
+      const settingsPromise = pageNum === 0
+        ? fetch(`/api/settings?workspace_id=${targetUserId}`, {
+            headers: {
+              'Content-Type': 'application/json',
+              ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+            }
+          }).then(r => (r.ok ? r.json() : null)).catch(() => null)
+        : Promise.resolve(null);
+
+      const prefPromise = pageNum === 0
+        ? Promise.resolve(
+            supabase
+              .from('user_table_preferences')
+              .select('preferences')
+              .eq('user_id', targetUserId)
+              .eq('table_key', 'leads_table')
+              .maybeSingle()
+          ).catch(() => ({ data: null }))
+        : Promise.resolve({ data: null });
 
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const token = session?.access_token || '';
         const apiRes = await fetch(`/api/leads?workspace_id=${targetUserId}&page=${pageNum}&pageSize=${PAGE_SIZE}`, {
           headers: {
             'Content-Type': 'application/json',
@@ -679,29 +700,31 @@ export default function LeadsPage() {
       }
 
       if (pageNum === 0) {
-        // Load CRM Stages synchronized with Settings
-        let loadedStages: any[] = [];
+        // Hydrate layout configs optimistically from localStorage immediately
         try {
-          const { data: { session } } = await supabase.auth.getSession();
-          const token = session?.access_token || '';
-          const res = await fetch(`/api/settings?workspace_id=${targetUserId}`, {
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${token}`
-            }
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.success && Array.isArray(data.settings?.lead_stages) && data.settings.lead_stages.length > 0) {
-              loadedStages = data.settings.lead_stages.map((st: any, idx: number) => ({
-                id: st.id || `st_${idx}`,
-                name: st.name,
-                color: st.color || '#3b82f6',
-                position: typeof st.position === 'number' ? st.position : idx,
-              }));
+          const localPrefs = localStorage.getItem(`leads_table_preferences_${targetUserId}`) ||
+                             localStorage.getItem('leads_table_preferences') ||
+                             localStorage.getItem('leads_table_column_preferences');
+          if (localPrefs) {
+            const parsed = JSON.parse(localPrefs);
+            if (parsed && typeof parsed === 'object') {
+              setPreferences(parsed);
             }
           }
         } catch (_) {}
+
+        const [settingsData, prefRes] = await Promise.all([settingsPromise, prefPromise]);
+
+        // Resolve CRM Stages synchronized with Settings
+        let loadedStages: any[] = [];
+        if (settingsData?.success && Array.isArray(settingsData.settings?.lead_stages) && settingsData.settings.lead_stages.length > 0) {
+          loadedStages = settingsData.settings.lead_stages.map((st: any, idx: number) => ({
+            id: st.id || `st_${idx}`,
+            name: st.name,
+            color: st.color || '#3b82f6',
+            position: typeof st.position === 'number' ? st.position : idx,
+          }));
+        }
 
         if (loadedStages.length === 0) {
           const { data: dbStages } = await supabase
@@ -728,28 +751,9 @@ export default function LeadsPage() {
           localStorage.removeItem('leads_workspace_stages');
         } catch (_) {}
 
-        // 1. Load Layout Configurations optimistically from LocalStorage for 0ms render
+        // Apply cross-device table preferences
         try {
-          const localPrefs = localStorage.getItem(`leads_table_preferences_${targetUserId}`) || 
-                             localStorage.getItem('leads_table_preferences') || 
-                             localStorage.getItem('leads_table_column_preferences');
-          if (localPrefs) {
-            const parsed = JSON.parse(localPrefs);
-            if (parsed && typeof parsed === 'object') {
-              setPreferences(parsed);
-            }
-          }
-        } catch (_) {}
-
-        // 2. Fetch from Supabase user_table_preferences to ensure cross-device synchronization
-        try {
-          const { data: prefRow } = await supabase
-            .from('user_table_preferences')
-            .select('preferences')
-            .eq('user_id', targetUserId)
-            .eq('table_key', 'leads_table')
-            .maybeSingle();
-
+          const prefRow = (prefRes as any)?.data;
           if (prefRow?.preferences && typeof prefRow.preferences === 'object') {
             setPreferences(prefRow.preferences);
             try {

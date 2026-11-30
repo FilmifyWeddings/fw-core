@@ -61,7 +61,7 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
   const lastFetchedAt = useRef<number>(0);
   const STALE_TIME = 1000 * 60 * 5; // 5 minutes cache
 
-  // 1. Fetch Members & Isolated Rates
+  // 1. Fetch Members & Isolated Rates (Parallelized & Slim Column Selection — avoids 763KB avatar/blob payloads on every route)
   const loadMembersCatalog = useCallback(async (targetWs: string) => {
     if (!targetWs) return;
     try {
@@ -72,30 +72,32 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
 
       setMemberRatesMap(ratesMap || {});
 
-      let combined: any[] = [];
-      try {
-        const res = await fetch(`/api/workspace/members?workspace_id=${targetWs}`, {
+      const [apiRes, fwRes] = await Promise.all([
+        fetch(`/api/workspace/members?workspace_id=${targetWs}`, {
           headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-        });
-        const json = await res.json();
-        if (json.success && Array.isArray(json.members)) {
-          combined = json.members.map((m: any) => ({
-            ...m,
-            default_daily_rate: typeof ratesMap[m.id] === 'object' ? ratesMap[m.id].rate : (ratesMap[m.id] != null ? ratesMap[m.id] : (m.default_daily_rate || 0)),
-            payout_frequency: typeof ratesMap[m.id] === 'object' && ratesMap[m.id].frequency ? ratesMap[m.id].frequency : (m.payout_frequency || 'daily'),
-          }));
-        }
-      } catch (_) {}
+        }).then(r => r.json()).catch(() => null),
+        Promise.resolve(
+          supabase
+            .from('fw_team_members')
+            .select('id, user_id, name, email, phone_number, country_code, primary_role, roles, role_code, member_types, primary_type, default_daily_rate, payout_frequency, default_currency, is_sales_person')
+            .eq('user_id', targetWs)
+        ).catch(() => ({ data: null }))
+      ]);
+
+      let combined: any[] = [];
+      if (apiRes?.success && Array.isArray(apiRes.members)) {
+        combined = apiRes.members.map((m: any) => ({
+          ...m,
+          default_daily_rate: typeof ratesMap[m.id] === 'object' ? ratesMap[m.id].rate : (ratesMap[m.id] != null ? ratesMap[m.id] : (m.default_daily_rate || 0)),
+          payout_frequency: typeof ratesMap[m.id] === 'object' && ratesMap[m.id].frequency ? ratesMap[m.id].frequency : (m.payout_frequency || 'daily'),
+        }));
+      }
 
       // Fallback merge from fw_team_members
       try {
-        const { data: fwData } = await supabase
-          .from('fw_team_members')
-          .select('*')
-          .eq('user_id', targetWs);
-
+        const fwData = (fwRes as any)?.data;
         if (fwData && fwData.length > 0) {
-          fwData.forEach(f => {
+          fwData.forEach((f: any) => {
             const exists = combined.some(c => c.id === f.id || (f.email && c.email && c.email.trim().toLowerCase() === f.email.trim().toLowerCase()));
             if (!exists) {
               combined.push({
@@ -197,6 +199,26 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
     }
   }, [effectiveWsId, workspaceMembers.length, loadMembersCatalog, loadRolesCatalog, loadEventTypesCatalog, loadSettingsCatalog]);
 
+  // Hydrate cached catalog from sessionStorage for 0ms navigation
+  useEffect(() => {
+    if (!effectiveWsId || typeof window === 'undefined') return;
+    try {
+      const cached = sessionStorage.getItem(`sc_ws_catalog_v1_${effectiveWsId}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && Date.now() - (parsed.ts || 0) < STALE_TIME) {
+          if (Array.isArray(parsed.workspaceMembers)) setWorkspaceMembers(parsed.workspaceMembers);
+          if (Array.isArray(parsed.crewRoles) && parsed.crewRoles.length > 0) setCrewRoles(parsed.crewRoles);
+          if (Array.isArray(parsed.eventTypes) && parsed.eventTypes.length > 0) setEventTypes(parsed.eventTypes);
+          if (parsed.quotationSettings) setQuotationSettings(parsed.quotationSettings);
+          if (parsed.memberRatesMap) setMemberRatesMap(parsed.memberRatesMap);
+          lastFetchedAt.current = parsed.ts;
+          setLoading(false);
+        }
+      }
+    } catch (_) {}
+  }, [effectiveWsId, STALE_TIME]);
+
   // Initial mount trigger: strictly runs on authenticated workspace routes only
   useEffect(() => {
     const path = typeof window !== 'undefined' ? window.location.pathname : '';
@@ -243,6 +265,28 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
       window.removeEventListener('workspace_settings_updated', handleSettingsUpdate);
     };
   }, [refreshCatalog]);
+
+  useEffect(() => {
+    if (!effectiveWsId || loading || typeof window === 'undefined') return;
+    if (workspaceMembers.length === 0 && !quotationSettings) return;
+    try {
+      const slimMembers = workspaceMembers.map((m: any) => ({
+        ...m,
+        avatar_url: typeof m.avatar_url === 'string' && m.avatar_url.length > 512 ? '' : (m.avatar_url || ''),
+      }));
+      sessionStorage.setItem(
+        `sc_ws_catalog_v1_${effectiveWsId}`,
+        JSON.stringify({
+          ts: Date.now(),
+          workspaceMembers: slimMembers,
+          crewRoles,
+          eventTypes,
+          quotationSettings,
+          memberRatesMap,
+        })
+      );
+    } catch (_) {}
+  }, [effectiveWsId, loading, workspaceMembers, crewRoles, eventTypes, quotationSettings, memberRatesMap]);
 
   // Fast Lookups
   const getMemberById = useCallback((id: string) => {

@@ -4,6 +4,9 @@ import { createClient } from '@supabase/supabase-js';
 
 export const dynamic = 'force-dynamic';
 
+const myWorkspacesCache = new Map<string, { payload: any; ts: number }>();
+const MY_WS_CACHE_TTL_MS = 15000;
+
 export async function GET(req: NextRequest) {
   try {
     const authHeader = req.headers.get('authorization');
@@ -24,19 +27,55 @@ export async function GET(req: NextRequest) {
 
     const uId = user.id;
     const uEmail = (user.email || '').trim().toLowerCase();
+    const bypassCache = new URL(req.url).searchParams.get('_nocache') === 'true';
 
-    // 1. Fetch Owner Profile & Owner Workspace
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('*')
-      .eq('id', uId)
-      .maybeSingle();
+    if (!bypassCache) {
+      const cached = myWorkspacesCache.get(uId);
+      if (cached && Date.now() - cached.ts < MY_WS_CACHE_TTL_MS) {
+        return NextResponse.json(cached.payload, {
+          headers: {
+            'Cache-Control': 'private, max-age=15, stale-while-revalidate=45',
+            'X-Cache': 'HIT',
+          },
+        });
+      }
+    }
 
-    const { data: ownerWs } = await supabaseAdmin
-      .from('workspaces')
-      .select('*')
-      .eq('owner_id', uId)
-      .maybeSingle();
+    // 1 & 2. Parallelized fetch of Owner Profile, Owner Workspace, and Partner Memberships (Zero Waterfall)
+    const [profileRes, ownerWsRes, membershipsRes] = await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, workspace_name, studio_slug, avatar_url, logo_url, whastboost_api_url')
+        .eq('id', uId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('workspaces')
+        .select('id, name, slug, logo_url')
+        .eq('owner_id', uId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('workspace_members')
+        .select(`
+          id,
+          workspace_id,
+          user_id,
+          email,
+          name,
+          primary_role,
+          roles,
+          member_types,
+          primary_type,
+          status,
+          avatar_url,
+          member_permissions (*)
+        `)
+        .or(`email.ilike.${uEmail},user_id.eq.${uId}`)
+    ]);
+
+    const profile = profileRes.data;
+    const ownerWs = ownerWsRes.data;
+    const memberships = membershipsRes.data;
+    const memErr = membershipsRes.error;
 
     const ownerStudioName = ownerWs?.name || profile?.workspace_name || user.user_metadata?.workspace_name || 'My Studio';
 
@@ -60,25 +99,6 @@ export async function GET(req: NextRequest) {
     };
 
     const workspaceList: any[] = [ownerWorkspace];
-
-    // 2. Fetch Partner Memberships by email or user_id (High-Speed Batch Resolution)
-    const { data: memberships, error: memErr } = await supabaseAdmin
-      .from('workspace_members')
-      .select(`
-        id,
-        workspace_id,
-        user_id,
-        email,
-        name,
-        primary_role,
-        roles,
-        member_types,
-        primary_type,
-        status,
-        avatar_url,
-        member_permissions (*)
-      `)
-      .or(`email.ilike.${uEmail},user_id.eq.${uId}`);
 
     if (!memErr && memberships && memberships.length > 0) {
       // Auto-link user_id in background for unlinked records
@@ -197,12 +217,21 @@ export async function GET(req: NextRequest) {
       workspaceList.splice(0, workspaceList.length, ...partnerOnly, ...(ownerDummy ? [ownerDummy] : []));
     }
 
-    return NextResponse.json({
+    const payload = {
       success: true,
       workspaces: workspaceList,
       hasPartnerWorkspaces: workspaceList.some(w => !w.isOwner),
       isPureFreelancer,
-    }, {
+      profileSummary: {
+        fullName: profile?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || '',
+        studioName: ownerStudioName,
+        avatarUrl: profile?.avatar_url || profile?.logo_url || '',
+        themeLogoUrl: profile?.whastboost_api_url || '',
+      },
+    };
+    myWorkspacesCache.set(uId, { payload, ts: Date.now() });
+
+    return NextResponse.json(payload, {
       headers: {
         'Cache-Control': 'private, max-age=15, stale-while-revalidate=45',
       }

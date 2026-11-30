@@ -230,32 +230,8 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
       }
       setUserName(cachedName || metaName || activeWorkspace?.memberName || null);
 
-      // 1. Fetch user's own profile safely (Safe column selection)
+      const ownerStudioName = cachedStudio || session.user.user_metadata?.workspace_name || 'My Studio';
       let profile: any = null;
-      try {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('full_name, avatar_url, workspace_name')
-          .eq('id', uId)
-          .maybeSingle();
-        if (!error && data) {
-          profile = data;
-          if (profile.full_name) {
-            setUserName(profile.full_name);
-            if (typeof window !== 'undefined') localStorage.setItem('sc_user_name', profile.full_name);
-          }
-          if (profile.workspace_name && typeof window !== 'undefined') {
-            localStorage.setItem('sc_studio_name', profile.workspace_name);
-          }
-          if (profile.avatar_url && typeof window !== 'undefined') {
-            localStorage.setItem('sc_avatar_url', profile.avatar_url);
-          }
-        }
-      } catch (pErr) {
-        console.warn('[BhamstraContext] Safe caught profile fetch error:', pErr);
-      }
-
-      const ownerStudioName = cachedStudio || profile?.workspace_name || session.user.user_metadata?.workspace_name || 'My Studio';
 
       const ownerOption: WorkspaceOption = {
         workspaceId: uId,
@@ -263,13 +239,13 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
         userRole: 'OWNER',
         isOwner: true,
         permissions: DEFAULT_OWNER_PERMISSIONS,
-        avatarUrl: cachedAvatar || profile?.avatar_url || session.user.user_metadata?.avatar_url || '',
+        avatarUrl: cachedAvatar || session.user.user_metadata?.avatar_url || '',
         ownerEmail: uEmail,
       };
 
       const workspaceList: WorkspaceOption[] = [ownerOption];
 
-      // 2. Fetch Multi-Tenant Workspaces (Owner Studio + Partner Workspaces)
+      // 1 & 2. Single-hop Multi-Tenant Workspaces + Profile Summary fetch (Zero Waterfall)
       let isPureFreelancer = false;
       try {
         if (session?.access_token) {
@@ -277,6 +253,24 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
             headers: { Authorization: `Bearer ${session.access_token}` }
           });
           const apiJson = await apiRes.json();
+          if (apiJson.profileSummary) {
+            profile = {
+              full_name: apiJson.profileSummary.fullName,
+              workspace_name: apiJson.profileSummary.studioName,
+              avatar_url: apiJson.profileSummary.avatarUrl,
+              whastboost_api_url: apiJson.profileSummary.themeLogoUrl,
+            };
+            if (profile.full_name) {
+              setUserName(profile.full_name);
+              if (typeof window !== 'undefined') localStorage.setItem('sc_user_name', profile.full_name);
+            }
+            if (profile.workspace_name && typeof window !== 'undefined') {
+              localStorage.setItem('sc_studio_name', profile.workspace_name);
+            }
+            if (profile.avatar_url && typeof window !== 'undefined') {
+              localStorage.setItem('sc_avatar_url', profile.avatar_url);
+            }
+          }
           if (apiJson.success && Array.isArray(apiJson.workspaces) && apiJson.workspaces.length > 0) {
             workspaceList.splice(0, workspaceList.length, ...apiJson.workspaces);
             isPureFreelancer = Boolean(apiJson.isPureFreelancer);
@@ -287,7 +281,7 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch (wsApiErr) {
-        console.warn('[BhamstraContext] my-workspaces API fallback to direct query:', wsApiErr);
+        console.warn('[BhamstraContext] my-workspaces API fallback:', wsApiErr);
       }
 
       setAvailableWorkspaces(workspaceList);

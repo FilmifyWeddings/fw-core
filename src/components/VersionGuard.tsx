@@ -26,7 +26,7 @@ function isPublicRoute(pathname: string): boolean {
 // Auto-purge legacy pre-repair cached data from localStorage across all clients
 if (typeof window !== 'undefined') {
   try {
-    const BUILD_STAMP = '20261129_full_site_fix_v3';
+    const BUILD_STAMP = '20261130_fast_chunk_fix_v1';
     if (localStorage.getItem('sc_last_purged_build') !== BUILD_STAMP) {
       const keys = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -132,7 +132,20 @@ function VersionGuardInner({ children }: { children: React.ReactNode }) {
       console.error(e);
     }
     if (typeof window !== 'undefined') {
-      window.location.reload();
+      if ((window as any).__scForceCacheBustReload) {
+        (window as any).__scForceCacheBustReload(true);
+      } else {
+        try {
+          if ('caches' in window && window.caches?.keys) {
+            const keys = await window.caches.keys();
+            await Promise.all(keys.map(k => window.caches.delete(k)));
+          }
+        } catch (_) {}
+        const u = new URL(window.location.href);
+        u.searchParams.delete('fresh');
+        u.searchParams.set('_cb', String(Date.now()));
+        window.location.replace(u.pathname + u.search + u.hash);
+      }
     }
   };
 

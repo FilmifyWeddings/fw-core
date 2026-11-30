@@ -101,6 +101,57 @@ export default function RootLayout({
                     }
                   } catch (_) {}
 
+                  // 0.5 Clean temporary cache-bust query params after successful boot & reset auto-heal counter after 8s stability
+                  try {
+                    if (typeof window !== 'undefined' && window.location && window.location.search) {
+                      var urlObj = new URL(window.location.href);
+                      if (urlObj.searchParams.has('_cb') || urlObj.searchParams.has('fresh')) {
+                        urlObj.searchParams.delete('_cb');
+                        urlObj.searchParams.delete('fresh');
+                        var cleanHref = urlObj.pathname + (urlObj.searchParams.toString() ? '?' + urlObj.searchParams.toString() : '') + urlObj.hash;
+                        if (window.history && window.history.replaceState) {
+                          window.history.replaceState({}, '', cleanHref);
+                        }
+                      }
+                    }
+                    setTimeout(function() {
+                      safeSet('sc_chunk_reload_count', '0');
+                      safeSet('sc_error_reload_count', '0');
+                    }, 8000);
+                  } catch (_) {}
+
+                  // Cache-busting hard reload helper: bypasses browser (memory cache)/(disk cache) & stale RSC caches
+                  window.__scForceCacheBustReload = function(forceManual, targetPath) {
+                    try {
+                      var lastReload = safeGet('sc_chunk_reload');
+                      var reloadCount = parseInt(safeGet('sc_chunk_reload_count') || '0', 10);
+                      var now = Date.now();
+                      if (!forceManual && (reloadCount >= 2 || (lastReload && (now - parseInt(lastReload, 10)) <= 8000))) {
+                        return false;
+                      }
+                      safeSet('sc_chunk_reload', String(now));
+                      safeSet('sc_chunk_reload_count', String(forceManual ? 0 : reloadCount + 1));
+                      if (window.caches && window.caches.keys) {
+                        window.caches.keys().then(function(keys) {
+                          for (var k = 0; k < keys.length; k++) window.caches.delete(keys[k]);
+                        }).catch(function(){});
+                      }
+                      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+                        navigator.serviceWorker.getRegistrations().then(function(regs) {
+                          for (var r = 0; r < regs.length; r++) regs[r].unregister();
+                        }).catch(function(){});
+                      }
+                      var u = new URL(targetPath || window.location.href, window.location.origin);
+                      u.searchParams.delete('fresh');
+                      u.searchParams.set('_cb', String(now));
+                      window.location.replace(u.pathname + u.search + u.hash);
+                      return true;
+                    } catch (_) {
+                      window.location.reload();
+                      return true;
+                    }
+                  };
+
                   // 1. Suppress runtime errors from third-party browser extensions (e.g. Urban VPN, ad-blockers)
                   window.addEventListener('error', function(e) {
                     try {
@@ -121,15 +172,13 @@ export default function RootLayout({
                       var target = e.target || e.srcElement;
                       var isAsset = target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK');
                       var assetSrc = (target && (target.src || target.href)) || '';
-                      if (isAsset && assetSrc.indexOf('/_next/static/') !== -1) {
-                        var lastReload = safeGet('sc_chunk_reload');
-                        var reloadCount = parseInt(safeGet('sc_chunk_reload_count') || '0', 10);
-                        var now = Date.now();
-                        if (reloadCount < 2 && (!lastReload || (now - parseInt(lastReload, 10)) > 8000)) {
-                          safeSet('sc_chunk_reload', now.toString());
-                          safeSet('sc_chunk_reload_count', (reloadCount + 1).toString());
-                          window.location.reload();
-                        }
+                      if (
+                        (isAsset && assetSrc.indexOf('/_next/static/') !== -1) ||
+                        msg.indexOf('ChunkLoadError') !== -1 ||
+                        msg.indexOf('Loading chunk') !== -1 ||
+                        msg.indexOf('Loading CSS chunk') !== -1
+                      ) {
+                        if (window.__scForceCacheBustReload) window.__scForceCacheBustReload(false);
                       }
                     } catch (_) {}
                   }, true);
@@ -149,15 +198,14 @@ export default function RootLayout({
 
                       // Production Chunk load error recovery
                       var msg = (e.reason && (e.reason.message || e.reason.name || '')) || '';
-                      if (msg.indexOf('ChunkLoadError') !== -1 || msg.indexOf('Loading chunk') !== -1 || msg.indexOf('Failed to fetch dynamically imported module') !== -1) {
-                        var lastReload = safeGet('sc_chunk_reload');
-                        var reloadCount = parseInt(safeGet('sc_chunk_reload_count') || '0', 10);
-                        var now = Date.now();
-                        if (reloadCount < 2 && (!lastReload || (now - parseInt(lastReload, 10)) > 8000)) {
-                          safeSet('sc_chunk_reload', now.toString());
-                          safeSet('sc_chunk_reload_count', (reloadCount + 1).toString());
-                          window.location.reload();
-                        }
+                      if (
+                        msg.indexOf('ChunkLoadError') !== -1 ||
+                        msg.indexOf('Loading chunk') !== -1 ||
+                        msg.indexOf('Loading CSS chunk') !== -1 ||
+                        msg.indexOf('dynamically imported module') !== -1 ||
+                        msg.indexOf('module factory is not available') !== -1
+                      ) {
+                        if (window.__scForceCacheBustReload) window.__scForceCacheBustReload(false);
                       }
                     } catch (_) {}
                   }, true);

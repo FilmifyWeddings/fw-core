@@ -244,17 +244,19 @@ export default function WorkspaceHubPage() {
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.user) {
           let savedName = typeof window !== 'undefined' ? localStorage.getItem('sc_user_name') : null;
-          try {
-            const { data: prof } = await supabase
-              .from('profiles')
-              .select('full_name')
-              .eq('id', session.user.id)
-              .maybeSingle();
-            if (prof?.full_name) {
-              savedName = prof.full_name;
-              if (typeof window !== 'undefined') localStorage.setItem('sc_user_name', prof.full_name);
-            }
-          } catch (_) {}
+          const targetWsId = (typeof window !== 'undefined' ? localStorage.getItem('sc_active_workspace_id') : null) || session.user.id;
+
+          const [profRes, leadsRes, quotesRes] = await Promise.all([
+            Promise.resolve(supabase.from('profiles').select('full_name').eq('id', session.user.id).maybeSingle()).catch(() => ({ data: null })),
+            Promise.resolve(supabase.from('leads').select('*', { count: 'exact', head: true }).eq('workspace_id', targetWsId)).catch(() => ({ count: null, error: true })),
+            Promise.resolve(supabase.from('quotations').select('total_amount, status').eq('workspace_id', targetWsId)).catch(() => ({ data: null, error: true }))
+          ]);
+
+          const prof = (profRes as any)?.data;
+          if (prof?.full_name) {
+            savedName = prof.full_name;
+            if (typeof window !== 'undefined') localStorage.setItem('sc_user_name', prof.full_name);
+          }
 
           const metaName = session.user.user_metadata?.full_name || session.user.user_metadata?.name || '';
           const effectiveName = savedName || metaName || (session.user.email?.split('@')[0] || 'User');
@@ -262,17 +264,10 @@ export default function WorkspaceHubPage() {
           setUserName(resolvedName);
           memCachedHubUserName = resolvedName;
 
-          const targetWsId = (typeof window !== 'undefined' ? localStorage.getItem('sc_active_workspace_id') : null) || session.user.id;
-
-          const { count: realLeads, error: leadsCountErr } = await supabase
-            .from('leads')
-            .select('*', { count: 'exact', head: true })
-            .eq('workspace_id', targetWsId);
-
-          const { data: quotes, error: quotesErr } = await supabase
-            .from('quotations')
-            .select('total_amount, status')
-            .eq('workspace_id', targetWsId);
+          const realLeads = (leadsRes as any)?.count;
+          const leadsCountErr = (leadsRes as any)?.error;
+          const quotes = (quotesRes as any)?.data;
+          const quotesErr = (quotesRes as any)?.error;
 
           // 🛡️ CRITICAL MOBILE HYDRATION GUARD: Never wipe stats to 0 on sleep-wake or network error
           if ((leadsCountErr || quotesErr) && memCachedHubStats) {
