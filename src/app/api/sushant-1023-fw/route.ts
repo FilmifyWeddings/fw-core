@@ -386,6 +386,7 @@ export async function POST(req: NextRequest) {
           .from('profiles')
           .update({
             subscription_plan: plan,
+            subscription_status: 'active',
             subscription_expires_at: expiresAt,
             updated_at: new Date().toISOString(),
           })
@@ -420,6 +421,7 @@ export async function POST(req: NextRequest) {
         const { error } = await supabaseAdmin
           .from('profiles')
           .update({
+            subscription_status: 'active',
             subscription_expires_at: newExpiry,
             updated_at: new Date().toISOString(),
           })

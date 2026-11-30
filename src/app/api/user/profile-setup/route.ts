@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     const [profileRes, wsRes, userRecRes] = await Promise.all([
       supabaseAdmin
         .from('profiles')
-        .select('id, full_name, workspace_name, studio_subtitle, phone, phone_verified, address, avatar_url, logo_url, instagram_handle, youtube_handle, facebook_handle, platform_role, auth_provider, subscription_plan, subscription_status, subscription_expires_at, billing_cycle, custom_overrides, is_platform_blocked, created_at, leads_table_preferences')
+        .select('*')
         .eq('id', targetUserId)
         .maybeSingle(),
       supabaseAdmin

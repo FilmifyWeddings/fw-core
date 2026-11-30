@@ -173,13 +173,12 @@ export function resolveSubscriptionSnapshot(profile: any, fallbackCreatedAt?: st
 
   const now = Date.now();
   const expiryMs = expiresAt ? new Date(expiresAt).getTime() : NaN;
+  // If a valid future expiry date is set (e.g. Admin manual override / renewal) and account is not blocked, honor it over stale status text
   const isExpired = isBlocked
-    ? true
-    : String(profile?.subscription_status || '').toLowerCase() === 'expired'
     ? true
     : !isNaN(expiryMs)
     ? expiryMs < now
-    : false;
+    : String(profile?.subscription_status || '').toLowerCase() === 'expired' && planId !== 'vip';
 
   const daysRemaining = !isNaN(expiryMs)
     ? Math.max(0, Math.ceil((expiryMs - now) / 86400000))
