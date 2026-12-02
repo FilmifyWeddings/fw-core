@@ -69,16 +69,14 @@ export default function RootLayout({
             href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=Josefin+Sans:ital,wght@0,300;0,400;0,600;0,700;1,400&family=Outfit:wght@400;500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=Roboto:wght@400;500;700;900&display=swap" 
           />
         </noscript>
-        {/* Decorative Quotation Fonts - Non-blocking Asynchronous Loading */}
+        {/* Decorative Quotation Fonts - Truly Non-Blocking Asynchronous Loading */}
         <link 
-          rel="preload"
-          as="style"
+          rel="stylesheet"
+          media="print"
+          id="sc-decorative-fonts"
           href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Baskervville:ital@0;1&family=Bellefair&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=Castoro+Titling&family=Caveat:wght@400;500;600;700&family=Cinzel+Decorative:wght@400;700;900&family=Cinzel:wght@400;600;700;800;900&family=Cormorant+Upright:wght@300;400;500;600;700&family=DM+Serif+Display:ital@0;1&family=Ephesis&family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=Great+Vibes&family=Italiana&family=Josefin+Sans:ital,wght@0,300;0,400;0,600;1,400&family=Marcellus&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Prata&family=Syne:wght@400;500;600;700;800&family=Tenor+Sans&family=Urbanist:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap"
         />
-        <link 
-          rel="stylesheet" 
-          href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Baskervville:ital@0;1&family=Bellefair&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..900&family=Castoro+Titling&family=Caveat:wght@400;500;600;700&family=Cinzel+Decorative:wght@400;700;900&family=Cinzel:wght@400;600;700;800;900&family=Cormorant+Upright:wght@300;400;500;600;700&family=DM+Serif+Display:ital@0;1&family=Ephesis&family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=Great+Vibes&family=Italiana&family=Josefin+Sans:ital,wght@0,300;0,400;0,600;1,400&family=Marcellus&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Prata&family=Syne:wght@400;500;600;700;800&family=Tenor+Sans&family=Urbanist:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" 
-        />
+        <script dangerouslySetInnerHTML={{ __html: "try{var f=document.getElementById('sc-decorative-fonts');if(f){f.addEventListener('load',function(){f.media='all';});setTimeout(function(){f.media='all';},1500);}}catch(_){}" }} />
         <script
           dangerouslySetInnerHTML={{
             __html: `

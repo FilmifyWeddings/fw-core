@@ -107,12 +107,68 @@ export function isPublicStandaloneRoute(pathname: string): boolean {
   );
 }
 
+class SidebarShellErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; errorMsg: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMsg: error?.message || 'Shell load error' };
+  }
+  componentDidCatch(error: Error) {
+    console.error('[SidebarShellErrorBoundary]:', error);
+    const msg = error?.message || '';
+    if (/(?:ChunkLoadError|Loading chunk|dynamically imported module|is not defined)/i.test(msg)) {
+      if (typeof window !== 'undefined' && (window as any).__scForceCacheBustReload) {
+        (window as any).__scForceCacheBustReload(false);
+      }
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen w-full bg-[#FAF9F6] flex flex-col items-center justify-center p-6 text-center space-y-4">
+          <StudioCoreBrandIcon className="w-12 h-12" />
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-zinc-900">Refreshing StudioCore</h2>
+            <p className="text-xs text-zinc-500 max-w-xs">A fresh update or browser cache reset is needed to display this view.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                if ((window as any).__scForceCacheBustReload) {
+                  (window as any).__scForceCacheBustReload(true);
+                } else {
+                  window.location.replace(window.location.pathname + '?_cb=' + Date.now());
+                }
+              }
+            }}
+            className="px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold cursor-pointer"
+          >
+            Reload Workspace
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // Below-the-fold / Authenticated Dashboard Sidebar is dynamically code-split ONLY when on workspace/dashboard routes
 const DashboardSidebarShell = dynamic(
   () => import('./DashboardSidebarShell').then((m) => m.DashboardSidebarShell),
   {
     ssr: false,
-    loading: () => <div className="min-h-screen w-full bg-[#FAF9F6]" />,
+    loading: () => (
+      <div className="min-h-screen w-full bg-[#FAF9F6] flex flex-col items-center justify-center gap-3">
+        <StudioCoreBrandIcon className="w-10 h-10 animate-pulse" />
+        <span className="text-xs font-semibold text-zinc-400 tracking-wide">Loading StudioCore...</span>
+      </div>
+    ),
   }
 );
 
@@ -138,5 +194,5 @@ export function SidebarLayout({ children }: SidebarLayoutProps) {
     return <div className="min-h-screen w-full bg-[#FFFDF8] text-zinc-900">{children}</div>;
   }
 
-  return <DashboardSidebarShell>{children}</DashboardSidebarShell>;
+  return <SidebarShellErrorBoundary><DashboardSidebarShell>{children}</DashboardSidebarShell></SidebarShellErrorBoundary>;
 }

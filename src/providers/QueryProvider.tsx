@@ -87,14 +87,20 @@ export async function clearWorkspaceQueryCache(targetWsId?: string) {
 
 export function QueryProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useMemo(() => getQueryClient(), []);
+  const [persister, setPersister] = React.useState<ReturnType<typeof createIdbPersister> | undefined>(undefined);
 
-  const persister = useMemo(() => {
-    if (typeof window === 'undefined') return undefined;
-    const wsId = localStorage.getItem('sc_active_workspace_id') || 'default_ws';
-    return createIdbPersister(`sc_query_cache_${wsId}`);
+  React.useEffect(() => {
+    try {
+      if (typeof window === 'undefined' || typeof window.indexedDB === 'undefined') return;
+      let wsId = 'default_ws';
+      try {
+        wsId = window.localStorage?.getItem('sc_active_workspace_id') || 'default_ws';
+      } catch (_) {}
+      setPersister(createIdbPersister(`sc_query_cache_${wsId}`));
+    } catch (_) {}
   }, []);
 
-  if (typeof window === 'undefined' || !persister) {
+  if (!persister) {
     return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   }
 

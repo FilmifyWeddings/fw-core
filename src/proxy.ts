@@ -94,6 +94,31 @@ export async function proxy(request: NextRequest) {
       return clearResponse;
     }
 
+    // Pattern 0: 4-segment Guest / Full Access / Selection Portal URLs
+    // /{eventName}/{studioName}/guest-access/{slugOrId}
+    // /{eventName}/{studioName}/full-access/{slugOrId}
+    // /{eventName}/{studioName}/selection/{slugOrId}
+    const rawSegments = pathname.split('/').filter(Boolean);
+    if (
+      rawSegments.length === 4 &&
+      !rawSegments[0].includes('.') &&
+      !RESERVED_ROOT_PATHS.has(rawSegments[0].toLowerCase()) &&
+      ['guest-access', 'full-access', 'selection'].includes(rawSegments[2].toLowerCase())
+    ) {
+      const [eventSeg, studioSeg, accessMode, slugOrId] = rawSegments;
+      const rewriteUrl = request.nextUrl.clone();
+      rewriteUrl.pathname = `/g/${slugOrId}`;
+      rewriteUrl.searchParams.set('studio', studioSeg);
+      rewriteUrl.searchParams.set('couple', eventSeg);
+      const modeLower = accessMode.toLowerCase();
+      if (modeLower === 'full-access') {
+        rewriteUrl.searchParams.set('access', 'all');
+      } else if (modeLower === 'selection') {
+        rewriteUrl.searchParams.set('album_selection', 'true');
+      }
+      return NextResponse.rewrite(rewriteUrl);
+    }
+
     // Luxury Branded Event Gallery Rewrite
     // Pattern 1: /{studio_slug}/{couple_slug}/{unique_code} -> /g/{couple_slug}-{unique_code}
     const pathSegments = pathname.split('/').filter(Boolean);

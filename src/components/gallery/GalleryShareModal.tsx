@@ -349,8 +349,16 @@ export default function GalleryShareModal({
 
   if (!isOpen || !gallery) return null;
 
-  const studioSlug = (gallery as any)?.studio_slug || (gallery as any)?.studio_branding?.studio_slug || 'studio';
-  const eventName = (gallery as any)?.couple_slug || gallery?.slug || 'event';
+  const toSafeSegment = (val: string | undefined | null, fallback: string) => {
+    const cleaned = String(val || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return cleaned || fallback;
+  };
+  const studioSlug = toSafeSegment((gallery as any)?.studio_slug || (gallery as any)?.studio_branding?.studio_slug, 'studio');
+  const eventName = toSafeSegment((gallery as any)?.couple_slug || gallery?.slug || gallery?.title, 'event');
   const eventId = gallery?.id || gallery?.slug || 'view';
 
   // Dynamic URLs matching user requirement: /eventname/studioname/guest-access/eventid
