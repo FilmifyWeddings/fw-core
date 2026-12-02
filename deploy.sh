@@ -68,13 +68,15 @@ fi
 echo "Freeing memory before building application..."
 pm2 stop baileys-worker 2>/dev/null || true
 pm2 stop fw-staging 2>/dev/null || true
+# Temporarily scale fw-core to 1 worker during build (keeps site online with zero downtime while freeing ~550MB RAM)
+pm2 scale fw-core 1 2>/dev/null || true
 pkill -9 -f 'processChild.js' 2>/dev/null || true
 pkill -9 -f 'next build' 2>/dev/null || true
 pkill -9 -f 'next-build' 2>/dev/null || true
 rm -f /var/www/fw-core/.next/lock* 2>/dev/null || true
 rm -rf /var/www/fw-core/node_modules/.es-abstract*
 
-# Ensure at least 2GB swap space exists so Linux kernel never OOM-kills next build
+# Ensure at least 4GB swap space exists so Linux kernel never OOM-kills next build
 SWAP_TOTAL=$(free -m 2>/dev/null | awk '/^Swap:/{print $2}')
 if [ -z "$SWAP_TOTAL" ] || [ "$SWAP_TOTAL" -lt 1024 ]; then
   if [ ! -f /swapfile ]; then
@@ -85,11 +87,21 @@ if [ -z "$SWAP_TOTAL" ] || [ "$SWAP_TOTAL" -lt 1024 ]; then
   fi
   swapon /swapfile 2>/dev/null || true
 fi
+SWAP_TOTAL=$(free -m 2>/dev/null | awk '/^Swap:/{print $2}')
+if [ -z "$SWAP_TOTAL" ] || [ "$SWAP_TOTAL" -lt 3500 ]; then
+  if [ ! -f /swapfile2 ]; then
+    echo "Adding secondary 2GB swapfile2 for build headroom..."
+    fallocate -l 2G /swapfile2 2>/dev/null || dd if=/dev/zero of=/swapfile2 bs=1M count=2048 2>/dev/null || true
+    chmod 600 /swapfile2 2>/dev/null || true
+    mkswap /swapfile2 2>/dev/null || true
+  fi
+  swapon /swapfile2 2>/dev/null || true
+fi
 
 # Drop cached memory to maximize available physical RAM
 sync && echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
 
-LOW_MEM=1 NEXT_CPU_COUNT=1 NODE_OPTIONS="--max-old-space-size=2560" npm run build || {
+LOW_MEM=1 NEXT_CPU_COUNT=1 NODE_OPTIONS="--max-old-space-size=2048" npm run build || {
   echo "❌ Next.js build failed! Aborting deployment without restarting PM2..."
   exit 1
 }
