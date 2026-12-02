@@ -401,7 +401,7 @@ export async function POST(req: NextRequest) {
         const hasSpecial = rawInputDoc.pageSequence.some((p: any) => (typeof p === 'string' ? p : p?.type || p?.id) === 'specialValueAdditions');
         clonedDoc.pageSequence = syncSpecialValuePageInSequence(clonedDoc.pageSequence, hasSpecial);
       }
-      if (rawInputDoc.cover?.locationName) {
+      if (rawInputDoc.cover && rawInputDoc.cover.locationName !== undefined) {
         clonedDoc.cover.locationName = rawInputDoc.cover.locationName;
       }
       if (rawInputDoc.cover?.weddingDate && rawInputDoc.cover.weddingDate !== 'Date Not Fixed') {
@@ -442,6 +442,12 @@ export async function POST(req: NextRequest) {
           steps: rawInputDoc.paymentTermsPage.steps
         };
       }
+      if (rawInputDoc.lastAiPrompt) {
+        (clonedDoc as any).lastAiPrompt = rawInputDoc.lastAiPrompt;
+      }
+      if (Array.isArray(rawInputDoc.aiPromptHistory) && rawInputDoc.aiPromptHistory.length > 0) {
+        (clonedDoc as any).aiPromptHistory = rawInputDoc.aiPromptHistory;
+      }
     }
 
     // STRICT GUARANTEE: Never overwrite template branding, photos, or custom headings with dummy placeholders
@@ -466,7 +472,7 @@ export async function POST(req: NextRequest) {
     if (!clonedDoc.deliverablesPage) (clonedDoc as any).deliverablesPage = {};
     if ((templateDoc as any).deliverablesPage?.kicker) clonedDoc.deliverablesPage.kicker = (templateDoc as any).deliverablesPage.kicker;
     if ((templateDoc as any).deliverablesPage?.heading) clonedDoc.deliverablesPage.heading = (templateDoc as any).deliverablesPage.heading;
-    if ((templateDoc as any).deliverablesPage?.photo && !(clonedDoc.deliverablesPage as any).photo) (clonedDoc.deliverablesPage as any).photo = (templateDoc as any).deliverablesPage.photo;
+    (clonedDoc.deliverablesPage as any).photo = (templateDoc as any).deliverablesPage?.photo || '';
 
     if (!clonedDoc.thankYouPage) (clonedDoc as any).thankYouPage = {};
     const tThank: any = templateDoc.thankYouPage || {};

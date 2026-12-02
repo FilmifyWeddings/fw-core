@@ -1766,8 +1766,8 @@ export default function QuotationDocumentCanvas({
                         <span>{data.shootDetails.daysText || '1 Day Shoot'}</span>
                       </p>
                       <div className="space-y-2 flex flex-col items-start max-w-md mx-auto">
-                        {data.shootDetails.crewText
-                          .split('\n').filter(Boolean).map((item: any, idx: number) => (
+                        {splitDeliverablesIntoList(data.shootDetails.crewText)
+                          .map((item: any, idx: number) => (
                             <div key={idx} className="flex items-start gap-2.5 text-sm font-medium tracking-wide leading-tight" style={{ color: textColor }}>
                               <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: kickerColor }} />
                               <span>{item.trim()}</span>

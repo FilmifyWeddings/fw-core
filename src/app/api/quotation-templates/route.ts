@@ -36,6 +36,7 @@ function extractLightweightContent(rawDoc: any) {
   }
 
   return {
+    _isLightweightPreview: true,
     designName: rawDoc.designName || rawDoc.title || 'Quotation Template',
     eventGroup: rawDoc.eventGroup || 'Wedding',
     look: rawDoc.look || rawDoc.theme || 'cyprus-sand-dune',

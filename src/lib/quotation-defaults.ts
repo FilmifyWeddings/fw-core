@@ -533,8 +533,8 @@ export function splitDeliverablesIntoList(raw: string | string[]): string[] {
     } else if (line.includes(';') && line.length > 20) {
       const parts = line.split(';').map(p => p.trim()).filter(Boolean);
       result.push(...parts);
-    } else if (line.includes(',') && !/\b(?:approx|full|save)\b/i.test(line) && line.split(',').length >= 2) {
-      const parts = line.split(/,(?=\s*(?:\d+|Approx|Full|Save|Instagram|Highlight|Teaser|Cinematic|Drone|[A-Z\u0900-\u097F]))/gi)
+    } else if (line.includes(',') && line.split(',').length >= 2) {
+      const parts = line.split(/,(?=\s*(?:\d+|Approx|Full|Save|Instagram|Highlight|Teaser|Cinematic|Candid|Traditional|Drone|Video|Count|[A-Z\u0900-\u097F]))/gi)
         .map(p => p.trim())
         .filter(Boolean);
       result.push(...parts);
@@ -542,7 +542,7 @@ export function splitDeliverablesIntoList(raw: string | string[]): string[] {
       result.push(line);
     }
   }
-  return result.map(s => s.replace(/^[\s•\-\*\d+.)\s]+/, '').trim()).filter(Boolean);
+  return result.map(s => s.replace(/^(?:[\s•\-\*]+|\d+[.)]\s+)/, '').trim()).filter(Boolean);
 }
 
 /**
@@ -1219,9 +1219,16 @@ export function normalizeQuotationData(rawInput: any, baseTemplate?: any) {
 
   let finalPageSequence: PageSequenceItem[] = [];
 
-  if (Array.isArray(loaded.pageSequence) && loaded.pageSequence.length > 0) {
+  const isTruncatedLoadedSeq =
+    Array.isArray(loaded.pageSequence) &&
+    loaded.pageSequence.length > 0 &&
+    loaded.pageSequence.length <= 2 &&
+    !loaded.pageSequence.some((p: any) => ['functionsPage', 'pricingPage', 'deliverablesPage'].includes(typeof p === 'string' ? p : p?.type || p?.id)) &&
+    (funcItems.length > 0 || basePrice > 0 || delivItems.length > 0);
+
+  if (Array.isArray(loaded.pageSequence) && loaded.pageSequence.length > 0 && !isTruncatedLoadedSeq) {
     finalPageSequence = loaded.pageSequence.map(toPageSequenceItem);
-  } else if (Array.isArray(d.pageSequence) && d.pageSequence.length > 0) {
+  } else if (Array.isArray(d.pageSequence) && d.pageSequence.length >= 3) {
     finalPageSequence = d.pageSequence
       .map(toPageSequenceItem)
       .filter((p: PageSequenceItem) => {

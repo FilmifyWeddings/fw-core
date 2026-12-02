@@ -509,7 +509,7 @@ const DEFAULT_AIRY_PROPOSAL = {
       'Traditional Long Video (2-3 Hours)',
       'Custom Printed Coffee Table Album'
     ],
-    photo: 'https://images.unsplash.com/photo-1583939003579-730e3918a45a?w=800&q=80',
+    photo: '',
     photoHeight: 360,
     photoWidth: 75,
     photoFocalY: 50,
@@ -1965,7 +1965,13 @@ function normalizeQuotationData(loaded: any) {
     : (Array.isArray(loaded.pageSequence)
         ? loaded.pageSequence.some((p: any) => (typeof p === 'string' ? p : p?.type || p?.id) === 'shootDetails')
         : Boolean((d.shootDetails as any).visible ?? true));
-  const rawSeq = Array.isArray(loaded.pageSequence) && loaded.pageSequence.length > 0 ? loaded.pageSequence : d.pageSequence;
+  const isTruncatedSeq =
+    Array.isArray(loaded.pageSequence) &&
+    loaded.pageSequence.length > 0 &&
+    loaded.pageSequence.length <= 2 &&
+    !loaded.pageSequence.some((p: any) => ['functionsPage', 'pricingPage', 'deliverablesPage'].includes(typeof p === 'string' ? p : p?.type || p?.id)) &&
+    (funcItems.length > 0 || Number(loaded.pricingPage?.basePrice || 0) > 0 || (Array.isArray(loaded.deliverablesPage?.selectedItems) && loaded.deliverablesPage.selectedItems.length > 0));
+  const rawSeq = Array.isArray(loaded.pageSequence) && loaded.pageSequence.length > 0 && !isTruncatedSeq ? loaded.pageSequence : d.pageSequence;
   const filteredSeq = shootVisible
     ? (rawSeq.some((p: any) => (typeof p === 'string' ? p : p?.type || p?.id) === 'shootDetails')
         ? rawSeq
@@ -2021,6 +2027,7 @@ function normalizeQuotationData(loaded: any) {
     deliverablesPage: {
       ...d.deliverablesPage,
       ...(loaded.deliverablesPage || {}),
+      photo: loaded.deliverablesPage?.photo || '',
       selectedItems: Array.isArray(loaded.deliverablesPage?.selectedItems)
         ? loaded.deliverablesPage.selectedItems
         : d.deliverablesPage.selectedItems,
@@ -2354,6 +2361,8 @@ function StudioCoreAiryBuilderContent() {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isAiRefining, setIsAiRefining] = useState(false);
+  const [showAiHistoryModal, setShowAiHistoryModal] = useState(false);
+  const [copiedPromptId, setCopiedPromptId] = useState<string | null>(null);
   const [autoSaveStatus, setAutoSaveStatus] = useState<string>('Auto-saved to cloud');
   const isInitialLoadedRef = useRef<boolean>(false);
   const aiRefinedDoneRef = useRef<boolean>(false);
@@ -3517,6 +3526,20 @@ function StudioCoreAiryBuilderContent() {
             kicker: baseNow.aboutUs.kicker || refinedDoc.aboutUs?.kicker,
             heading: baseNow.aboutUs.heading || refinedDoc.aboutUs?.heading,
             text: baseNow.aboutUs.text || refinedDoc.aboutUs?.text,
+          };
+        }
+        if (baseNow.deliverablesPage) {
+          refinedDoc.deliverablesPage = {
+            ...(refinedDoc.deliverablesPage || {}),
+            photo: baseNow.deliverablesPage.photo || '',
+            photoHeight: baseNow.deliverablesPage.photoHeight ?? refinedDoc.deliverablesPage?.photoHeight,
+            photoWidth: baseNow.deliverablesPage.photoWidth ?? refinedDoc.deliverablesPage?.photoWidth,
+            photoFocalY: baseNow.deliverablesPage.photoFocalY ?? refinedDoc.deliverablesPage?.photoFocalY,
+            bgOpacity: baseNow.deliverablesPage.bgOpacity ?? refinedDoc.deliverablesPage?.bgOpacity,
+            frameShape: baseNow.deliverablesPage.frameShape || refinedDoc.deliverablesPage?.frameShape,
+            imagePosition: baseNow.deliverablesPage.imagePosition || refinedDoc.deliverablesPage?.imagePosition,
+            kicker: baseNow.deliverablesPage.kicker || refinedDoc.deliverablesPage?.kicker,
+            heading: baseNow.deliverablesPage.heading || refinedDoc.deliverablesPage?.heading,
           };
         }
         if (baseNow.thankYouPage) {
@@ -5952,18 +5975,40 @@ function StudioCoreAiryBuilderContent() {
     localStorage.getItem(`wg_proposal_draft_${routeId}`)
   );
 
-  if (!isCanonicalLoaded && !isPreseededForRoute && !isDataReady) {
+  if ((!isCanonicalLoaded && !isPreseededForRoute && !isDataReady) || isAiRefining) {
     return (
-      <div className="h-screen w-full max-w-full bg-[#FDFBF7] flex flex-col items-center justify-center space-y-4 select-none overflow-hidden">
-        <div className="relative">
-          <div className="w-12 h-12 border-3 border-amber-500/20 border-t-amber-600 rounded-full animate-spin" />
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Sparkles className="w-5 h-5 text-amber-600 animate-pulse" />
+      <div className="h-screen w-full max-w-full bg-[#FDFBF7] flex flex-col items-center justify-center px-6 select-none overflow-hidden">
+        <div className="w-full max-w-sm rounded-3xl bg-white/95 border border-amber-500/20 shadow-xl shadow-amber-900/5 p-6 sm:p-7 flex flex-col items-center text-center gap-4">
+          <div className="relative flex items-center justify-center">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 text-white flex items-center justify-center shadow-lg shadow-amber-500/25">
+              <Sparkles className="w-6 h-6 animate-pulse" />
+            </div>
+            <motion.div
+              animate={{ x: [0, 6, 0] }}
+              transition={{ repeat: Infinity, duration: 1.1, ease: 'easeInOut' }}
+              className="absolute -right-4 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-zinc-950 text-amber-400 border-2 border-white flex items-center justify-center shadow-md"
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+            </motion.div>
           </div>
-        </div>
-        <div className="text-center space-y-1">
-          <p className="text-sm font-black tracking-wider text-amber-950 uppercase">Opening Quotation Design...</p>
-          <p className="text-xs font-semibold text-amber-800/60">Applying your selected studio template design in milliseconds</p>
+          <div className="space-y-1">
+            <p className="text-sm sm:text-base font-black tracking-wide text-zinc-900 uppercase">
+              {isAiRefining ? 'Creating Your Quotation...' : 'Opening Quotation Design...'}
+            </p>
+            <p className="text-xs font-medium text-zinc-500">
+              {isAiRefining
+                ? 'Syncing voice details, studio triggers & your template'
+                : 'Applying your selected studio template design'}
+            </p>
+          </div>
+          <div className="w-full h-2 rounded-full bg-amber-100 overflow-hidden relative">
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: '220%' }}
+              transition={{ repeat: Infinity, duration: 1.35, ease: 'easeInOut' }}
+              className="h-full w-1/2 rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-amber-600"
+            />
+          </div>
         </div>
       </div>
     );
@@ -6273,6 +6318,20 @@ function StudioCoreAiryBuilderContent() {
 
           {/* Action Buttons — Sleek Icon-Only Cohesive Theme */}
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <button
+              type="button"
+              onClick={() => setShowAiHistoryModal(true)}
+              className={`w-8 h-8 rounded-full border transition-all flex items-center justify-center cursor-pointer shadow-sm hover:shadow active:scale-95 shrink-0 ${
+                (Array.isArray(data?.aiPromptHistory) && data.aiPromptHistory.length > 0) || data?.lastAiPrompt
+                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-300'
+                  : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-300'
+              }`}
+              title="AI Voice & Prompt History"
+              aria-label="AI Voice & Prompt History"
+            >
+              <Clock className="w-3.5 h-3.5 stroke-[2.2]" />
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -6676,8 +6735,8 @@ function StudioCoreAiryBuilderContent() {
                         <span>{data.shootDetails.daysText || '1 Day Shoot'}</span>
                       </p>
                       <div className="space-y-2 flex flex-col items-start max-w-md mx-auto">
-                        {data.shootDetails.crewText
-                          .split('\n').filter(Boolean).map((item: any, idx: number) => (
+                        {splitDeliverablesIntoList(data.shootDetails.crewText)
+                          .map((item: any, idx: number) => (
                             <div key={idx} className="flex items-start gap-2.5 text-sm font-medium tracking-wide leading-tight" style={{ color: textColor }}>
                               <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: kickerColor }} />
                               <span>{item.trim()}</span>
@@ -8343,6 +8402,144 @@ function StudioCoreAiryBuilderContent() {
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{actionSuccessMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── AI VOICE & PROMPT HISTORY MODAL ── */}
+      <AnimatePresence>
+        {showAiHistoryModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowAiHistoryModal(false)}
+            className="fixed inset-0 z-[1000015] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              transition={{ type: 'spring', damping: 25, stiffness: 320 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-3xl bg-white border border-amber-500/20 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]"
+            >
+              <div className="px-5 py-4 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border-b border-amber-500/20 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white flex items-center justify-center shadow">
+                    <Clock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black uppercase tracking-wide text-zinc-900">
+                      AI Voice & Prompt History
+                    </h3>
+                    <p className="text-[11px] font-medium text-amber-800/80">
+                      Exact voice / text instructions used for this quotation
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAiHistoryModal(false)}
+                  className="p-1.5 rounded-full hover:bg-zinc-200/70 text-zinc-600 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+                {(() => {
+                  const historyItems: Array<{ id: string; text: string; createdAt?: string; source?: string }> =
+                    Array.isArray(data?.aiPromptHistory) && data.aiPromptHistory.length > 0
+                      ? data.aiPromptHistory
+                      : (data?.lastAiPrompt
+                          ? [{ id: 'last', text: String(data.lastAiPrompt), source: 'Create with AI' }]
+                          : []);
+                  if (historyItems.length === 0) {
+                    return (
+                      <div className="py-10 text-center space-y-2">
+                        <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center mx-auto">
+                          <Sparkles className="w-5 h-5" />
+                        </div>
+                        <p className="text-sm font-bold text-zinc-800">No AI Prompt History Yet</p>
+                        <p className="text-xs text-zinc-500 max-w-xs mx-auto">
+                          When you create or update a quotation using Create with AI (voice or text), your exact spoken/typed instructions will appear here.
+                        </p>
+                      </div>
+                    );
+                  }
+                  return historyItems.map((entry, idx) => (
+                    <div
+                      key={entry.id || idx}
+                      className="rounded-2xl border border-zinc-200 bg-zinc-50/80 p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                          {entry.source || 'Create with AI'} {idx === 0 ? '· Latest' : ''}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {entry.createdAt && (
+                            <span className="text-[10px] font-semibold text-zinc-500">
+                              {new Date(entry.createdAt).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(entry.text).catch(() => {});
+                              setCopiedPromptId(entry.id || String(idx));
+                              setTimeout(() => setCopiedPromptId(null), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-white border border-zinc-200 hover:bg-zinc-100 text-zinc-700 cursor-pointer"
+                          >
+                            {copiedPromptId === (entry.id || String(idx)) ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span className="text-emerald-700">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-xs sm:text-sm text-zinc-800 whitespace-pre-wrap leading-relaxed font-medium">
+                        {entry.text}
+                      </p>
+                    </div>
+                  ));
+                })()}
+              </div>
+
+              <div className="px-5 py-3 bg-zinc-50 border-t border-zinc-200 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAiHistoryModal(false);
+                    setAiModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-bold shadow-sm cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Open Create with AI</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAiHistoryModal(false)}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-zinc-300 hover:bg-zinc-100 text-zinc-700 text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

@@ -118,6 +118,7 @@ export function AiQuotationModal({
   const [step, setStep] = useState<'input' | 'preview'>('input');
   const [additionalNotes, setAdditionalNotes] = useState('');
   const [generating, setGenerating] = useState(false);
+  const [generatingStage, setGeneratingStage] = useState('Understanding your requirements & triggers...');
   const [applying, setApplying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
@@ -789,11 +790,18 @@ export function AiQuotationModal({
     return availableTemplates.find(t => t.is_default) || availableTemplates[0] || null;
   }, [availableTemplates, activeTemplateId, selectedTemplateId]);
 
+  const isFullTemplateContent = (doc: any): boolean => {
+    if (!doc || typeof doc !== 'object' || doc._isLightweightPreview) return false;
+    const seqLen = Array.isArray(doc.pageSequence) ? doc.pageSequence.length : 0;
+    const hasCorePages = Boolean(doc.functionsPage || doc.pricingPage || doc.thankYouPage || doc.termsPage);
+    return seqLen >= 3 && hasCorePages;
+  };
+
   const baseTemplateDoc = useMemo(() => {
-    if (activeTemplateObj?.content_json && typeof activeTemplateObj.content_json === 'object' && Object.keys(activeTemplateObj.content_json).length > 0) {
-      return activeTemplateObj.content_json;
+    if (isFullTemplateContent(activeTemplateObj?.content_json)) {
+      return activeTemplateObj!.content_json;
     }
-    if (fetchedTemplateDoc && typeof fetchedTemplateDoc === 'object' && Object.keys(fetchedTemplateDoc).length > 0) {
+    if (isFullTemplateContent(fetchedTemplateDoc)) {
       return fetchedTemplateDoc;
     }
     if (typeof window !== 'undefined') {
@@ -801,21 +809,21 @@ export function AiQuotationModal({
         const cachedTmpls = getSynchronousCachedTemplates(effectiveLead?.workspace_id);
         const targetId = activeTemplateId || selectedTemplateId || activeTemplateObj?.id;
         const found = cachedTmpls.find(t => t.id === targetId) || cachedTmpls.find(t => t.is_default) || cachedTmpls[0];
-        if (found?.content_json && Object.keys(found.content_json).length > 0) {
-          return found.content_json;
+        if (isFullTemplateContent(found?.content_json)) {
+          return found!.content_json;
         }
       } catch (_) {}
     }
-    return currentDocumentData || DEFAULT_AIRY_PROPOSAL;
+    return isFullTemplateContent(currentDocumentData) ? currentDocumentData : DEFAULT_AIRY_PROPOSAL;
   }, [activeTemplateObj, fetchedTemplateDoc, activeTemplateId, selectedTemplateId, effectiveLead?.workspace_id, currentDocumentData]);
 
-  // Ensure content_json of selected template is always fetched & state updated if missing in memory
+  // Ensure FULL content_json of selected template is always fetched (never settle for lightweight ['cover'] preview!)
   useEffect(() => {
     const targetId = activeTemplateId || selectedTemplateId || activeTemplateObj?.id;
     if (!targetId) return;
 
-    if (activeTemplateObj?.content_json && Object.keys(activeTemplateObj.content_json).length > 0) {
-      setFetchedTemplateDoc(activeTemplateObj.content_json);
+    if (isFullTemplateContent(activeTemplateObj?.content_json)) {
+      setFetchedTemplateDoc(activeTemplateObj!.content_json);
       return;
     }
 
@@ -1177,6 +1185,7 @@ LEAD & CLIENT CONTEXT:
     options?: {
       pendingAiNotes?: string | null;
       isDirectJson?: boolean;
+      overrideBaseDoc?: any;
     }
   ) => {
     if (!docToApply) return;
@@ -1190,7 +1199,7 @@ LEAD & CLIENT CONTEXT:
         .trim();
     };
 
-    const chosenBaseDoc = baseTemplateDoc || activeTemplateObj?.content_json || currentDocumentData || DEFAULT_AIRY_PROPOSAL;
+    const chosenBaseDoc = options?.overrideBaseDoc || baseTemplateDoc || activeTemplateObj?.content_json || currentDocumentData || DEFAULT_AIRY_PROPOSAL;
 
     const applyVisualTokens = (targetDoc: any, baseDoc: any) => {
       if (!targetDoc || !baseDoc) return;
@@ -1218,12 +1227,16 @@ LEAD & CLIENT CONTEXT:
 
       const shootVisible = Boolean(targetDoc.shootDetails?.visible);
       const specialVisible = Boolean(targetDoc.specialValueAdditions?.visible);
-      if (Array.isArray(baseDoc.pageSequence) && baseDoc.pageSequence.length > 0) {
+      if (Array.isArray(baseDoc.pageSequence) && baseDoc.pageSequence.length >= 3) {
         const clonedSeq = JSON.parse(JSON.stringify(baseDoc.pageSequence));
         const withShoot = syncShootPageInSequence(clonedSeq, shootVisible);
         targetDoc.pageSequence = syncSpecialValuePageInSequence(withShoot, specialVisible);
       } else {
-        const withShoot = syncShootPageInSequence(targetDoc.pageSequence, shootVisible);
+        const safeTargetSeq =
+          Array.isArray(targetDoc.pageSequence) && targetDoc.pageSequence.length >= 3
+            ? targetDoc.pageSequence
+            : JSON.parse(JSON.stringify(DEFAULT_AIRY_PROPOSAL.pageSequence));
+        const withShoot = syncShootPageInSequence(safeTargetSeq, shootVisible);
         targetDoc.pageSequence = syncSpecialValuePageInSequence(withShoot, specialVisible);
       }
       if (Array.isArray(baseDoc.customPages) && baseDoc.customPages.length > 0) {
@@ -1232,7 +1245,7 @@ LEAD & CLIENT CONTEXT:
 
       if (baseDoc.aboutUs) {
         if (!targetDoc.aboutUs) targetDoc.aboutUs = {};
-        if (baseDoc.aboutUs.photo) targetDoc.aboutUs.photo = baseDoc.aboutUs.photo;
+        targetDoc.aboutUs.photo = baseDoc.aboutUs.photo || '';
         if (baseDoc.aboutUs.signature) targetDoc.aboutUs.signature = baseDoc.aboutUs.signature;
         if (baseDoc.aboutUs.kicker) targetDoc.aboutUs.kicker = baseDoc.aboutUs.kicker;
         if (baseDoc.aboutUs.heading) targetDoc.aboutUs.heading = baseDoc.aboutUs.heading;
@@ -1242,10 +1255,33 @@ LEAD & CLIENT CONTEXT:
       }
       if (baseDoc.shootDetails) {
         if (!targetDoc.shootDetails) targetDoc.shootDetails = {};
-        if (baseDoc.shootDetails.photo) targetDoc.shootDetails.photo = baseDoc.shootDetails.photo;
+        targetDoc.shootDetails.photo = baseDoc.shootDetails.photo || '';
         if (baseDoc.shootDetails.kicker) targetDoc.shootDetails.kicker = baseDoc.shootDetails.kicker;
         if (baseDoc.shootDetails.heading) targetDoc.shootDetails.heading = baseDoc.shootDetails.heading;
       }
+      if (baseDoc.deliverablesPage) {
+        if (!targetDoc.deliverablesPage) targetDoc.deliverablesPage = {};
+        // Strictly mirror template deliverables photo (empty string if template has no photo — NEVER inject default Unsplash photo!)
+        targetDoc.deliverablesPage.photo = baseDoc.deliverablesPage.photo || '';
+        if (baseDoc.deliverablesPage.kicker) targetDoc.deliverablesPage.kicker = baseDoc.deliverablesPage.kicker;
+        if (baseDoc.deliverablesPage.heading) targetDoc.deliverablesPage.heading = baseDoc.deliverablesPage.heading;
+      }
+      // Strictly mirror layout framing & photo dimensions across all standard pages from chosen template
+      ['aboutUs', 'shootDetails', 'functionsPage', 'deliverablesPage', 'specialValueAdditions', 'pricingPage', 'paymentTermsPage', 'termsPage', 'thankYouPage'].forEach((pageKey) => {
+        const bPage = (baseDoc as any)?.[pageKey];
+        if (!bPage) return;
+        if (!(targetDoc as any)[pageKey]) (targetDoc as any)[pageKey] = {};
+        const tPage = (targetDoc as any)[pageKey];
+        if (bPage.frameShape) tPage.frameShape = bPage.frameShape;
+        if (bPage.photoHeight !== undefined) tPage.photoHeight = bPage.photoHeight;
+        if (bPage.photoWidth !== undefined) tPage.photoWidth = bPage.photoWidth;
+        if (bPage.photoFocalY !== undefined) tPage.photoFocalY = bPage.photoFocalY;
+        if (bPage.bgOpacity !== undefined) tPage.bgOpacity = bPage.bgOpacity;
+        if (bPage.imagePosition) tPage.imagePosition = bPage.imagePosition;
+        if (pageKey !== 'aboutUs' && pageKey !== 'shootDetails' && pageKey !== 'deliverablesPage' && pageKey !== 'thankYouPage') {
+          tPage.photo = bPage.photo || '';
+        }
+      });
       if (baseDoc.termsPage) {
         targetDoc.termsPage = {
           ...(targetDoc.termsPage || {}),
@@ -1254,7 +1290,7 @@ LEAD & CLIENT CONTEXT:
       }
       if (baseDoc.thankYouPage) {
         if (!targetDoc.thankYouPage) targetDoc.thankYouPage = {};
-        if (baseDoc.thankYouPage.photo) targetDoc.thankYouPage.photo = baseDoc.thankYouPage.photo;
+        targetDoc.thankYouPage.photo = baseDoc.thankYouPage.photo || '';
         if (baseDoc.thankYouPage.signature) targetDoc.thankYouPage.signature = baseDoc.thankYouPage.signature;
         if (baseDoc.thankYouPage.brandName) targetDoc.thankYouPage.brandName = baseDoc.thankYouPage.brandName;
         if (baseDoc.thankYouPage.phone) targetDoc.thankYouPage.phone = baseDoc.thankYouPage.phone;
@@ -1280,10 +1316,33 @@ LEAD & CLIENT CONTEXT:
       }
     };
 
+    const appendAiPromptHistory = (targetDoc: any, promptStr?: string | null) => {
+      const cleanPrompt = String(promptStr || '').trim();
+      if (!cleanPrompt) return;
+      const prevHist = Array.isArray(targetDoc?.aiPromptHistory)
+        ? targetDoc.aiPromptHistory
+        : (Array.isArray(currentDocumentData?.aiPromptHistory) ? currentDocumentData.aiPromptHistory : []);
+      const entry = {
+        id: `prompt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        text: cleanPrompt,
+        createdAt: new Date().toISOString(),
+        source: 'Create with AI'
+      };
+      const deduped = [
+        entry,
+        ...prevHist.filter((h: any) => String(h?.text || '').trim() !== cleanPrompt)
+      ].slice(0, 25);
+      targetDoc.lastAiPrompt = cleanPrompt;
+      targetDoc.aiPromptHistory = deduped;
+    };
+
+    const spokenPromptToRecord = (additionalNotesRef.current || additionalNotes || '').trim();
+
     // ⚡ INSTANT 0ms OPTIMISTIC BUILDER APPLY (Inside Builder):
     if (quotationId && onApplied) {
       const mergedDoc = normalizeQuotationData(docToApply, chosenBaseDoc);
       applyVisualTokens(mergedDoc, chosenBaseDoc);
+      appendAiPromptHistory(mergedDoc, spokenPromptToRecord);
       const rawDocCouple = stripTrailingKeywords((docToApply?.cover?.coupleName || '').trim());
       const rawGroom = stripTrailingKeywords((docToApply?.cover?.groomName || '').trim());
       const rawBride = stripTrailingKeywords((docToApply?.cover?.brideName || '').trim());
@@ -1436,6 +1495,7 @@ LEAD & CLIENT CONTEXT:
 
     const mergedDoc = normalizeQuotationData(docToApply, chosenBaseDoc);
     applyVisualTokens(mergedDoc, chosenBaseDoc);
+    appendAiPromptHistory(mergedDoc, spokenPromptToRecord);
     mergedDoc.id = targetQId;
     mergedDoc.lead_id = lId;
     mergedDoc.lead_version = nextVersion;
@@ -1651,8 +1711,9 @@ LEAD & CLIENT CONTEXT:
 
   const handleQuickCreateAndOpen = async () => {
     setErrorMsg(null);
-    // ⚡ INSTANT 0ms TACTILE FEEDBACK: Immediately engage generating UI & route progress on click!
+    // ⚡ INSTANT 0ms TACTILE FEEDBACK: Engage animated "Creating Quotation..." processing bar immediately!
     setGenerating(true);
+    setGeneratingStage('Understanding your voice & studio triggers...');
     if (typeof window !== 'undefined') {
       (window as any).__startRouteProgress?.();
     }
@@ -1665,6 +1726,7 @@ LEAD & CLIENT CONTEXT:
 
       // Wait briefly ONLY if audio transcription / polish is actively finishing
       if (isTranscribing || isPolishingInProgressRef.current) {
+        setGeneratingStage('Finalizing voice transcript...');
         for (let i = 0; i < 20; i++) {
           if (!isTranscribing && !isPolishingInProgressRef.current) break;
           await new Promise((r) => setTimeout(r, 100));
@@ -1681,37 +1743,122 @@ LEAD & CLIENT CONTEXT:
 
       const notes = cleanVoiceTranscript(rawNotes, effectiveLead?.name);
 
+      // Ensure FULL chosen template content_json is loaded (never settle for lightweight ['cover'] preview!)
+      const targetTemplateId = activeTemplateId || selectedTemplateId || activeTemplateObj?.id || null;
+      const resolveTemplateDocPromise = (async () => {
+        if (isFullTemplateContent(activeTemplateObj?.content_json)) {
+          return activeTemplateObj!.content_json;
+        }
+        if (isFullTemplateContent(fetchedTemplateDoc)) {
+          return fetchedTemplateDoc;
+        }
+        if (targetTemplateId) {
+          try {
+            const tRes = await fetch(`/api/templates/${targetTemplateId}`, {
+              ...(typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(4000) } : {})
+            });
+            if (tRes.ok) {
+              const tJson = await tRes.json().catch(() => ({}));
+              const content = tJson.document?.content_json || tJson.document?.document_json || (tJson.document?.cover ? tJson.document : null);
+              if (content) {
+                if (activeTemplateObj) activeTemplateObj.content_json = content;
+                setFetchedTemplateDoc(content);
+                return content;
+              }
+            }
+          } catch (_) {}
+        }
+        return isFullTemplateContent(baseTemplateDoc) ? baseTemplateDoc : (isFullTemplateContent(currentDocumentData) ? currentDocumentData : DEFAULT_AIRY_PROPOSAL);
+      })();
+
       // FAST PATH 1: Synchronously parse pasted AI JSON in <2ms & open Builder immediately!
-      const clientParsedDoc = tryParsePastedAiJson(notes, baseTemplateDoc || currentDocumentData, effectiveLead);
+      const resolvedBaseForJson = await resolveTemplateDocPromise;
+      const clientParsedDoc = tryParsePastedAiJson(notes, resolvedBaseForJson, effectiveLead);
       if (clientParsedDoc) {
         setExtractedDoc(clientParsedDoc);
-        await applyDocAndNavigate(clientParsedDoc, { isDirectJson: true });
+        await applyDocAndNavigate(clientParsedDoc, { isDirectJson: true, overrideBaseDoc: resolvedBaseForJson });
         return;
       }
 
-      // ⚡ FAST PATH 2: Instant Synchronous Client-Side Extraction (<15ms) -> Open Builder IMMEDIATELY (<100ms),
-      // while Gemini AI Verification refines asynchronously in the background inside the open Builder!
-      const instantContext = {
-        additional_user_notes: notes,
-        lead_info: effectiveLead,
-        raw_form_fields: effectiveLead.raw_payload || {},
-        notes_and_comments: Array.isArray(effectiveLead.comments) ? effectiveLead.comments.map((c: any) => c.text).join('\n') : '',
-        meta_fields: {},
-        studioSettings: studioSettings,
-        studioEventTypes: studioEventTypes,
-        studioCrewRoles: studioCrewRoles
-      };
+      // ⚡ ZERO-GLITCH FAST AI PIPELINE:
+      // Run Gemini AI extraction (gemini-3.1-flash-lite, ~0.8-2s) behind the animated processing bar
+      // so the Builder opens DIRECTLY onto the 100% final, template-faithful quotation with ZERO first-page flash!
+      // Falls back cleanly to our upgraded deterministic local engine if network/AI takes > 8.5s.
+      setGeneratingStage('Matching studio settings & building your quotation...');
 
-      const instantRaw = fallbackHeuristicExtractor(instantContext);
-      const instantRes = mapAiOutputToQuotationDocument(instantRaw, baseTemplateDoc || currentDocumentData, instantContext);
-      const instantDoc = instantRes.document || instantRes;
+      const stageTimer = setTimeout(() => {
+        setGeneratingStage('Applying your selected template design...');
+      }, 1100);
 
-      // Open Builder immediately (<50ms) with synchronous client extraction (including spoken couple name,
-      // events, pricing, deliverables & shortcuts), while /api/quotations/ai-extract refines in background!
-      setExtractedDoc(instantDoc);
-      await applyDocAndNavigate(instantDoc, {
-        pendingAiNotes: notes,
-        isDirectJson: false
+      let finalDoc: any = null;
+      try {
+        let token = authSessionRef.current?.token || '';
+        let uid = authSessionRef.current?.userId || '';
+        if (!token) {
+          const { data: { session } } = await supabase.auth.getSession();
+          token = session?.access_token || '';
+          uid = session?.user?.id || '';
+          authSessionRef.current = { token, userId: uid };
+        }
+
+        const aiRes = await fetch('/api/quotations/ai-extract', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            leadId: effectiveLead.id,
+            workspaceId: effectiveLead.workspace_id || uid || null,
+            userId: uid || null,
+            quotationId: quotationId || null,
+            explicitTemplateId: targetTemplateId,
+            currentDocument: resolvedBaseForJson,
+            additionalNotes: notes,
+            studioSettings,
+            studioEventTypes,
+            studioCrewRoles
+          }),
+          ...(typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? { signal: AbortSignal.timeout(8500) } : {})
+        });
+
+        if (aiRes.ok) {
+          const aiJson = await aiRes.json().catch(() => null);
+          const extracted = aiJson?.extractedDocument?.document || aiJson?.extractedDocument;
+          if (aiJson?.success && extracted) {
+            finalDoc = extracted;
+          }
+        }
+      } catch (aiErr) {
+        console.warn('[AI Modal Quick Create] Fast fallback to local engine:', aiErr);
+      } finally {
+        clearTimeout(stageTimer);
+      }
+
+      let needsBackgroundRefine = false;
+      if (!finalDoc) {
+        const instantContext = {
+          additional_user_notes: notes,
+          lead_info: effectiveLead,
+          raw_form_fields: effectiveLead.raw_payload || {},
+          notes_and_comments: Array.isArray(effectiveLead.comments) ? effectiveLead.comments.map((c: any) => c.text).join('\n') : '',
+          meta_fields: {},
+          studioSettings,
+          studioEventTypes,
+          studioCrewRoles
+        };
+        const instantRaw = fallbackHeuristicExtractor(instantContext);
+        const instantRes = mapAiOutputToQuotationDocument(instantRaw, resolvedBaseForJson, instantContext);
+        finalDoc = instantRes.document || instantRes;
+        needsBackgroundRefine = true;
+      }
+
+      setGeneratingStage('Opening your quotation...');
+      setExtractedDoc(finalDoc);
+      await applyDocAndNavigate(finalDoc, {
+        pendingAiNotes: needsBackgroundRefine ? notes : null,
+        isDirectJson: false,
+        overrideBaseDoc: resolvedBaseForJson
       });
     } catch (err: any) {
       console.error('[AI Modal Quick Create Error]:', err);
@@ -1727,14 +1874,58 @@ LEAD & CLIENT CONTEXT:
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[1000010] flex items-center justify-center p-4 bg-black/70 backdrop-blur-md select-none">
+      <div className="fixed inset-0 z-[1000010] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-md select-none">
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="w-full max-w-lg bg-white dark:bg-[#1A1816] rounded-3xl shadow-2xl overflow-hidden border border-amber-500/20 dark:border-amber-500/10 flex flex-col max-h-[90vh]"
+          className="relative w-full max-w-lg bg-white dark:bg-[#1A1816] rounded-3xl shadow-2xl overflow-hidden border border-amber-500/20 dark:border-amber-500/10 flex flex-col max-h-[90vh]"
         >
+          {/* ⚡ Animated Zero-Glitch "Creating Quotation..." Processing Overlay */}
+          <AnimatePresence>
+            {generating && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="absolute inset-0 z-50 bg-white/95 dark:bg-[#1A1816]/96 backdrop-blur-md flex flex-col items-center justify-center px-6 py-8 text-center"
+              >
+                <div className="relative flex items-center justify-center mb-5">
+                  <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 text-white flex items-center justify-center shadow-xl shadow-amber-500/30">
+                    <Sparkles className="w-7 h-7 animate-pulse" />
+                  </div>
+                  <motion.div
+                    animate={{ x: [0, 7, 0] }}
+                    transition={{ repeat: Infinity, duration: 1.05, ease: 'easeInOut' }}
+                    className="absolute -right-4 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-zinc-950 dark:bg-amber-400 text-amber-400 dark:text-zinc-950 border-2 border-white dark:border-[#1A1816] flex items-center justify-center shadow-lg"
+                  >
+                    <ArrowRight className="w-4 h-4 stroke-[2.75]" />
+                  </motion.div>
+                </div>
+
+                <h4 className="text-base sm:text-lg font-black tracking-wide text-zinc-900 dark:text-white uppercase">
+                  Creating Quotation...
+                </h4>
+                <p className="text-xs sm:text-sm font-medium text-amber-700 dark:text-amber-400 mt-1.5 max-w-xs">
+                  {generatingStage}
+                </p>
+
+                <div className="w-full max-w-xs h-2.5 rounded-full bg-amber-100 dark:bg-zinc-800 overflow-hidden mt-5 relative shadow-inner">
+                  <motion.div
+                    initial={{ x: '-100%' }}
+                    animate={{ x: '220%' }}
+                    transition={{ repeat: Infinity, duration: 1.25, ease: 'easeInOut' }}
+                    className="h-full w-1/2 rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-amber-600"
+                  />
+                </div>
+                <p className="text-[11px] font-semibold text-zinc-400 dark:text-zinc-500 mt-3">
+                  Preparing your exact studio template — zero flicker
+                </p>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {/* Modal Header */}
           <div className="p-4 bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border-b border-amber-500/20 dark:border-zinc-800 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">

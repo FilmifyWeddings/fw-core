@@ -410,8 +410,12 @@ ${studioDeliverables.map((d: any) => `- "${d.title}"`).join('\n')}
 - ALWAYS preserve short proper-noun prefixes like "O" in "O Piya" and transliterate/translate names into clean Latin/English Title Case joined with " & ":
   * Couple example -> coupleName: "Sagar & Riddhi", groomName: "Sagar", brideName: "Riddhi"
   * Single client/brand example ("O Piya ke liye quotation") -> coupleName: "O Piya", groomName: "O Piya", brideName: "" (keep brideName empty; NEVER invent a partner or strip "O")
-- EVENT TYPE (cover.eventType):
-  * Concise standard event type: e.g. "Wedding", "Pre-Wedding & Wedding", "Engagement", or "Reception".
+- EVENT TYPE (cover.eventType) — STRICTLY SINGLE MAIN EVENT ONLY:
+  * Output ONLY the single primary/main event type on the cover page:
+    - If Wedding / Shaadi / Pheras is included (even alongside Haldi, Sangeet, Mehendi, Pre-Wedding, Reception) -> ALWAYS output "Wedding" (NEVER "Haldi & Wedding", "Haldi & Sangeet & Wedding", or "Pre-Wedding & Wedding"!).
+    - Else if Engagement / Ring Ceremony / Roka is included (and NO Wedding) -> output "Engagement".
+    - Else if Reception is included (and NO Wedding/Engagement) -> output "Reception".
+    - Else if ONLY Pre-Wedding is requested (no Wedding/Engagement/Reception) -> output "Pre-Wedding".
   * NEVER append the word "Quotation" to eventType (e.g. "Wedding", NOT "Wedding Quotation").
 - NEVER output Devanagari script for coupleName, groomName, brideName, or ceremony names. Always output polished English!
 - Only use lead_info.name if NO couple name is stated anywhere in the user notes.
@@ -441,7 +445,7 @@ ${studioDeliverables.map((d: any) => `- "${d.title}"`).join('\n')}
     3. Different morning/evening/clock times ("सुबह Haldi और शाम को Wedding").
     4. Different venues or different per-event crews ("Haldi mein 1 Candid aur Sangeet mein Premium Crew").
 - LOCATION EXTRACTION (cover.locationName & function location):
-  * STRICT MANDATE: ONLY extract location if explicitly spoken/written in notes. If user did NOT state a location, keep cover.locationName: "" (EMPTY STRING). NEVER invent or hallucinate default cities like Udaipur, Jaipur, or Mumbai!
+  * STRICT MANDATE: ONLY extract location if explicitly spoken/written in notes. If user did NOT state a location, keep BOTH cover.locationName: "" AND every function card's location: "" (EMPTY STRING). NEVER invent, guess, or hallucinate cities like Udaipur, Jaipur, Mumbai, or Raebareli!
   * ALWAYS extract spoken location/venue cleanly into cover.locationName (strip Hindi fillers like "ki hai", "me hai", "par hai": "Location Delhi ki hai" -> "Delhi", "Dwarka hai" -> "Dwarka").
   * If user says "Saare events same venue par hain" / "same venue", put the extracted location on EVERY function card too. NEVER copy any example city like Mumbai unless actually mentioned!
 - TIMINGS, TIMES & DURATION SLOTS (CRITICAL — EXTRACT PER EVENT WITHOUT CROSS-EVENT LEAK):
@@ -499,7 +503,10 @@ ${studioDeliverables.map((d: any) => `- "${d.title}"`).join('\n')}
   * YOU MUST set shootDetails.visible = false AND leave daysText: "", crewText: "", deliverablesText: ""!
 - IF Pre-Wedding IS explicitly mentioned:
   * Set shootDetails.visible = true.
-  * Populate daysText (e.g. "1 Day Shoot" or "2 Days Shoot"), crewText (exact crew mentioned, else studio defaults: ${studioPwReqsList.length > 0 ? studioPwReqsList.slice(0, 3).join(', ') : '1x Candid Photographer, 1x Cinematographer, 1x Drone Pilot'}), and deliverablesText (exact deliverables mentioned, else studio defaults: ${studioPwDelivsList.length > 0 ? studioPwDelivsList.slice(0, 3).join(', ') : 'Full Ultra HD Super-Fine Raw Photos, Approx. 50 High Resolution Edited Images, 1 Teaser Video Reel'}).
+  * Populate daysText (e.g. "1 Day Shoot" or "2 Days Shoot").
+  * CRITICAL POINT-BY-POINT FORMATTING: Both crewText and deliverablesText MUST be newline-separated ("\\n"), ONE item per line (NEVER comma-separated on a single line!).
+  * Check Studio's Pre-Wedding Requirements (${studioPwReqsList.length > 0 ? studioPwReqsList.join(' | ') : 'Candid Photographer | Cinematographer | Drone Pilot'}) first when matching spoken pre-wedding crew. If none spoken, use defaults joined with "\\n".
+  * Check Studio's Pre-Wedding Deliverables (${studioPwDelivsList.length > 0 ? studioPwDelivsList.join(' | ') : 'Full Ultra HD Super-Fine Raw Photos | Approx. 50 High Resolution Edited Images | 1 Teaser Video Reel'}) first when matching spoken pre-wedding deliverables. If none spoken, use defaults joined with "\\n".
 
 9. SPECIAL VALUE ADDITIONS (specialValueAdditions) — STRICT CONDITIONAL VISIBILITY:
 - YOU MUST set specialValueAdditions.visible = false and selectedItems: [] UNLESS the user explicitly asks for complimentary / freebie / bonus / special value addition items (e.g. "complimentary", "free drone", "free frame", "free mini album", "bonus", "special value additions", "मुफ़्त", "कॉम्प्लिमेंट्री") OR a [STUDIO TRIGGER] includes Special Value Add-ons!

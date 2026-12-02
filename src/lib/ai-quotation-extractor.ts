@@ -1906,11 +1906,264 @@ export function extractSpokenLocationFromNotes(snippet: string): string {
   return '';
 }
 
+export function isLocationGroundedInText(loc: string, notesText: string): boolean {
+  const cleanLoc = cleanExtractedLocationCandidate(loc || '');
+  if (!cleanLoc || !notesText) return false;
+  const hay = String(notesText).toLowerCase();
+  const locLow = cleanLoc.toLowerCase();
+  if (hay.includes(locLow)) return true;
+  // Check Hindi/English city equivalents
+  for (const [k, v] of Object.entries(INDIAN_CITY_MAP_GLOBAL)) {
+    if (v.toLowerCase() === locLow && hay.includes(k.toLowerCase())) {
+      return true;
+    }
+  }
+  const GENERIC_LOC_WORDS = new Set([
+    'hotel', 'palace', 'resort', 'lawn', 'banquet', 'hall', 'venue', 'location',
+    'city', 'same', 'grand', 'royal', 'taj', 'garden', 'gardens', 'villa', 'club',
+    'house', 'home', 'courtyard', 'ballroom', 'mandap', 'lakeside', 'the', 'and', 'near'
+  ]);
+  const tokens = locLow
+    .split(/[\s,/-]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 3 && !GENERIC_LOC_WORDS.has(t));
+  if (tokens.length === 0) return false;
+  return tokens.some((tok) => hay.includes(tok));
+}
+
+/**
+ * Resolves the single primary/main event type for the Cover Page.
+ * Never concatenates sub-events like "Haldi & Wedding" or "Pre-Wedding & Wedding".
+ * Priority: Wedding > Engagement > Reception > Pre-Wedding > single standalone event.
+ */
+export function resolveMainCoverEventType(
+  functions: Array<{ name?: string }> = [],
+  shootVisible: boolean = false,
+  rawEventType?: string | null,
+  notes: string = ''
+): string {
+  const fnNames = (Array.isArray(functions) ? functions : [])
+    .map((f) => String(f?.name || '').trim())
+    .filter(Boolean);
+  const combinedFnLower = fnNames.join(' ').toLowerCase();
+  const notesMasked = String(notes || '').replace(
+    /(?:pre[\s-]*wed(?:ding)?|prewedding|pre[\s-]*shoot|preshoot|previewing|प्री[\s-]*वेडिंग|प्रि[\s-]*वेडिंग|प्रीवेडिंग|प्रिवेडिंग|प्री[\s-]*शूट|प्रि[\s-]*शूट)/gi,
+    ' '
+  ).toLowerCase();
+  const rawLow = String(rawEventType || '').replace(/quotation/gi, '').trim().toLowerCase();
+  const rawMasked = rawLow.replace(/pre[\s-]*wed(?:ding)?|prewedding|pre[\s-]*shoot/gi, ' ');
+
+  const WED_RE = /(?:wedding|marriage|shaadi|shadi|लग्न|विवाह|फेरे|वेडिंग|शादी|nikah|walima|court\s*marriage|baraat|pheras|varmala)/i;
+  const ENG_RE = /(?:engagement|ring\s*ceremony|roka|sagai|सगाई|साखरपुडा|रोका|एंगेजमेंट)/i;
+  const REC_RE = /(?:reception|रिसेप्शन)/i;
+
+  // 1. Wedding is always the main event if present anywhere in functions, rawEventType, or notes
+  if (WED_RE.test(combinedFnLower) || WED_RE.test(notesMasked) || WED_RE.test(rawMasked)) {
+    return 'Wedding';
+  }
+  // 2. Engagement if no Wedding
+  if (ENG_RE.test(combinedFnLower) || ENG_RE.test(notesMasked) || ENG_RE.test(rawMasked)) {
+    return 'Engagement';
+  }
+  // 3. Reception if no Wedding or Engagement
+  if (REC_RE.test(combinedFnLower) || REC_RE.test(notesMasked) || REC_RE.test(rawMasked)) {
+    return 'Reception';
+  }
+  // 4. Standalone special shoots / events (Maternity, Birthday, Baby Shower, Corporate, etc.)
+  const STANDALONE_MAP: Array<[RegExp, string]> = [
+    [/maternity|मैटरनिटी/i, 'Maternity Shoot'],
+    [/baby\s*shower|गोद\s*भराई|बेबी\s*शावर/i, 'Baby Shower'],
+    [/pre[\s-]*birthday/i, 'Pre Birthday Shoot'],
+    [/birthday|बर्थडे|जन्मदिन/i, 'Birthday Party'],
+    [/corporate|कॉर्पोरेट/i, 'Corporate Event'],
+    [/post[\s-]*wed/i, 'Post-Wedding Shoot'],
+    [/naming|name\s*ceremony|नामकरण/i, 'Naming Ceremony'],
+    [/anniversary|एनिवर्सरी/i, 'Anniversary'],
+    [/house\s*warming|gruha\s*pravesh|गृह\s*प्रवेश/i, 'Gruha Pravesh'],
+  ];
+  for (const [re, label] of STANDALONE_MAP) {
+    if (re.test(combinedFnLower) || re.test(notesMasked) || re.test(rawMasked)) {
+      return label;
+    }
+  }
+  // 5. If ONLY Pre-Wedding (no main wedding/engagement/reception function)
+  if (shootVisible || /pre[\s-]*wed|prewedding|pre[\s-]*shoot/i.test(rawLow)) {
+    return 'Pre-Wedding';
+  }
+  // 6. If there is only a single sub-event like Haldi or Sangeet, use that single clean event (never joined with &)
+  if (fnNames.length > 0) {
+    const firstPart = fnNames[0].split(/\s*(?:\+|&|\band\b)\s*/i)[0]?.trim();
+    if (firstPart) return firstPart;
+  }
+  if (rawEventType) {
+    const cleaned = String(rawEventType).replace(/quotation/gi, '').split(/\s*(?:\+|&|\band\b)\s*/i)[0]?.trim();
+    if (cleaned) return cleaned;
+  }
+  return 'Wedding';
+}
+
+/**
+ * Formats Pre-Wedding requirements (crew) or deliverables strictly point-by-point (newline-separated),
+ * checking Studio Settings catalog first so items match the studio's official wording when present.
+ */
+export function formatPreWeddingPoints(
+  rawText: string,
+  settingsCatalog: string[] = [],
+  isCrew: boolean = false,
+  studioCrewRoles: any[] = []
+): string {
+  const cleanCatalog = (Array.isArray(settingsCatalog) ? settingsCatalog : [])
+    .map((s: any) => String(typeof s === 'string' ? s : s?.title || s?.name || '').trim())
+    .filter(Boolean);
+
+  if (!rawText || !String(rawText).trim()) return '';
+
+  const rawSegments = String(rawText)
+    .replace(/\r\n/g, '\n')
+    .split(/\n|;|•|\||,(?=\s*[A-Za-z0-9\u0900-\u097F])/)
+    .flatMap((seg) => {
+      // Split "Candid Photographer and Cinematographer" / "Candid Photographer & Cinematographer" into separate points
+      // while avoiding splitting inside phrases like "Hair & Makeup" or "Photos & Videos"
+      if (/\b(?:hair|makeup|raw|photos?|videos?|matte|glossy|high\s*res)/i.test(seg)) {
+        return [seg];
+      }
+      return seg.split(/\s+(?:and|&|और|aur)\s+/i);
+    })
+    .map((s) => s.replace(/^[\s\-•*·\d.)]+/, '').trim())
+    .filter(Boolean);
+
+  const normalizeKey = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/^\d+\s*x?\s*/i, '')
+      .replace(/photographer/g, 'photography')
+      .replace(/cinematographer/g, 'cinematography')
+      .replace(/videographer/g, 'videography')
+      .replace(/pilot|specialist|operator/g, '')
+      .replace(/[^a-z0-9\u0900-\u097f]+/g, ' ')
+      .trim();
+
+  const result: string[] = [];
+  const seen = new Set<string>();
+
+  for (const seg of rawSegments) {
+    const qtyMatch = seg.match(/^(\d+)\s*x?\s+(.+)$/i);
+    const hasExplicitCount = Boolean(qtyMatch);
+    const qtyNum = qtyMatch ? Number(qtyMatch[1]) : 1;
+    const coreText = qtyMatch ? qtyMatch[2].trim() : seg;
+    const segNorm = normalizeKey(coreText);
+
+    // 1. Check Studio Settings catalog for a match first!
+    let matchedSetting: string | null = null;
+    if (cleanCatalog.length > 0 && segNorm.length >= 3) {
+      for (const catItem of cleanCatalog) {
+        const catNorm = normalizeKey(catItem);
+        if (!catNorm) continue;
+        if (catNorm === segNorm || (segNorm.length >= 5 && (catNorm.includes(segNorm) || segNorm.includes(catNorm)))) {
+          matchedSetting = catItem;
+          break;
+        }
+      }
+    }
+
+    let finalPoint = '';
+    if (matchedSetting) {
+      // Preserve explicit count > 1 if spoken (e.g. "2x Candid Photography"), else exact Settings text
+      finalPoint = hasExplicitCount && qtyNum > 1 && !/^\d+/.test(matchedSetting)
+        ? `${qtyNum}x ${matchedSetting}`
+        : matchedSetting;
+    } else if (isCrew) {
+      const resolvedRole = resolveStudioCrewRole(coreText, studioCrewRoles);
+      finalPoint = hasExplicitCount && qtyNum > 1 ? `${qtyNum}x ${resolvedRole}` : resolvedRole;
+    } else {
+      finalPoint = seg;
+    }
+
+    const dedupKey = normalizeKey(finalPoint);
+    if (finalPoint && !seen.has(dedupKey)) {
+      seen.add(dedupKey);
+      result.push(finalPoint);
+    }
+  }
+
+  return result.join('\n');
+}
+
+const TRIGGER_DEVANAGARI_MAP: Array<[RegExp, string]> = [
+  [/ऑल|आल|सभी|सारे|सारा|पूरा|फुल/g, ' all '],
+  [/रिक्वायरमेंट्स|रिक्वायरमेंट|रिक्वारमेंट|रिक्वायरमेन्ट|जरूरतें/g, ' requirement '],
+  [/डिलीवरेबल्स|डिलीवरेबल|डिलिवरेबल्स|डिलिवरेबल|डिलीवरी/g, ' deliverable '],
+  [/ट्रिगर्स|ट्रिगर/g, ' trigger '],
+  [/एल्बम्स|एल्बम|अल्बम/g, ' album '],
+  [/विद|विथ|के\s*साथ/g, ' with '],
+  [/प्रीमियम|प्रिमियम/g, ' premium '],
+  [/स्टैंडर्ड|स्टैण्डर्ड|स्टेंडर्ड/g, ' standard '],
+  [/बेसिक/g, ' basic '],
+  [/लग्ज़री|लक्ज़री|लक्जरी/g, ' luxury '],
+  [/गोल्ड/g, ' gold '],
+  [/सिल्वर/g, ' silver '],
+  [/पैकेज|पैकेजेस/g, ' package '],
+  [/क्रू|टीम/g, ' crew '],
+  [/ऐड\s*ऑन|एडऑन|एड\s*ऑन/g, ' addon '],
+  [/ड्रोन/g, ' drone '],
+  [/प्री[\s-]*वेडिंग|प्रि[\s-]*वेडिंग|प्रीवेडिंग/g, ' prewedding '],
+  [/कॉम्प्लिमेंट्री|कम्प्लीमेंट्री|फ्री|मुफ्त|मुफ़्त/g, ' complimentary '],
+];
+
+const normalizeTriggerForMatching = (raw: string): string => {
+  let s = String(raw || '').toLowerCase();
+  for (const [re, rep] of TRIGGER_DEVANAGARI_MAP) {
+    s = s.replace(re, rep);
+  }
+  return s
+    .replace(/['’`\-_/]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+};
+
+const stemTriggerWord = (w: string): string => {
+  const s = w.toLowerCase().trim();
+  if (s.length <= 3) return s;
+  if (s.endsWith('ies') && s.length > 4) return s.slice(0, -3) + 'y';
+  if (s.endsWith('es') && s.length > 4 && /(?:sh|ch|x|z|s)es$/.test(s)) return s.slice(0, -2);
+  if (s.endsWith('s') && !s.endsWith('ss')) return s.slice(0, -1);
+  return s;
+};
+
+const levenshteinDist = (a: string, b: string): number => {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > 2) return 3;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = tmp;
+    }
+  }
+  return dp[n];
+};
+
+const triggerWordsFuzzyEqual = (aRaw: string, bRaw: string): boolean => {
+  const a = stemTriggerWord(aRaw);
+  const b = stemTriggerWord(bRaw);
+  if (a === b) return true;
+  const minLen = Math.min(a.length, b.length);
+  if (minLen < 4) return false;
+  const maxDist = minLen >= 8 ? 2 : 1;
+  return levenshteinDist(a, b) <= maxDist;
+};
+
 const hasUnicodeWord = (haystack: string, needle: string): boolean => {
   const cleanNeedle = String(needle || '').trim();
   if (!cleanNeedle) return false;
   const re = new RegExp(
-    `(?:^|[^\\u0900-\\u097Fa-zA-Z0-9])${escapeRegExp(cleanNeedle)}(?=[^\\u0900-\\u097Fa-zA-Z0-9]|$)`,
+    `(?:^|[^\\u0900-\\u097Fa-zA-Z0-9])${escapeRegExp(cleanNeedle)}(?:s|es)?(?=[^\\u0900-\\u097Fa-zA-Z0-9]|$)`,
     'i'
   );
   return re.test(haystack);
@@ -1919,24 +2172,75 @@ const hasUnicodeWord = (haystack: string, needle: string): boolean => {
 const matchesShortcutTriggerText = (text: string, trigLower: string): boolean => {
   if (!text || !trigLower) return false;
   if (hasUnicodeWord(text, trigLower)) return true;
-  const words = trigLower.split(/\s+/).filter(Boolean);
-  // Require multi-word triggers to appear close together (never match "standard" from Event 1 + "crew" from Event 2!)
-  if (words.length > 1) {
-    const nearRe = new RegExp(
-      `(?:^|[^\\u0900-\\u097Fa-zA-Z0-9])${words.map(escapeRegExp).join('[^\\n.;।,]{0,25}?')}(?=[^\\u0900-\\u097Fa-zA-Z0-9]|$)`,
-      'i'
-    );
-    if (nearRe.test(text)) return true;
-  } else if (words.length === 1 && hasUnicodeWord(text, words[0])) {
+
+  const normText = normalizeTriggerForMatching(text);
+  const normTrig = normalizeTriggerForMatching(trigLower);
+  if (!normTrig) return false;
+  if (hasUnicodeWord(normText, normTrig)) return true;
+
+  const trigWords = normTrig.split(/\s+/).filter(Boolean);
+  const textTokens = normText.split(/[^a-z0-9\u0900-\u097f]+/).filter(Boolean);
+
+  if (trigWords.length > 1) {
+    // Allow plural/singular & minor STT typos, keeping words within a tight window (<= 3 extra filler words between consecutive trigger words)
+    for (let i = 0; i < textTokens.length; i++) {
+      if (!triggerWordsFuzzyEqual(textTokens[i], trigWords[0])) continue;
+      let cursor = i;
+      let matchedAll = true;
+      for (let wIdx = 1; wIdx < trigWords.length; wIdx++) {
+        let foundNext = -1;
+        for (let k = cursor + 1; k <= Math.min(textTokens.length - 1, cursor + 4); k++) {
+          if (triggerWordsFuzzyEqual(textTokens[k], trigWords[wIdx])) {
+            foundNext = k;
+            break;
+          }
+        }
+        if (foundNext === -1) {
+          matchedAll = false;
+          break;
+        }
+        cursor = foundNext;
+      }
+      if (matchedAll) return true;
+    }
+  } else if (trigWords.length === 1) {
+    if (textTokens.some((tok) => triggerWordsFuzzyEqual(tok, trigWords[0]))) {
+      return true;
+    }
+  }
+
+  // Only map generic "all deliverables" regex to a trigger if the trigger itself is specifically "all deliverables" (NOT "all deliverables with album")
+  const isGenericAllDelivTrigger = /^(?:all|sabhi|saare)\s+deliverable(?:s)?(?:\s+add)?$/i.test(normTrig);
+  if (isGenericAllDelivTrigger && ALL_DELIVERABLES_TRIGGER_RE.test(text)) {
     return true;
   }
-  if (/(?:all|sabhi|saare|ऑल|सभी|सारे).*deliverable|deliverable.*all/i.test(trigLower) && ALL_DELIVERABLES_TRIGGER_RE.test(text)) {
-    return true;
-  }
-  if (trigLower.includes('standard') && /स्टैंडर्ड\s*(?:क्रू|टीम)/i.test(text)) return true;
-  if (trigLower.includes('premium') && /प्रीमियम\s*(?:क्रू|टीम)/i.test(text)) return true;
+  if (normTrig === 'standard crew' && /स्टैंडर्ड\s*(?:क्रू|टीम)/i.test(text)) return true;
+  if (normTrig === 'premium crew' && /प्रीमियम\s*(?:क्रू|टीम)/i.test(text)) return true;
   return false;
 };
+
+/**
+ * Masks matched shortcut trigger phrases out of raw notes before scanning for extra spoken
+ * deliverables/crew, so words inside a trigger (e.g. "album" inside "all deliverables with album")
+ * don't double-add extra items on top of the trigger's exact Y list!
+ */
+export function maskMatchedTriggersInText(text: string, matchedTriggers: string[] = []): string {
+  if (!text || !Array.isArray(matchedTriggers) || matchedTriggers.length === 0) return text;
+  let masked = String(text);
+  const sorted = [...matchedTriggers]
+    .map((t) => String(t || '').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  for (const trig of sorted) {
+    const words = trig.split(/\s+/).filter(Boolean);
+    if (words.length === 0) continue;
+    const pat = words.map((w) => `${escapeRegExp(w)}(?:s|es)?`).join('[\\s,_-]+');
+    try {
+      masked = masked.replace(new RegExp(`(?:^|[^\\u0900-\\u097Fa-zA-Z0-9])${pat}(?=[^\\u0900-\\u097Fa-zA-Z0-9]|$)`, 'gi'), ' ');
+    } catch (_) {}
+  }
+  return masked;
+}
 
 interface EventCrewOverrideInfo {
   eventName: string;
@@ -2192,10 +2496,32 @@ export function analyzeScopedShortcutsAndCrewOverrides(
 
   const allNotesTextCombined = [notes, extraContextText].filter(Boolean).join(' ');
 
-  for (const sc of normalizedShortcuts) {
+  // Sort longest/most-specific trigger first so e.g. "all deliverables with album" matches BEFORE
+  // shorter substring "all deliverables" and prevents double-firing or adding extra items!
+  const sortedShortcuts = [...normalizedShortcuts].sort((a, b) => b.triggerLower.length - a.triggerLower.length);
+  const matchedNormTriggers: string[] = [];
+
+  for (const sc of sortedShortcuts) {
     const isMatch = matchesShortcutTriggerText(allNotesTextCombined, sc.triggerLower);
 
     if (!isMatch) continue;
+
+    // Suppress shorter trigger if it is completely contained inside an already-matched longer trigger
+    // (e.g. "all deliverables" is contained inside "all deliverables with album")
+    const normCurrent = normalizeTriggerForMatching(sc.triggerLower);
+    const currentStems = normCurrent.split(/\s+/).filter(Boolean).map(stemTriggerWord);
+    const isSubsumedByLonger = matchedNormTriggers.some((longerNorm) => {
+      if (longerNorm === normCurrent) return false;
+      const longerStems = new Set(longerNorm.split(/\s+/).filter(Boolean).map(stemTriggerWord));
+      return currentStems.length > 0 && currentStems.every((st) => longerStems.has(st));
+    });
+    if (isSubsumedByLonger) {
+      // Only allow the shorter trigger to also fire if it appears AGAIN outside the longer trigger's span!
+      const maskedWithoutLonger = maskMatchedTriggersInText(allNotesTextCombined, shortcutMatches.map((m) => m.trigger));
+      if (!matchesShortcutTriggerText(maskedWithoutLonger, sc.triggerLower)) {
+        continue;
+      }
+    }
 
     // Collect which events explicitly triggered this shortcut in their own clause
     const triggeredEventsSet = new Set<string>();
@@ -2220,6 +2546,7 @@ export function analyzeScopedShortcutsAndCrewOverrides(
         ? triggeredEventsSet
         : null;
 
+    matchedNormTriggers.push(normCurrent);
     shortcutMatches.push({
       trigger: sc.trigger,
       mappedCrew: sc.mappedCrew,
@@ -2292,7 +2619,8 @@ export function buildScopedShortcutPromptHints(
   const studioDelivTitles: string[] = Array.isArray(studioSettings?.deliverables)
     ? studioSettings.deliverables.map((d: any) => (typeof d === 'string' ? d : d?.title || '').trim()).filter(Boolean)
     : [];
-  const spokenDelivs = extractDeliverablesFromText(userNotes, studioDelivTitles);
+  const maskedNotesForDelivs = maskMatchedTriggersInText(userNotes, analysis.shortcutMatches.map((m) => m.trigger));
+  const spokenDelivs = extractDeliverablesFromText(maskedNotesForDelivs, studioDelivTitles);
   if (spokenDelivs.length > 0) {
     lines.push(`[SPOKEN DELIVERABLES TO INCLUDE VERBATIM]: ${spokenDelivs.join(', ')}`);
   }
@@ -2409,7 +2737,12 @@ export function applyAiTrainingAndVoiceDirectives(doc: any, contextData: any): v
           // Global/unscoped shortcut: NEVER leak onto a function that explicitly stated its own crew,
           // restrictive override, OR already invoked its own distinct shortcut trigger!
           if (isExplicitlyTriggeredOnThisFn || (!hasAnyExplicitCrew && !hasAnyRestrictive && !hasAnyDirectShortcutHere)) {
-            fn.requirements = mergeCrewList(fn.requirements, sm.mappedCrew, studioCrewRoles);
+            if (hasAnyExplicitCrew && combinedOvCrew.length > 0) {
+              fn.requirements = mergeCrewList(combinedOvCrew, sm.mappedCrew, studioCrewRoles);
+            } else {
+              // Replace default fallback crew with the trigger's exact configured crew (no extra unrequested roles!)
+              fn.requirements = mergeCrewList([], sm.mappedCrew, studioCrewRoles);
+            }
           }
         }
       });
@@ -2450,16 +2783,21 @@ export function applyAiTrainingAndVoiceDirectives(doc: any, contextData: any): v
   }
 
   // Merge Deliverables (All Deliverables Add + Shortcut Deliverables + Explicit Spoken Deliverables with counts/Hindi support!)
-  const hasAllDelivReq = ALL_DELIVERABLES_TRIGGER_RE.test(allNotesText) && !hasCustomAllDelivShortcut;
-  const explicitSpokenDelivs = extractDeliverablesFromText(userNotes, studioDeliverables);
+  // Mask matched shortcut trigger phrases FIRST so words inside a trigger (e.g. "album" in "all deliverables with album")
+  // are never double-extracted as extra deliverables!
+  const matchedTrigNames = analysis.shortcutMatches.map((m) => m.trigger);
+  const maskedUserNotesForDelivs = maskMatchedTriggersInText(userNotes, matchedTrigNames);
+  const hasAnyShortcutWithDelivs = matchedShortcutDelivs.length > 0;
+  const hasAllDelivReq = ALL_DELIVERABLES_TRIGGER_RE.test(allNotesText) && !hasCustomAllDelivShortcut && !hasAnyShortcutWithDelivs;
+  const explicitSpokenDelivs = extractDeliverablesFromText(maskedUserNotesForDelivs, studioDeliverables);
 
   if (!doc.deliverablesPage) doc.deliverablesPage = { selectedItems: [], availableOptions: [] };
   if (hasAllDelivReq) {
     const fullCatalog = studioDeliverables.length > 0 ? studioDeliverables : DEFAULT_EXTRACTED_DELIVERABLES;
     doc.deliverablesPage.selectedItems = mergeDeliverablesSmart([...fullCatalog], explicitSpokenDelivs, true)
       .filter((item: string) => isValidDeliverableItem(item, fullCatalog));
-  } else if (hasCustomAllDelivShortcut) {
-    // User explicitly configured an "all deliverables" custom shortcut -> obey THAT shortcut's Y list strictly!
+  } else if (hasCustomAllDelivShortcut || (hasAnyShortcutWithDelivs && explicitSpokenDelivs.length === 0)) {
+    // User invoked a custom deliverable shortcut (e.g. "all deliverables with album" = 10 items) -> obey its EXACT Y list strictly!
     doc.deliverablesPage.selectedItems = mergeDeliverablesSmart([...matchedShortcutDelivs], explicitSpokenDelivs, true)
       .filter((item: string) => isValidDeliverableItem(item, studioDeliverables));
   } else {
@@ -3405,16 +3743,16 @@ export function fallbackHeuristicExtractor(contextData: any) {
   const hasEng = /(?:engagement|roka|ring\s*ceremony|सगाई|साखरपुडा)/i.test(preWedMaskedLower);
 
   let eventType = 'Wedding';
-  if (hasPreWed && hasWed) {
-    eventType = 'Pre-Wedding & Wedding';
-  } else if (hasPreWed && !hasWed) {
-    eventType = 'Pre-Wedding';
-  } else if (hasEng && !hasWed) {
+  if (hasWed) {
+    eventType = 'Wedding';
+  } else if (hasEng) {
     eventType = 'Engagement';
   } else if (preWedMaskedLower.includes('reception')) {
-    eventType = 'Wedding & Reception';
+    eventType = 'Reception';
   } else if (preWedMaskedLower.includes('maternity')) {
     eventType = 'Maternity Shoot';
+  } else if (hasPreWed) {
+    eventType = 'Pre-Wedding';
   }
 
   // 3. Indian City & Location Resolution
@@ -4091,9 +4429,10 @@ export function fallbackHeuristicExtractor(contextData: any) {
 
     const pwCrewExtracted = extractCrewFromSnippet(pwText);
     const studioPwReqs: string[] = Array.isArray(studioSettings?.requirements) ? studioSettings.requirements : [];
-    const pwCrewText = pwCrewExtracted.length > 0
-      ? pwCrewExtracted.map(c => `${c.qty}x ${c.name}`).join('\n')
+    const rawPwCrew = pwCrewExtracted.length > 0
+      ? pwCrewExtracted.map(c => (c.qty > 1 ? `${c.qty}x ${c.name}` : c.name)).join('\n')
       : (studioPwReqs.length > 0 ? studioPwReqs.slice(0, 3).join('\n') : '1x Candid Photographer\n1x Cinematographer\n1x Drone Pilot');
+    const pwCrewText = formatPreWeddingPoints(rawPwCrew, studioPwReqs, true, studioCrewRoles);
 
     const studioPwDelivs: string[] = Array.isArray(studioSettings?.preWeddingDeliverables) ? studioSettings.preWeddingDeliverables : [];
     const pwDelivMatches: string[] = [];
@@ -4112,11 +4451,12 @@ export function fallbackHeuristicExtractor(contextData: any) {
     if (/raw|रॉ/i.test(pwLower)) pwDelivMatches.push('Full Ultra HD Super-Fine Raw Photos');
     if (/highlight|film/i.test(pwLower)) pwDelivMatches.push('Pre-Wedding Highlight Film');
 
-    finalPwDelivs = pwDelivMatches.length > 0
+    const rawPwDelivs = pwDelivMatches.length > 0
       ? Array.from(new Set(pwDelivMatches)).join('\n')
       : (studioPwDelivs.length > 0
           ? studioPwDelivs.slice(0, 3).join('\n')
           : 'Full Ultra HD Super-Fine Raw Photos\nApprox. 50 High Resolution Edited Images\n1 Teaser Video Reel');
+    finalPwDelivs = formatPreWeddingPoints(rawPwDelivs, studioPwDelivs, false, studioCrewRoles);
 
     const pwLocation = preWedClauses.length > 0 ? extractLocationFromSnippet(pwText) : '';
     const pwDate = preWedClauses.length > 0 ? extractDateFromSnippet(pwText) : '';
@@ -4141,25 +4481,28 @@ export function fallbackHeuristicExtractor(contextData: any) {
 
   let deliverables: string[] = [];
 
-  // Check if "all deliverables" or "all droppers" trigger was spoken or requested — UNLESS a custom "all deliverables" shortcut is configured!
+  // Check if "all deliverables" or "all droppers" trigger was spoken or requested — UNLESS a custom deliverable shortcut matched!
+  const matchedTrigNamesH = heuristicScopeAnalysis.shortcutMatches.map((m) => m.trigger);
+  const maskedNotesH = maskMatchedTriggersInText(notes, matchedTrigNamesH);
   const hasCustomAllDelivHeuristic = hasCustomAllDeliverablesShortcut(heuristicScopeAnalysis.shortcutMatches);
-  const hasAllDeliverablesRequested = ALL_DELIVERABLES_TRIGGER_RE.test(fullText) && !hasCustomAllDelivHeuristic;
-  const spokenDeliverables = extractDeliverablesFromText(notes, studioDeliverables);
+  const hasAnyShortcutDelivsH = shortcutDeliverables.length > 0;
+  const hasAllDeliverablesRequested = ALL_DELIVERABLES_TRIGGER_RE.test(fullText) && !hasCustomAllDelivHeuristic && !hasAnyShortcutDelivsH;
+  const spokenDeliverables = extractDeliverablesFromText(maskedNotesH, studioDeliverables);
 
   if (hasAllDeliverablesRequested) {
     const fullCatalog = studioDeliverables.length > 0 ? studioDeliverables : DEFAULT_EXTRACTED_DELIVERABLES;
     deliverables = mergeDeliverablesSmart([...fullCatalog], spokenDeliverables, true)
       .filter((item) => isValidDeliverableItem(item, fullCatalog));
-  } else if (hasCustomAllDelivHeuristic) {
+  } else if (hasCustomAllDelivHeuristic || hasAnyShortcutDelivsH) {
     deliverables = mergeDeliverablesSmart(shortcutDeliverables, spokenDeliverables, true)
       .filter((item) => isValidDeliverableItem(item, studioDeliverables));
-  } else if (shortcutDeliverables.length > 0 || spokenDeliverables.length > 0) {
-    deliverables = mergeDeliverablesSmart(shortcutDeliverables, spokenDeliverables, true)
+  } else if (spokenDeliverables.length > 0) {
+    deliverables = mergeDeliverablesSmart([], spokenDeliverables, true)
       .filter((item) => isValidDeliverableItem(item, studioDeliverables));
   }
 
-  // ⚡ MANDATE (Point 8): When Pre-Wedding is requested, ensure its deliverables also reflect on the main Deliverables page!
-  if (hasPreWed && finalPwDelivs) {
+  // Only reflect Pre-Wedding deliverables on main Deliverables page if no custom deliverable shortcut locked the exact list
+  if (hasPreWed && finalPwDelivs && !hasCustomAllDelivHeuristic && !hasAnyShortcutDelivsH) {
     const pwItems = finalPwDelivs.split('\n').map((s: string) => s.trim()).filter(Boolean);
     pwItems.forEach((pwItem: string) => {
       if (!deliverables.includes(pwItem)) {
@@ -4167,6 +4510,9 @@ export function fallbackHeuristicExtractor(contextData: any) {
       }
     });
   }
+
+  // Ensure cover eventType strictly captures the single main event (never "Haldi & Wedding" or "Pre-Wedding & Wedding")
+  eventType = resolveMainCoverEventType(functions, hasPreWed, eventType, notes);
 
   const studioSpecialAddons: string[] = Array.isArray(studioSettings?.specialAddons)
     ? studioSettings.specialAddons
@@ -4346,9 +4692,11 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     );
     const shortcutDelivs1 = branch1Shortcuts.shortcutMatches.flatMap((sm) => sm.mappedDeliverables || []);
     const shortcutSpecial1 = branch1Shortcuts.shortcutMatches.flatMap((sm) => sm.mappedSpecialAddons || []);
-    const spokenDelivs1 = !isDirectJson ? extractDeliverablesFromText(rawPromptOrAll1, studioDelivs1) : [];
+    const maskedPrompt1 = maskMatchedTriggersInText(rawPromptOrAll1, branch1Shortcuts.shortcutMatches.map((m) => m.trigger));
+    const spokenDelivs1 = !isDirectJson ? extractDeliverablesFromText(maskedPrompt1, studioDelivs1) : [];
     const hasCustomAllDeliv1 = hasCustomAllDeliverablesShortcut(branch1Shortcuts.shortcutMatches);
-    const hasAllDelivReq1 = ALL_DELIVERABLES_TRIGGER_RE.test(allNotesText1) && !hasCustomAllDeliv1;
+    const hasAnyShortcutDelivs1 = shortcutDelivs1.length > 0;
+    const hasAllDelivReq1 = ALL_DELIVERABLES_TRIGGER_RE.test(allNotesText1) && !hasCustomAllDeliv1 && !hasAnyShortcutDelivs1;
 
     // Capture valid explicit deliverables BEFORE normalizeQuotationData fills baseSchema template defaults
     const rawRootDelivs: string[] = Array.isArray(rootObj.deliverablesPage?.selectedItems)
@@ -4386,12 +4734,16 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
         };
       } else {
         const sObj = rootObj.shootDetails || {};
+        const studioPwReqs1: string[] = Array.isArray(studioSettings?.requirements) ? studioSettings.requirements : [];
+        const studioPwDelivs1: string[] = Array.isArray(studioSettings?.preWeddingDeliverables) ? studioSettings.preWeddingDeliverables : [];
+        const rawCrew1 = sObj.crewText || (studioPwReqs1.length > 0 ? studioPwReqs1.slice(0, 3).join('\n') : 'Candid Photographer\nCinematographer\nDrone Pilot');
+        const rawDeliv1 = sObj.deliverablesText || (studioPwDelivs1.length > 0 ? studioPwDelivs1.slice(0, 3).join('\n') : 'Full Ultra HD Super-Fine Raw Photos\nApprox. 50 High Resolution Edited Images\n1 Teaser Video Reel');
         rootObj.shootDetails = {
           ...sObj,
           visible: true,
           daysText: sObj.daysText || '1 Day Shoot',
-          crewText: sObj.crewText || (Array.isArray(studioSettings?.requirements) && studioSettings.requirements.length > 0 ? studioSettings.requirements.slice(0, 3).join('\n') : '1x Candid Photographer\n1x Cinematographer\n1x Drone Pilot'),
-          deliverablesText: sObj.deliverablesText || (Array.isArray(studioSettings?.preWeddingDeliverables) && studioSettings.preWeddingDeliverables.length > 0 ? studioSettings.preWeddingDeliverables.slice(0, 3).join('\n') : 'Full Ultra HD Super-Fine Raw Photos\nApprox. 50 High Resolution Edited Images\n1 Teaser Video Reel'),
+          crewText: formatPreWeddingPoints(rawCrew1, studioPwReqs1, true, studioCrewRoles),
+          deliverablesText: formatPreWeddingPoints(rawDeliv1, studioPwDelivs1, false, studioCrewRoles),
           showExclusionsNote: true
         };
       }
@@ -4491,11 +4843,15 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     if (!isDirectJson && normDoc.functionsPage?.items && Array.isArray(normDoc.functionsPage.items)) {
       normDoc.functionsPage.items = normDoc.functionsPage.items.map((fn: any) => {
         let loc = cleanExtractedLocationCandidate(fn.location || '') || (fn.location || '');
-        if (!promptMentionsMumbai1 && /^mumbai$/i.test(loc.trim()) && spokenCoverLoc1) {
-          loc = spokenCoverLoc1;
+        if (!promptMentionsMumbai1 && /^mumbai$/i.test(loc.trim())) {
+          loc = '';
+        }
+        // Strictly reject hallucinated or template-leaked locations not present in the user's spoken notes!
+        if (loc && !isLocationGroundedInText(loc, rawPromptOrAll1)) {
+          loc = '';
         }
         if (!loc && spokenCoverLoc1) loc = spokenCoverLoc1;
-        return { ...fn, location: loc };
+        return { ...fn, location: loc, venue: loc };
       });
     }
     if (normDoc.cover) {
@@ -4625,7 +4981,15 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
       totalInvestment: `₹${totAmount.toLocaleString('en-IN')}`
     };
 
-    const resolvedEv = (normDoc.cover?.eventType || baseSchema?.cover?.eventType || 'Wedding').replace(/quotation/i, '').trim() || 'Wedding';
+    const resolvedEv = isDirectJson
+      ? ((normDoc.cover?.eventType || baseSchema?.cover?.eventType || 'Wedding').replace(/quotation/i, '').trim() || 'Wedding')
+      : resolveMainCoverEventType(
+          normDoc.functionsPage?.items || [],
+          Boolean(normDoc.shootDetails?.visible),
+          normDoc.cover?.eventType,
+          rawPromptOrAll1
+        );
+    if (normDoc.cover) normDoc.cover.eventType = resolvedEv;
     const docTitle = `${cName} - ${resolvedEv}`;
     normDoc.designName = docTitle;
     normDoc.title = docTitle;
@@ -4714,10 +5078,14 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
   // 2. Pre-Wedding Shoot Details Page (Strictly conditional)
   if (promptPreWedRequested || (isDirectJson && shootDetails.visible)) {
     if (!doc.shootDetails) doc.shootDetails = {};
+    const studioPwReqs2: string[] = Array.isArray(studioSettings?.requirements) ? studioSettings.requirements : [];
+    const studioPwDelivs2: string[] = Array.isArray(studioSettings?.preWeddingDeliverables) ? studioSettings.preWeddingDeliverables : [];
+    const rawCrew2 = shootDetails.crewText || (studioPwReqs2.length > 0 ? studioPwReqs2.slice(0, 3).join('\n') : 'Candid Photographer\nCinematographer\nDrone Pilot');
+    const rawDeliv2 = shootDetails.deliverablesText || (studioPwDelivs2.length > 0 ? studioPwDelivs2.slice(0, 3).join('\n') : 'Full Ultra HD Super-Fine Raw Photos\nApprox. 50 High Resolution Edited Images\n1 Teaser Video Reel');
     doc.shootDetails.visible = true;
     doc.shootDetails.daysText = shootDetails.daysText || '1 Day Shoot';
-    doc.shootDetails.crewText = shootDetails.crewText || (Array.isArray(studioSettings?.requirements) && studioSettings.requirements.length > 0 ? studioSettings.requirements.slice(0, 3).join('\n') : '1x Candid Photographer\n1x Cinematographer\n1x Drone Pilot');
-    doc.shootDetails.deliverablesText = shootDetails.deliverablesText || (Array.isArray(studioSettings?.preWeddingDeliverables) && studioSettings.preWeddingDeliverables.length > 0 ? studioSettings.preWeddingDeliverables.slice(0, 3).join('\n') : 'Full Ultra HD Super-Fine Raw Photos\nApprox. 50 High Resolution Edited Images\n1 Teaser Video Reel');
+    doc.shootDetails.crewText = formatPreWeddingPoints(rawCrew2, studioPwReqs2, true, studioCrewRoles);
+    doc.shootDetails.deliverablesText = formatPreWeddingPoints(rawDeliv2, studioPwDelivs2, false, studioCrewRoles);
     doc.shootDetails.showExclusionsNote = true;
   } else {
     doc.shootDetails = {
@@ -4789,18 +5157,22 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     }
   }
 
-  // ⚡ MANDATE: Resolve single primary cover location (prefer spoken location, never let stale/demo location overwrite it)
-  const spokenCoverLoc2 = !isDirectJson ? extractSpokenLocationFromNotes(rawPromptNotes || allUserNotesRaw) : '';
+  // ⚡ MANDATE: Resolve single primary cover location (prefer spoken location, never let stale/demo/hallucinated location overwrite it)
+  const rawNotesForLoc2 = rawPromptNotes || allUserNotesRaw;
+  const spokenCoverLoc2 = !isDirectJson ? extractSpokenLocationFromNotes(rawNotesForLoc2) : '';
   const cleanedAiLoc2 = cleanExtractedLocationCandidate(cover.locationName || '');
-  const promptMentionsMumbai2 = /\bmumbai\b|\bमुंबई\b/i.test(rawPromptNotes || allUserNotesRaw);
+  const promptMentionsMumbai2 = /\bmumbai\b|\bमुंबई\b/i.test(rawNotesForLoc2);
   if (!isDirectJson && doc.functionsPage?.items && Array.isArray(doc.functionsPage.items)) {
     doc.functionsPage.items = doc.functionsPage.items.map((fn: any) => {
       let loc = cleanExtractedLocationCandidate(fn.location || '') || (fn.location || '');
-      if (!promptMentionsMumbai2 && /^mumbai$/i.test(loc.trim()) && spokenCoverLoc2) {
-        loc = spokenCoverLoc2;
+      if (!promptMentionsMumbai2 && /^mumbai$/i.test(loc.trim())) {
+        loc = '';
+      }
+      if (loc && !isLocationGroundedInText(loc, rawNotesForLoc2)) {
+        loc = '';
       }
       if (!loc && spokenCoverLoc2) loc = spokenCoverLoc2;
-      return { ...fn, location: loc };
+      return { ...fn, location: loc, venue: loc };
     });
   }
   if (doc.cover) {
@@ -4838,7 +5210,6 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     rawFormStr2
   );
   const hasCustomAllDeliv2 = hasCustomAllDeliverablesShortcut(branch2Analysis.shortcutMatches);
-  const hasAllDelivReq = ALL_DELIVERABLES_TRIGGER_RE.test(allNotesText) && !hasCustomAllDeliv2;
   const matchedShortcutDelivs: string[] = [];
   const matchedShortcutSpecialAddons2: string[] = [];
   for (const sm of branch2Analysis.shortcutMatches) {
@@ -4847,7 +5218,9 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
       matchedShortcutSpecialAddons2.push(...sm.mappedSpecialAddons);
     }
   }
-  const spokenDelivsBranch2 = !isDirectJson ? extractDeliverablesFromText(rawNotesForBranch2, studioDeliverables) : [];
+  const hasAllDelivReq = ALL_DELIVERABLES_TRIGGER_RE.test(allNotesText) && !hasCustomAllDeliv2 && matchedShortcutDelivs.length === 0;
+  const maskedNotesBranch2 = maskMatchedTriggersInText(rawNotesForBranch2, branch2Analysis.shortcutMatches.map((m) => m.trigger));
+  const spokenDelivsBranch2 = !isDirectJson ? extractDeliverablesFromText(maskedNotesBranch2, studioDeliverables) : [];
 
   const rawDeliv = deliverablesPage.selectedItems || aiData.deliverables || [];
   let validAiWeddingDelivs: string[] = [];
@@ -5065,8 +5438,16 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     if (baseSchema.colorPalette && !normalizedFinalDoc.colorPalette) normalizedFinalDoc.colorPalette = baseSchema.colorPalette;
   }
 
-  // Consistent title naming everywhere: "${coupleName} - ${eventType}"
-  const resolvedEventType = (doc.cover?.eventType || baseSchema?.cover?.eventType || 'Wedding').replace(/quotation/i, '').trim() || 'Wedding';
+  // Consistent title naming everywhere: "${coupleName} - ${eventType}" with strictly single main event type!
+  const resolvedEventType = isDirectJson
+    ? ((doc.cover?.eventType || baseSchema?.cover?.eventType || 'Wedding').replace(/quotation/i, '').trim() || 'Wedding')
+    : resolveMainCoverEventType(
+        normalizedFinalDoc.functionsPage?.items || [],
+        Boolean(normalizedFinalDoc.shootDetails?.visible),
+        doc.cover?.eventType,
+        rawNotesForBranch2
+      );
+  if (normalizedFinalDoc.cover) normalizedFinalDoc.cover.eventType = resolvedEventType;
   const calculatedTitle = `${coupleName} - ${resolvedEventType}`;
   normalizedFinalDoc.designName = calculatedTitle;
   normalizedFinalDoc.title = calculatedTitle;

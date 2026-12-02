@@ -488,7 +488,7 @@ const DEFAULT_AIRY_PROPOSAL = {
       'Traditional Long Video (2-3 Hours)',
       'Custom Printed Coffee Table Album'
     ],
-    photo: 'https://images.unsplash.com/photo-1583939003579-730e3918a45a?w=800&q=80',
+    photo: '',
     photoHeight: 360,
     photoWidth: 75,
     photoFocalY: 50,
@@ -1887,6 +1887,7 @@ function normalizeQuotationData(loaded: any) {
     deliverablesPage: {
       ...d.deliverablesPage,
       ...(loaded.deliverablesPage || {}),
+      photo: loaded.deliverablesPage?.photo || '',
       selectedItems: Array.isArray(loaded.deliverablesPage?.selectedItems)
         ? loaded.deliverablesPage.selectedItems
         : d.deliverablesPage.selectedItems,
