@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { usePathname } from 'next/navigation';
-import dynamic from 'next/dynamic';
+import { DashboardSidebarShell } from './DashboardSidebarShell';
 
 // Crisp, Modern StudioCore SC Brand Emblem (Never cut-off, always prominent)
 export const StudioCoreBrandIcon = ({ className = "w-8 h-8", isCollapsed = false }: { className?: string; isCollapsed?: boolean }) => (
@@ -157,20 +157,6 @@ class SidebarShellErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
-
-// Below-the-fold / Authenticated Dashboard Sidebar is dynamically code-split ONLY when on workspace/dashboard routes
-const DashboardSidebarShell = dynamic(
-  () => import('./DashboardSidebarShell').then((m) => m.DashboardSidebarShell),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="min-h-screen w-full bg-[#FAF9F6] flex flex-col items-center justify-center gap-3">
-        <StudioCoreBrandIcon className="w-10 h-10 animate-pulse" />
-        <span className="text-xs font-semibold text-zinc-400 tracking-wide">Loading StudioCore...</span>
-      </div>
-    ),
-  }
-);
 
 export interface SidebarLayoutProps {
   children: React.ReactNode;

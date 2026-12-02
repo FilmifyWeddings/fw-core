@@ -444,7 +444,8 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
 
   useEffect(() => {
     setMounted(true);
-    const savedCollapsed = localStorage.getItem('sidebar_collapsed');
+    let savedCollapsed: string | null = null;
+    try { savedCollapsed = localStorage.getItem('sidebar_collapsed'); } catch (_) {}
     if (savedCollapsed !== null) {
       setCollapsed(savedCollapsed === 'true');
     } else {
@@ -454,8 +455,12 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const isParamPresent = params.get('onboarding') === 'true' || params.get('welcome') === 'true';
-      const isPending = localStorage.getItem('sc_show_onboarding_celebration') === 'true';
-      const isCompleted = localStorage.getItem('sc_welcome_completed') === 'true';
+      let isPending = false;
+      let isCompleted = false;
+      try {
+        isPending = localStorage.getItem('sc_show_onboarding_celebration') === 'true';
+        isCompleted = localStorage.getItem('sc_welcome_completed') === 'true';
+      } catch (_) {}
 
       const isGoogleOnboarding = params.get('google_onboarding') === 'true';
       if (isGoogleOnboarding) {
@@ -533,7 +538,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
   }, [fetchUserProfile, isStandalonePage]);
 
   useEffect(() => {
-    localStorage.setItem('sidebar_collapsed', String(collapsed));
+    try { localStorage.setItem('sidebar_collapsed', String(collapsed)); } catch (_) {}
   }, [collapsed]);
 
   // On-demand hover/touch prefetching handles route warming without saturating initial page load
