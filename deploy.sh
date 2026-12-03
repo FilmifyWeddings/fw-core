@@ -98,10 +98,11 @@ if [ -z "$SWAP_TOTAL" ] || [ "$SWAP_TOTAL" -lt 3500 ]; then
   swapon /swapfile2 2>/dev/null || true
 fi
 
-# Drop cached memory to maximize available physical RAM
+# Drop cached memory & tune swappiness so kernel swaps idle pages instead of OOM-killing build traces
+sysctl -w vm.swappiness=60 2>/dev/null || true
 sync && echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
 
-LOW_MEM=1 NEXT_CPU_COUNT=1 NODE_OPTIONS="--max-old-space-size=2048" npm run build || {
+LOW_MEM=1 NEXT_CPU_COUNT=1 NODE_OPTIONS="--max-old-space-size=2560" npm run build || {
   echo "❌ Next.js build failed! Aborting deployment without restarting PM2..."
   exit 1
 }
