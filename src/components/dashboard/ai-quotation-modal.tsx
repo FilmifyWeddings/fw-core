@@ -12,7 +12,7 @@ import { Lead } from '@/types';
 import { supabase } from '@/lib/supabase';
 import { broadcastQuotationSync } from '@/lib/realtime-quotations';
 import { QuotationTemplateSelector, StudioTemplateItem, getSynchronousCachedTemplates } from './quotation-template-selector';
-import { fallbackHeuristicExtractor, mapAiOutputToQuotationDocument, syncShootPageInSequence, syncSpecialValuePageInSequence } from '@/lib/ai-quotation-extractor';
+import { fallbackHeuristicExtractor, mapAiOutputToQuotationDocument, syncShootPageInSequence, syncSpecialValuePageInSequence, analyzeScopedShortcutsAndCrewOverrides } from '@/lib/ai-quotation-extractor';
 import { isPlaceholderCoupleName } from '@/lib/quotation-defaults';
 import { cleanVoiceTranscript, normalizeComparisonTokens } from '@/lib/speech-text-cleaner';
 import { safeLocalStorageSet, safeSessionStorageSet, pruneDocumentForListCache } from '@/lib/storage-safety';
@@ -779,6 +779,28 @@ export function AiQuotationModal({
   const [missingInfo, setMissingInfo] = useState<string[]>([]);
   const [conflicts, setConflicts] = useState<any[]>([]);
   const [fetchedTemplateDoc, setFetchedTemplateDoc] = useState<any>(null);
+
+  const studioShortcutsList = useMemo(() => {
+    const raw = (studioSettings as any)?.aiRules?.shortcuts;
+    return Array.isArray(raw) ? raw.filter((s: any) => s?.trigger && String(s.trigger).trim()) : [];
+  }, [studioSettings]);
+
+  const liveMatchedTriggerSet = useMemo(() => {
+    const txt = (additionalNotes || '').trim();
+    if (!txt || studioShortcutsList.length === 0) return new Set<string>();
+    try {
+      const res = analyzeScopedShortcutsAndCrewOverrides(
+        txt,
+        studioShortcutsList,
+        studioEventTypes.map((e: any) => e?.name || '').filter(Boolean),
+        (studioSettings as any)?.defaultFunctions || [],
+        studioCrewRoles
+      );
+      return new Set(res.shortcutMatches.map((m) => String(m.trigger || '').toLowerCase().trim()));
+    } catch (_) {
+      return new Set<string>();
+    }
+  }, [additionalNotes, studioShortcutsList, studioEventTypes, studioSettings, studioCrewRoles]);
 
   const activeTemplateObj = useMemo(() => {
     if (!availableTemplates || availableTemplates.length === 0) return null;
@@ -2162,6 +2184,69 @@ LEAD & CLIENT CONTEXT:
                       </div>
                     </div>
                   </div>
+
+                  {/* ⚡ Quick Studio Triggers (One-Tap Insert + Live Detection Feedback) */}
+                  {studioShortcutsList.length > 0 && (
+                    <div className="rounded-2xl bg-zinc-50/90 dark:bg-zinc-900/50 border border-zinc-200/80 dark:border-zinc-800 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                          <Sparkles className="w-3 h-3 text-amber-500" />
+                          <span>Studio Quick Triggers (Speak or Tap)</span>
+                        </span>
+                        {liveMatchedTriggerSet.size > 0 && (
+                          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                            ✓ {liveMatchedTriggerSet.size} Active
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {studioShortcutsList.map((sc: any, idx: number) => {
+                          const trig = String(sc.trigger || '').trim();
+                          const isActive = liveMatchedTriggerSet.has(trig.toLowerCase());
+                          const crewCount = Array.isArray(sc.mappedCrew) ? sc.mappedCrew.length : 0;
+                          const delivCount = Array.isArray(sc.mappedDeliverables) ? sc.mappedDeliverables.length : 0;
+                          const badge = [
+                            crewCount > 0 ? `${crewCount} crew` : '',
+                            delivCount > 0 ? `${delivCount} deliv` : ''
+                          ].filter(Boolean).join(' · ');
+                          return (
+                            <button
+                              key={sc.id || idx}
+                              type="button"
+                              onClick={() => {
+                                if (isActive) return;
+                                const current = (additionalNotesRef.current || additionalNotes || '').trim();
+                                const next = current ? `${current}, ${trig}` : trig;
+                                setAdditionalNotes(next);
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer active:scale-95 ${
+                                isActive
+                                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+                                  : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:border-amber-400 hover:text-amber-700 dark:hover:text-amber-400'
+                              }`}
+                              title={isActive ? `Active trigger: "${trig}"` : `Tap to insert "${trig}"`}
+                            >
+                              {isActive ? (
+                                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                              ) : (
+                                <span className="text-amber-500 text-[10px]">⚡</span>
+                              )}
+                              <span>{trig}</span>
+                              {badge && (
+                                <span className={`text-[9px] font-semibold px-1.5 py-0.2 rounded-full ${
+                                  isActive
+                                    ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
+                                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
+                                }`}>
+                                  {badge}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (

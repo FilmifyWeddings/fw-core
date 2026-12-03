@@ -1348,17 +1348,19 @@ export function isValidDeliverableItem(rawItem?: string | null, studioDeliverabl
   const clean = String(rawItem || '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!clean || clean.length < 3 || clean.length > 95) return false;
+  if (!clean || clean.length < 3) return false;
 
   // Reject voice-command meta phrases even before catalog checks
   if (/(?:all\s*deliverables?(?:\s*add)?|deliverables?\s*add|add\s*deliverables?|all\s*droppers|ऑल\s*डिलीवरेबल्स|सभी\s*डिलीवरेबल्स|सारे\s*डिलीवरेबल्स|saare\s*deliverables)/i.test(clean)) {
     return false;
   }
 
-  // Always trust exact matches configured in Studio Settings (excluding command phrases checked above)
+  // Always trust exact matches configured in Studio Settings (BEFORE any length cap so detailed album titles > 95 chars are never dropped!)
   if (studioDeliverables.some((sd) => String(sd || '').trim().toLowerCase() === clean.toLowerCase())) {
     return true;
   }
+
+  if (clean.length > 160) return false;
 
   // Reject pure numbers, currencies, or dangling split thousands like "000" / "000 Ka Hai Usme"
   if (/^\s*0{2,}\b/.test(clean)) return false;
@@ -1369,8 +1371,8 @@ export function isValidDeliverableItem(rawItem?: string | null, studioDeliverabl
     return false;
   }
 
-  // Reject conversational Hindi / Hinglish / English dictation prose & trailing command verbs
-  if (/\b(?:quotation|quotion|qution|qoutation|proposal|share|mujhe|mujhko|unko|inko|humein|humko|apne|unke|inke|karna|karo|kardo|karne|karni|bhejna|bhejo|banani|banana|banane|rahega|rahegi|chahiye|lena|dena|dene|bolna|bola|bataya|ka\s+hai|ki\s+hai|ke\s+liye|ke\s+liya|ka\s+package|wo|woh|ye|yeh|jo|usme|usmein|isme|ismein|jisme|jismein|iske|uske|total\s+\d+\s+events?|add\s*kar(?:na|o|do|ne)?)\b|(?:कोटेशन|प्रपोजल|मुझे|उनको|इनको|हमें|करना|करो|करने|करनी|भेजना|बनानी|बनाना|रहेगा|रहेगी|चाहिए|लेना|देना|बोलना|बोला|बताया|वो|यह|ये|जो|उसमें|उसमे|इसमें|इसमे|जिसमें|जिसमे|ऐड\s*करना|ऐड\s*करो)/i.test(clean)) {
+  // Reject conversational Hindi / Hinglish / English dictation prose, ceremony names & timing fragments (e.g. "Haldi Hai", "Ganesh Pujan Subah 10", "भी ऐड")
+  if (/\b(?:quotation|quotion|qution|qoutation|proposal|share|mujhe|mujhko|unko|inko|humein|humko|apne|unke|inke|karna|karo|kardo|karne|karni|bhejna|bhejo|banani|banana|banane|rahega|rahegi|chahiye|lena|dena|dene|bolna|bola|bataya|ka\s+hai|ki\s+hai|ke\s+liye|ke\s+liya|ka\s+package|wo|woh|ye|yeh|jo|usme|usmein|isme|ismein|jisme|jismein|iske|uske|total\s+\d+\s+events?|add\s*kar(?:na|o|do|ne)?|hai|hain|subah|shaam|raat|dopahar|baje|pehle|baad|wala|wali|wale|bhi\s+add)\b|(?:कोटेशन|प्रपोजल|मुझे|उनको|इनको|हमें|करना|करो|करने|करनी|भेजना|बनानी|बनाना|रहेगा|रहेगी|चाहिए|लेना|देना|बोलना|बोला|बताया|वो|यह|ये|जो|उसमें|उसमे|इसमें|इसमे|जिसमें|जिसमे|ऐड\s*करना|ऐड\s*करो|भी\s*ऐड|सुबह|शाम|रात|बजे|है|हैं)/i.test(clean)) {
     return false;
   }
 
@@ -1379,13 +1381,10 @@ export function isValidDeliverableItem(rawItem?: string | null, studioDeliverabl
     return false;
   }
 
-  // Reject dangling multi-word prose containing digits without any deliverable noun
-  const hasDeliverableNoun = /(?:photo|image|pic|picture|video|film|teaser|trailer|highlight|reel|album|photobook|photo\s*book|raw|hard\s*drive|hdd|ssd|usb|pendrive|pen\s*drive|frame|print|canvas|edit|sde|invite|invitation|calendar|book|copy|soft\s*copy|gallery|cloud|minutes?|mins?|hours?|hrs?|sheets?|pages?|फोटो|वीडियो|एल्बम|रील|पेनड्राइव|टीज़र|टीजर|हाईलाइट|फिल्म|रॉ)/i.test(clean);
-  const words = clean.split(/\s+/).filter(Boolean);
-  if (words.length > 4 && /\d/.test(clean) && !hasDeliverableNoun) {
-    return false;
-  }
-  if (words.length > 8 && !hasDeliverableNoun) {
+  // Strictly require a recognizable photography/video/album/print deliverable noun for any non-Settings item
+  // (prevents random event fragments like "Haldi Hai" or "Ganesh Pujan Subah 10" from EVER leaking into Deliverables!)
+  const hasDeliverableNoun = /(?:photo|image|pic|picture|video|film|teaser|trailer|highlight|reel|album|photobook|photo\s*book|raw|hard\s*drive|google\s*drive|drive|hdd|ssd|usb|pendrive|pen\s*drive|frame|print|canvas|edit|sde|invite|invitation|calendar|book|copy|soft\s*copy|gallery|cloud|portfolio|polaroid|drone|led|live\s*stream|minutes?|mins?|hours?|hrs?|sheets?|pages?|फोटो|वीडियो|एल्बम|रील|पेनड्राइव|टीज़र|टीजर|हाईलाइट|फिल्म|रॉ)/i.test(clean);
+  if (!hasDeliverableNoun) {
     return false;
   }
 
@@ -1710,7 +1709,16 @@ export function mergeDeliverablesSmart(
   additions: string[],
   preferCountedOverride: boolean = false
 ): string[] {
-  let result = Array.isArray(baseList) ? baseList.filter(Boolean).map((s) => String(s).trim()) : [];
+  let result: string[] = [];
+  if (Array.isArray(baseList)) {
+    for (const item of baseList) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      if (!result.some((r) => r.toLowerCase() === clean.toLowerCase())) {
+        result.push(clean);
+      }
+    }
+  }
 
   for (const addItem of additions) {
     const addClean = String(addItem || '').trim();
@@ -1827,13 +1835,34 @@ const INDIAN_CITY_MAP_GLOBAL: Record<string, string> = {
   'गोवा': 'Goa', 'goa': 'Goa',
   'मुंबई': 'Mumbai', 'बंबई': 'Mumbai', 'mumbai': 'Mumbai',
   'दिल्ली': 'Delhi', 'नई दिल्ली': 'New Delhi', 'delhi': 'Delhi', 'new delhi': 'New Delhi',
-  'पुणे': 'Pune', 'pune': 'Pune',
-  'नासिक': 'Nashik', 'nashik': 'Nashik',
+  'पुणे': 'Pune', 'पूना': 'Pune', 'pune': 'Pune',
+  'नासिक': 'Nashik', 'नाशिक': 'Nashik', 'nashik': 'Nashik',
   'सूरत': 'Surat', 'surat': 'Surat',
   'अहमदाबाद': 'Ahmedabad', 'ahmedabad': 'Ahmedabad',
   'इंदौर': 'Indore', 'indore': 'Indore',
   'भोपाल': 'Bhopal', 'bhopal': 'Bhopal',
   'नागपुर': 'Nagpur', 'nagpur': 'Nagpur',
+  'कोल्हापुर': 'Kolhapur', 'kolhapur': 'Kolhapur',
+  'सतारा': 'Satara', 'सातारा': 'Satara', 'satara': 'Satara',
+  'महाबलेश्वर': 'Mahabaleshwar', 'mahabaleshwar': 'Mahabaleshwar',
+  'लोनावला': 'Lonavala', 'लोणावळा': 'Lonavala', 'lonavala': 'Lonavala',
+  'खंडाला': 'Khandala', 'khandala': 'Khandala',
+  'अलीबाग': 'Alibaug', 'alibaug': 'Alibaug',
+  'कर्जत': 'Karjat', 'karjat': 'Karjat',
+  'पंचगनी': 'Panchgani', 'panchgani': 'Panchgani',
+  'इगतपुरी': 'Igatpuri', 'igatpuri': 'Igatpuri',
+  'ठाणे': 'Thane', 'thane': 'Thane',
+  'नवी मुंबई': 'Navi Mumbai', 'navi mumbai': 'Navi Mumbai',
+  'सांताक्रूज': 'Santacruz', 'सांताक्रूझ': 'Santacruz', 'santacruz': 'Santacruz',
+  'अंधेरी': 'Andheri', 'andheri': 'Andheri',
+  'बांद्रा': 'Bandra', 'bandra': 'Bandra',
+  'जुहू': 'Juhu', 'juhu': 'Juhu',
+  'गोरेगांव': 'Goregaon', 'goregaon': 'Goregaon',
+  'चेंबूर': 'Chembur', 'chembur': 'Chembur',
+  'अहिल्यानगर': 'Ahilyanagar', 'ahilyanagar': 'Ahilyanagar', 'ahmednagar': 'Ahmednagar',
+  'औरंगाबाद': 'Chhatrapati Sambhajinagar', 'संभाजीनगर': 'Chhatrapati Sambhajinagar', 'aurangabad': 'Aurangabad', 'sambhajinagar': 'Chhatrapati Sambhajinagar',
+  'सांगली': 'Sangli', 'sangli': 'Sangli',
+  'सोलापुर': 'Solapur', 'solapur': 'Solapur',
   'जोधपुर': 'Jodhpur', 'jodhpur': 'Jodhpur',
   'जैसलमेर': 'Jaisalmer', 'jaisalmer': 'Jaisalmer',
   'आगरा': 'Agra', 'agra': 'Agra',
@@ -1844,7 +1873,22 @@ const INDIAN_CITY_MAP_GLOBAL: Record<string, string> = {
   'बेंगलुरु': 'Bengaluru', 'bangalore': 'Bengaluru', 'bengaluru': 'Bengaluru',
   'कोलकाता': 'Kolkata', 'kolkata': 'Kolkata',
   'चंडीगढ़': 'Chandigarh', 'chandigarh': 'Chandigarh',
-  'लखनऊ': 'Lucknow', 'lucknow': 'Lucknow'
+  'लखनऊ': 'Lucknow', 'lucknow': 'Lucknow',
+  'नोएडा': 'Noida', 'noida': 'Noida',
+  'गुड़गांव': 'Gurugram', 'गुरुग्राम': 'Gurugram', 'gurgaon': 'Gurugram', 'gurugram': 'Gurugram',
+  'वडोदरा': 'Vadodara', 'vadodara': 'Vadodara', 'baroda': 'Vadodara',
+  'राजकोट': 'Rajkot', 'rajkot': 'Rajkot',
+  'शिमला': 'Shimla', 'shimla': 'Shimla',
+  'मनाली': 'Manali', 'manali': 'Manali',
+  'मसूरी': 'Mussoorie', 'mussoorie': 'Mussoorie',
+  'देहरादून': 'Dehradun', 'dehradun': 'Dehradun',
+  'अमृतसर': 'Amritsar', 'amritsar': 'Amritsar',
+  'चेन्नई': 'Chennai', 'chennai': 'Chennai',
+  'कोच्चि': 'Kochi', 'kochi': 'Kochi',
+  'कूर्ग': 'Coorg', 'coorg': 'Coorg',
+  'ऊटी': 'Ooty', 'ooty': 'Ooty',
+  'माउंट आबू': 'Mount Abu', 'mount abu': 'Mount Abu',
+  'पुष्कर': 'Pushkar', 'pushkar': 'Pushkar'
 };
 
 function cleanExtractedLocationCandidate(rawLoc: string): string {
@@ -2234,7 +2278,10 @@ export function maskMatchedTriggersInText(text: string, matchedTriggers: string[
   for (const trig of sorted) {
     const words = trig.split(/\s+/).filter(Boolean);
     if (words.length === 0) continue;
-    const pat = words.map((w) => `${escapeRegExp(w)}(?:s|es)?`).join('[\\s,_-]+');
+    // Allow up to 2 short filler words (e.g. "Add", "wala", "ka", "ke") between consecutive trigger words
+    // so "All Deliverables Add with album" is cleanly masked by trigger "all deliverables with album"!
+    const gap = '(?:[\\s,_-]+(?:add|ऐड|wala|wali|wale|ka|ki|ke|the|and|&|mein|me|for|to|of|karna|karo)?){0,2}[\\s,_-]+';
+    const pat = words.map((w) => `${escapeRegExp(w)}(?:s|es)?`).join(gap);
     try {
       masked = masked.replace(new RegExp(`(?:^|[^\\u0900-\\u097Fa-zA-Z0-9])${pat}(?=[^\\u0900-\\u097Fa-zA-Z0-9]|$)`, 'gi'), ' ');
     } catch (_) {}
@@ -4855,9 +4902,13 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
       });
     }
     if (normDoc.cover) {
+      const groundedFuncs1 = Array.isArray(normDoc.functionsPage?.items) ? normDoc.functionsPage.items : [];
+      const weddingLoc1 = groundedFuncs1.find((f: any) => /wedding|shaadi|marriage|nikah/i.test(String(f?.name || '')) && f?.location)?.location || '';
+      const firstFuncLoc1 = groundedFuncs1.find((f: any) => f?.location)?.location || '';
+      const groundedRootCoverLoc1 = cleanedRootLoc1 && isLocationGroundedInText(cleanedRootLoc1, rawPromptOrAll1) ? cleanedRootLoc1 : '';
       normDoc.cover.locationName = isDirectJson
         ? (cleanedRootLoc1 || normDoc.cover.locationName || '')
-        : (spokenCoverLoc1 || '');
+        : (weddingLoc1 || firstFuncLoc1 || groundedRootCoverLoc1 || spokenCoverLoc1 || '');
     }
 
     // Filter out invalid conversational text from deliverablesPage, while preserving valid studio and pre-wedding deliverables
@@ -5176,9 +5227,13 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     });
   }
   if (doc.cover) {
+    const groundedFuncs2 = Array.isArray(doc.functionsPage?.items) ? doc.functionsPage.items : [];
+    const weddingLoc2 = groundedFuncs2.find((f: any) => /wedding|shaadi|marriage|nikah/i.test(String(f?.name || '')) && f?.location)?.location || '';
+    const firstFuncLoc2 = groundedFuncs2.find((f: any) => f?.location)?.location || '';
+    const groundedAiCoverLoc2 = cleanedAiLoc2 && isLocationGroundedInText(cleanedAiLoc2, rawNotesForLoc2) ? cleanedAiLoc2 : '';
     doc.cover.locationName = isDirectJson
       ? (cleanedAiLoc2 || cover.locationName || '')
-      : (spokenCoverLoc2 || '');
+      : (weddingLoc2 || firstFuncLoc2 || groundedAiCoverLoc2 || spokenCoverLoc2 || '');
   }
 
   // 4. Deliverables Page (Main Wedding Deliverables & Synchronized Pre-Wedding Deliverables)
