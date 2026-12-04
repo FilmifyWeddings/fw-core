@@ -209,19 +209,38 @@ export async function processQueueAction(
   // ── Step 2.5: Pre-Flight Integrity Check (Never dispatch to deleted/stopped/already-sent logs) ──
   const p = (action.payload || {}) as Record<string, any>;
   const wfLogId = p.workflowLogId || p.logId;
-  const leadId = p.leadId || p.lead_id || p.variables?.id || p.variables?.lead_id;
-  const wfId = p.workflowId || p.workflow_id;
+  let leadId = p.leadId || p.lead_id || p.variables?.id || p.variables?.lead_id;
+  let wfId = p.workflowId || p.workflow_id;
   const rawStepIndex = p.stepIndex ?? p.step_index;
   const stepIndex = rawStepIndex !== undefined ? Number(rawStepIndex) : undefined;
+
+  const isLeadWorkflowStopped = (leadRaw: any, targetWfId?: string): boolean => {
+    if (!leadRaw || typeof leadRaw !== 'object') return false;
+    const stoppedIds: string[] = Array.from(new Set([
+      ...(Array.isArray(leadRaw.stopped_workflow_ids) ? leadRaw.stopped_workflow_ids : []),
+      ...(leadRaw.stopped_workflows && typeof leadRaw.stopped_workflows === 'object' ? Object.keys(leadRaw.stopped_workflows) : []),
+    ].map((x: any) => String(x || '').trim()).filter(Boolean)));
+    if (targetWfId) {
+      if (stoppedIds.includes(targetWfId)) return true;
+      if (leadRaw.stop_all_workflows === true) return true;
+      if (stoppedIds.length === 0 && (leadRaw.stop_followup === true || leadRaw.workflow_status === 'stopped')) return true;
+      return false;
+    }
+    return leadRaw.stop_all_workflows === true || leadRaw.stop_followup === true || leadRaw.workflow_status === 'stopped';
+  };
 
   if (wfLogId) {
     const { data: wfLog, error: wfLogErr } = await supabaseAdmin
       .from('whatsapp_workflow_logs')
-      .select('id, status, error_message')
+      .select('id, lead_id, workflow_id, status, error_message')
       .eq('id', wfLogId)
       .maybeSingle();
 
     if (!wfLogErr) {
+      if (wfLog) {
+        if (!leadId && wfLog.lead_id) leadId = wfLog.lead_id;
+        if (!wfId && wfLog.workflow_id) wfId = wfLog.workflow_id;
+      }
       const isAlreadySent = wfLog && ['sent', 'delivered', 'read'].includes(wfLog.status);
       const isStoppedOrCancelled =
         !wfLog ||
@@ -257,9 +276,9 @@ export async function processQueueAction(
     }
 
     const leadRaw = (leadCheck as any)?.raw_payload;
-    if (leadRaw?.stop_followup === true || leadRaw?.workflow_status === 'stopped') {
-      console.warn(`[QueueProcessor] Action ${id} lead ${leadId} follow-up stopped in CRM. Skipping.`);
-      await cancelOrDeleteQueueAction(id, 'Lead follow-up stopped in CRM');
+    if (isLeadWorkflowStopped(leadRaw, wfId)) {
+      console.warn(`[QueueProcessor] Action ${id} lead ${leadId} workflow ${wfId || 'ALL'} is STOPPED in CRM. Skipping.`);
+      await cancelOrDeleteQueueAction(id, wfId ? `Workflow ${wfId} stopped for lead` : 'Lead follow-up stopped in CRM');
       return 'skipped';
     }
   }

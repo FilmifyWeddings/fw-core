@@ -5,14 +5,14 @@ import Link from 'next/link';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, ScanQrCode, FileText, MessageSquare, Layers,
-  Wifi, WifiOff, RefreshCw, Send, BarChart3, Activity, Server, Inbox
+  Wifi, WifiOff, RefreshCw, Send, BarChart3, Activity, Server, Inbox, Ban
 } from 'lucide-react';
 import { BhamstraProvider, useBhamstra } from '@/lib/context/BhamstraContext';
 import { supabase } from '@/lib/supabase';
 
 const MOCK_WORKSPACE_ID = '00000000-0000-0000-0000-000000000000';
 
-type WaTab = 'device' | 'analytics-console' | 'single-send' | 'templates' | 'workflows' | 'groups' | 'analytics' | 'system-health' | 'message-queue' | 'gallery-logs';
+type WaTab = 'device' | 'analytics-console' | 'single-send' | 'templates' | 'workflows' | 'groups' | 'stopped-flows' | 'analytics' | 'system-health' | 'message-queue' | 'gallery-logs';
 
 const TABS: { id: WaTab; label: string; icon: React.ReactNode; path: string }[] = [
   {
@@ -52,6 +52,12 @@ const TABS: { id: WaTab; label: string; icon: React.ReactNode; path: string }[] 
     path: '/dashboard/integrations/whatsapp-web/groups'
   },
   {
+    id: 'stopped-flows',
+    label: 'Stopped Flows',
+    icon: <Ban className="w-4 h-4 text-rose-500" />,
+    path: '/dashboard/integrations/whatsapp-web/stopped-flows'
+  },
+  {
     id: 'message-queue',
     label: 'Message Logs',
     icon: <Inbox className="w-4 h-4" />,
@@ -88,6 +94,7 @@ function WhatsAppLayoutCore({ children }: { children: React.ReactNode }) {
   else if (pathname === '/dashboard/integrations/whatsapp-web/workflows') activeTab = 'workflows';
   else if (pathname === '/dashboard/integrations/whatsapp-web/workflows/analytics') activeTab = 'analytics';
   else if (pathname === '/dashboard/integrations/whatsapp-web/groups') activeTab = 'groups';
+  else if (pathname === '/dashboard/integrations/whatsapp-web/stopped-flows') activeTab = 'stopped-flows';
   else if (pathname === '/dashboard/integrations/whatsapp-web/message-queue') activeTab = 'message-queue';
   else if (pathname === '/dashboard/integrations/whatsapp-web/gallery-logs') activeTab = 'gallery-logs';
   else if (pathname === '/dashboard/integrations/whatsapp-web/system-health') activeTab = 'system-health';

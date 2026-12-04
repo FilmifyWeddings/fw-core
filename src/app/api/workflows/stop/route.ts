@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { getStoppedWorkflowIds } from '@/lib/workflow-stop-guard';
 
 export async function POST(req: NextRequest) {
   try {
-    const { leadId, workflowId, workspaceId } = await req.json();
+    const { leadId, workflowId, workflowName: providedWorkflowName, workspaceId } = await req.json();
 
     if (!leadId) {
       return NextResponse.json({ error: 'Missing required parameter: leadId' }, { status: 400 });
@@ -12,71 +13,90 @@ export async function POST(req: NextRequest) {
     const tenantId = workspaceId || req.nextUrl.searchParams.get('workspace_id');
     const now = new Date().toISOString();
 
-    // 1. Fetch lead details to obtain phone and current raw_payload
-    const { data: leadData } = await supabaseAdmin
-      .from('leads')
-      .select('id, phone, mobile, raw_payload, workspace_id, user_id, whatsapp_group_id')
-      .eq('id', leadId)
-      .maybeSingle();
+    // 1. Fetch lead details & workflow name (if stopping a specific workflow)
+    const [{ data: leadData }, { data: wfData }] = await Promise.all([
+      supabaseAdmin
+        .from('leads')
+        .select('id, name, phone, mobile, raw_payload, workspace_id, user_id, whatsapp_group_id')
+        .eq('id', leadId)
+        .maybeSingle(),
+      workflowId
+        ? supabaseAdmin
+            .from('whatsapp_custom_workflows')
+            .select('id, workflow_name')
+            .eq('id', workflowId)
+            .maybeSingle()
+        : Promise.resolve({ data: null } as any),
+    ]);
 
     const effectiveTenant = tenantId || leadData?.workspace_id || leadData?.user_id;
     const rawPhone = leadData?.phone || leadData?.mobile || leadData?.raw_payload?.phone || leadData?.raw_payload?.mobile || '';
     const cleanDigits = String(rawPhone).replace(/\D/g, '');
     const last10Phone = cleanDigits.slice(-10);
+    const resolvedWorkflowName = wfData?.workflow_name || providedWorkflowName || (workflowId ? 'Follow-up Workflow' : 'All Workflows');
 
-    // 1.5. Find or create default "⛔ Stopped / Opt-out" contact group for the workspace
-    let stoppedGroupId: string | null = null;
-    if (effectiveTenant) {
-      try {
-        const { data: existingStopGroup } = await supabaseAdmin
-          .from('whatsapp_contact_groups')
-          .select('id')
-          .eq('tenant_id', effectiveTenant)
-          .ilike('group_name', '%stop%')
-          .maybeSingle();
+    // 2. Persist PER-WORKFLOW stop state on lead.raw_payload (additive & non-destructive!)
+    // CRITICAL: When stopping a specific workflowId, DO NOT overwrite whatsapp_group_id or set global
+    // stop_followup=true so other active workflows on the same contact continue running unaffected!
+    if (leadData) {
+      const existingPayload = (leadData.raw_payload && typeof leadData.raw_payload === 'object')
+        ? { ...leadData.raw_payload }
+        : {};
+      const existingStoppedMap = (existingPayload.stopped_workflows && typeof existingPayload.stopped_workflows === 'object')
+        ? { ...existingPayload.stopped_workflows }
+        : {};
+      const stoppedIdsSet = new Set<string>(getStoppedWorkflowIds(existingPayload));
 
-        if (existingStopGroup) {
-          stoppedGroupId = existingStopGroup.id;
-        } else {
-          const { data: newStopGroup } = await supabaseAdmin
-            .from('whatsapp_contact_groups')
-            .insert({
-              tenant_id: effectiveTenant,
-              group_name: '⛔ Stopped / Opt-out'
-            })
-            .select('id')
-            .maybeSingle();
-          if (newStopGroup) stoppedGroupId = newStopGroup.id;
+      if (workflowId) {
+        stoppedIdsSet.add(workflowId);
+        existingStoppedMap[workflowId] = {
+          workflow_id: workflowId,
+          workflow_name: resolvedWorkflowName,
+          stopped_at: now,
+        };
+        const updatedPayload: Record<string, any> = {
+          ...existingPayload,
+          stopped_workflows: existingStoppedMap,
+          stopped_workflow_ids: Array.from(stoppedIdsSet),
+          followup_stopped_at: now,
+        };
+        // Clear any legacy global stop flag so per-workflow isolation takes precedence
+        if (updatedPayload.stop_all_workflows !== true) {
+          updatedPayload.stop_followup = false;
+          if (updatedPayload.workflow_status === 'stopped') {
+            updatedPayload.workflow_status = 'partial_stopped';
+          }
         }
-      } catch (grpErr) {
-        console.warn('[stop API] Notice fetching/creating stopped group:', grpErr);
+        await supabaseAdmin
+          .from('leads')
+          .update({
+            raw_payload: updatedPayload,
+            updated_at: now,
+          })
+          .eq('id', leadId);
+      } else {
+        // Global Stop All Workflows for this lead
+        await supabaseAdmin
+          .from('leads')
+          .update({
+            raw_payload: {
+              ...existingPayload,
+              stop_all_workflows: true,
+              stop_followup: true,
+              workflow_status: 'stopped',
+              skip_auto_trigger: true,
+              followup_stopped_at: now,
+            },
+            updated_at: now,
+          })
+          .eq('id', leadId);
       }
     }
 
-    // 2. Persistently move lead to Stopped group & flag as STOPPED
-    if (leadData) {
-      const existingPayload = leadData.raw_payload || {};
-      await supabaseAdmin
-        .from('leads')
-        .update({
-          whatsapp_group_id: stoppedGroupId,
-          raw_payload: {
-            ...existingPayload,
-            previous_group_id: leadData.whatsapp_group_id,
-            stop_followup: true,
-            workflow_status: 'stopped',
-            skip_auto_trigger: true,
-            followup_stopped_at: now
-          },
-          updated_at: now
-        })
-        .eq('id', leadId);
-    }
-
-    // 3. Fetch all active/pending/scheduled workflow logs for this lead
+    // 3. Fetch all pending/active workflow logs for this lead (scoped strictly to workflowId when provided!)
     let logsQuery = supabaseAdmin
       .from('whatsapp_workflow_logs')
-      .select('id, step_index, workflow_id')
+      .select('id, step_index, workflow_id, status')
       .eq('lead_id', leadId)
       .in('status', ['pending', 'queued', 'scheduled', 'processing', 'retrying']);
 
@@ -85,15 +105,29 @@ export async function POST(req: NextRequest) {
     }
 
     const { data: logs } = await logsQuery;
-    const stoppedLogIds = new Set((logs || []).map(l => l.id));
+    const stoppedLogIds = new Set((logs || []).map((l: any) => l.id));
 
-    // 4. Mark whatsapp_workflow_logs as 'stopped'
+    // Also collect ALL log IDs for (leadId, workflowId) — even if already pending/failed — so queue purge catches 100% of them
+    let allMatchingLogsQuery = supabaseAdmin
+      .from('whatsapp_workflow_logs')
+      .select('id')
+      .eq('lead_id', leadId);
+    if (workflowId) {
+      allMatchingLogsQuery = allMatchingLogsQuery.eq('workflow_id', workflowId);
+    }
+    const { data: allMatchingLogs } = await allMatchingLogsQuery;
+    for (const l of allMatchingLogs || []) {
+      stoppedLogIds.add(l.id);
+    }
+
+    // 4. Mark whatsapp_workflow_logs as STOPPED using Postgres CHECK-constraint-safe status='failed' + error_message='STOPPED'
+    // (CRITICAL ROOT CAUSE FIX: status='stopped' was silently rejected by DB CHECK constraint!)
     let logsUpdateQuery = supabaseAdmin
       .from('whatsapp_workflow_logs')
       .update({
-        status: 'stopped',
+        status: 'failed',
         error_message: 'STOPPED',
-        updated_at: now
+        updated_at: now,
       })
       .eq('lead_id', leadId)
       .in('status', ['pending', 'queued', 'scheduled', 'processing', 'retrying']);
@@ -101,9 +135,12 @@ export async function POST(req: NextRequest) {
     if (workflowId) {
       logsUpdateQuery = logsUpdateQuery.eq('workflow_id', workflowId);
     }
-    await logsUpdateQuery;
+    const { error: logUpdErr } = await logsUpdateQuery;
+    if (logUpdErr) {
+      console.error('[stop API] whatsapp_workflow_logs update error:', logUpdErr.message);
+    }
 
-    // 5. Mark workflow_executions & execution_steps as STOPPED
+    // 5. Mark workflow_executions & workflow_execution_steps as STOPPED (scoped to workflowId when provided)
     try {
       let weq = supabaseAdmin
         .from('workflow_executions')
@@ -121,30 +158,34 @@ export async function POST(req: NextRequest) {
       await wesq;
     } catch (_) {}
 
-    // 6. Mark workflow_runs as cancelled
+    // 6. Mark workflow_runs as cancelled (ONLY when workflowId is provided or global stop)
     try {
-      let wrq = supabaseAdmin
-        .from('workflow_runs')
-        .update({ status: 'cancelled', updated_at: now })
-        .in('status', ['running', 'pending', 'scheduled']);
-      if (workflowId) wrq = wrq.eq('workflow_id', workflowId);
-      await wrq;
+      if (workflowId) {
+        await supabaseAdmin
+          .from('workflow_runs')
+          .update({ status: 'cancelled', updated_at: now })
+          .eq('workflow_id', workflowId)
+          .eq('lead_id', leadId)
+          .in('status', ['running', 'pending', 'scheduled']);
+      }
     } catch (_) {}
 
-    // 7. Mark any pending whatsapp_automation_logs as stopped
-    try {
-      await supabaseAdmin
-        .from('whatsapp_automation_logs')
-        .update({ status: 'stopped', updated_at: now })
-        .eq('lead_id', leadId)
-        .eq('status', 'pending');
-    } catch (_) {}
+    // 7. Mark any pending whatsapp_automation_logs as stopped (global stop only)
+    if (!workflowId) {
+      try {
+        await supabaseAdmin
+          .from('whatsapp_automation_logs')
+          .update({ status: 'stopped', updated_at: now })
+          .eq('lead_id', leadId)
+          .eq('status', 'pending');
+      } catch (_) {}
+    }
 
-    // 8. CANCEL all pending/processing actions in baileys_action_queue matching:
-    // - payload.workflowLogId in stoppedLogIds
-    // - payload.leadId === leadId
-    // - payload.to containing cleanPhone
-    // (Notice: ZERO workspace_id mismatch filter! Cancels across workspace variants safely)
+    // 8. CANCEL / PURGE matching pending/processing actions in baileys_action_queue
+    // CRITICAL PER-WORKFLOW ISOLATION:
+    // - If workflowId IS provided: cancel ONLY queue items belonging to THAT workflow (via stoppedLogIds OR payload.workflowId === workflowId)!
+    //   NEVER cancel queue items belonging to other active workflows for the same lead!
+    // - If workflowId is NOT provided: cancel all pending items for this lead/phone.
     let cancelledQueueCount = 0;
     try {
       const queueItems: any[] = [];
@@ -163,8 +204,9 @@ export async function POST(req: NextRequest) {
 
       for (const item of queueItems) {
         const payload = item.payload || {};
-        const matchesLog = payload.workflowLogId && stoppedLogIds.has(payload.workflowLogId);
-        const matchesWorkflow = !workflowId || payload.workflowId === workflowId || payload.workflow_id === workflowId;
+        const itemWfLogId = payload.workflowLogId || payload.logId;
+        const itemWfId = payload.workflowId || payload.workflow_id;
+        const matchesLog = Boolean(itemWfLogId && stoppedLogIds.has(itemWfLogId));
         const matchesLead =
           payload.leadId === leadId ||
           payload.lead_id === leadId ||
@@ -179,8 +221,15 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        if (matchesLog || matchesLead || (matchesWorkflow && matchesPhone)) {
-          queueIdsToCancel.push(item.id);
+        if (workflowId) {
+          const matchesThisWorkflow = Boolean(itemWfId && itemWfId === workflowId);
+          if (matchesLog || (matchesThisWorkflow && (matchesLead || matchesPhone))) {
+            queueIdsToCancel.push(item.id);
+          }
+        } else {
+          if (matchesLog || matchesLead || matchesPhone) {
+            queueIdsToCancel.push(item.id);
+          }
         }
       }
 
@@ -190,8 +239,8 @@ export async function POST(req: NextRequest) {
           .from('baileys_action_queue')
           .update({
             status: 'cancelled',
-            error_message: 'Cancelled by user stop action.',
-            processed_at: now
+            error_message: `STOPPED: ${resolvedWorkflowName}`,
+            processed_at: now,
           })
           .in('id', queueIdsToCancel);
 
@@ -210,23 +259,28 @@ export async function POST(req: NextRequest) {
     // 9. Audit log in live_logs
     try {
       await supabaseAdmin.from('live_logs').insert({
-        workspace_id: tenantId || leadData?.workspace_id || leadData?.user_id,
+        workspace_id: effectiveTenant,
         lead_id: leadId,
         event_type: 'workflow_stopped',
-        message: `Workflow stopped for contact ${cleanPhone || leadId}. Cancelled ${logs?.length || 0} scheduled step(s) and ${cancelledQueueCount} queued action(s).`,
+        message: `⛔ Workflow "${resolvedWorkflowName}" stopped for ${leadData?.name || cleanDigits || leadId}. Cancelled ${logs?.length || 0} scheduled step(s) and ${cancelledQueueCount} queued message(s).`,
         metadata: {
-          workflow_id: workflowId,
-          phone: cleanPhone,
+          workflow_id: workflowId || null,
+          workflow_name: resolvedWorkflowName,
+          phone: cleanDigits,
           stopped_steps: logs?.length || 0,
           cancelled_queue_actions: cancelledQueueCount,
-          stopped_at: now
-        }
+          stopped_at: now,
+        },
       });
     } catch (_) {}
 
     return NextResponse.json({
       success: true,
-      message: `Workflow stopped. Cancelled ${logs?.length || 0} pending step(s) and purged ${cancelledQueueCount} queued message(s).`
+      workflowId: workflowId || null,
+      workflowName: resolvedWorkflowName,
+      stoppedSteps: logs?.length || 0,
+      cancelledQueueActions: cancelledQueueCount,
+      message: `⛔ "${resolvedWorkflowName}" stopped. Cancelled ${logs?.length || 0} pending step(s) and purged ${cancelledQueueCount} queued message(s).`,
     });
   } catch (err: any) {
     console.error('[stop API error]:', err);

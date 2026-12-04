@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { getStoppedWorkflowIds, isWorkflowIdStoppedInPayload } from '@/lib/workflow-stop-guard';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -37,7 +38,7 @@ async function fetchAllTenantLogs(leadIds: string[], workspaceId?: string): Prom
   if (workspaceId && workspaceId !== 'all' && leadIds.length > 20) {
     const { data: firstPage, count } = await supabaseAdmin
       .from('whatsapp_workflow_logs')
-      .select('id, lead_id, workflow_id, step_index, status, template_name, sent_at', { count: 'exact' })
+      .select('id, lead_id, workflow_id, step_index, status, error_message, template_name, sent_at', { count: 'exact' })
       .eq('tenant_id', workspaceId)
       .range(0, PAGE_SIZE - 1);
 
@@ -51,7 +52,7 @@ async function fetchAllTenantLogs(leadIds: string[], workspaceId?: string): Prom
           Promise.resolve(
             supabaseAdmin
               .from('whatsapp_workflow_logs')
-              .select('id, lead_id, workflow_id, step_index, status, template_name, sent_at')
+              .select('id, lead_id, workflow_id, step_index, status, error_message, template_name, sent_at')
               .eq('tenant_id', workspaceId)
               .range(from, from + PAGE_SIZE - 1)
           )
@@ -68,7 +69,7 @@ async function fetchAllTenantLogs(leadIds: string[], workspaceId?: string): Prom
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data: page } = await supabaseAdmin
       .from('whatsapp_workflow_logs')
-      .select('id, lead_id, workflow_id, step_index, status, template_name, sent_at')
+      .select('id, lead_id, workflow_id, step_index, status, error_message, template_name, sent_at')
       .in('lead_id', leadIds)
       .range(from, from + PAGE_SIZE - 1);
 
@@ -86,7 +87,7 @@ async function processLeadStatuses(leadIds: string[], workspaceId?: string) {
     // 1 & 2 & 3: Fetch leads, logs (untruncated), and workflows in parallel when workspaceId is known
     let leadsQuery = supabaseAdmin
       .from('leads')
-      .select('id, whatsapp_group_id')
+      .select('id, whatsapp_group_id, raw_payload')
       .in('id', leadIds);
 
     if (hasWorkspace) {
@@ -198,14 +199,19 @@ async function processLeadStatuses(leadIds: string[], workspaceId?: string) {
         return false;
       });
 
-      const hasFailedWelcome = welcomeLogs.some(l => l.status === 'failed');
+      const isWelcomeStopped =
+        isWorkflowIdStoppedInPayload(lead?.raw_payload, welcomeWf?.id) ||
+        welcomeLogs.some(l => l.status === 'stopped' || l.error_message === 'STOPPED');
+      const hasFailedWelcome = welcomeLogs.some(l => l.status === 'failed' && l.error_message !== 'STOPPED');
       const hasSentWelcome = welcomeLogs.some(l => ['sent', 'delivered', 'read', 'completed'].includes(l.status));
       const hasPendingWelcome = welcomeLogs.some(l => l.status === 'pending');
 
-      let welcomeStatus: 'sent' | 'failed' | 'pending' | 'none' = 'none';
+      let welcomeStatus: 'sent' | 'failed' | 'pending' | 'stopped' | 'none' = 'none';
       let welcomeLastSent: string | null = null;
 
-      if (hasFailedWelcome) {
+      if (isWelcomeStopped) {
+        welcomeStatus = 'stopped';
+      } else if (hasFailedWelcome) {
         welcomeStatus = 'failed';
       } else if (hasSentWelcome && !hasPendingWelcome) {
         welcomeStatus = 'sent';
@@ -231,18 +237,23 @@ async function processLeadStatuses(leadIds: string[], workspaceId?: string) {
         return false;
       });
 
+      const resolvedFollowupWfId = followupWf?.id || (wfsForGroup.length > 0 ? wfsForGroup[0].id : null);
+      const isFollowupStopped =
+        isWorkflowIdStoppedInPayload(lead?.raw_payload, resolvedFollowupWfId) ||
+        followupLogs.some(l => l.status === 'stopped' || l.error_message === 'STOPPED');
       const completedFollowups = followupLogs.filter(l => ['sent', 'delivered', 'read', 'completed'].includes(l.status)).length;
-      const failedFollowups = followupLogs.filter(l => l.status === 'failed').length;
+      const failedFollowups = followupLogs.filter(l => l.status === 'failed' && l.error_message !== 'STOPPED').length;
       const pendingFollowups = followupLogs.filter(l => l.status === 'pending').length;
 
-      let followupStatus: 'completed' | 'running' | 'failed' | 'not_started' = 'not_started';
+      let followupStatus: 'completed' | 'running' | 'failed' | 'stopped' | 'not_started' = 'not_started';
       const expectedFollowupSteps = followupWf
         ? (followupWf.workflow_steps?.length || 0)
         : Math.max(0, (welcomeWf?.workflow_steps?.length || 0) - 1);
 
-      // STRICT USER RULE: If ANY follow-up step is pending, it MUST SHOW ORANGE!
-      // Only when ALL follow-ups are completed (0 pending, 0 failed, completed > 0) does it show GREEN!
-      if (failedFollowups > 0) {
+      // STRICT USER RULE: Stopped takes top visual priority so stopped flows are unmistakably marked!
+      if (isFollowupStopped) {
+        followupStatus = 'stopped'; // STOPPED BADGE
+      } else if (failedFollowups > 0) {
         followupStatus = 'failed'; // RED
       } else if (pendingFollowups > 0) {
         followupStatus = 'running'; // ORANGE (Scheduled / In Progress)
@@ -252,7 +263,15 @@ async function processLeadStatuses(leadIds: string[], workspaceId?: string) {
         followupStatus = 'not_started'; // GRAY
       }
 
-      const resolvedFollowupWfId = followupWf?.id || (wfsForGroup.length > 0 ? wfsForGroup[0].id : null);
+      const stoppedIdsList = getStoppedWorkflowIds(lead?.raw_payload);
+      const stoppedWorkflows = stoppedIdsList.map((wfId) => {
+        const meta = lead?.raw_payload?.stopped_workflows?.[wfId];
+        return {
+          workflow_id: wfId,
+          workflow_name: meta?.workflow_name || workflowsById[wfId]?.workflow_name || 'Workflow',
+          stopped_at: meta?.stopped_at || lead?.raw_payload?.followup_stopped_at || null,
+        };
+      });
 
       statuses[leadId] = {
         welcome: {
@@ -268,7 +287,8 @@ async function processLeadStatuses(leadIds: string[], workspaceId?: string) {
           pendingSteps: pendingFollowups,
           failedSteps: failedFollowups,
           workflow_id: resolvedFollowupWfId,
-        }
+        },
+        stoppedWorkflows,
       };
     }
 

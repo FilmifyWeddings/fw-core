@@ -33,6 +33,7 @@
  */
 
 import { supabaseAdmin } from './supabase';
+import { checkWorkflowStopGuard } from './workflow-stop-guard';
 
 // ── Configuration Constants ───────────────────────────────────────────────────
 const MAX_RETRIES = 5;            // After 5 attempts → permanently FAILED
@@ -206,59 +207,22 @@ export async function processQueueAction(
     return 'skipped';
   }
 
-  // Pre-flight Guard A: If workflowLogId is missing/stopped/cancelled/already-sent in database, abort dispatch
+  // Pre-flight Guard: Authoritative per-workflow & lead stop verification
+  // (Resolves lead_id & workflow_id from whatsapp_workflow_logs even when omitted in queue payload!)
   const actPayload = (action.payload || {}) as Record<string, any>;
-  const wfLogId = actPayload.workflowLogId || actPayload.logId;
-  if (wfLogId) {
-    const { data: wfLog, error: wfLogErr } = await supabaseAdmin
-      .from('whatsapp_workflow_logs')
-      .select('id, status, error_message')
-      .eq('id', wfLogId)
-      .maybeSingle();
+  const stopGuard = await checkWorkflowStopGuard(supabaseAdmin, {
+    workflowLogId: actPayload.workflowLogId || actPayload.logId,
+    leadId: actPayload.leadId || actPayload.lead_id || actPayload.variables?.id || actPayload.variables?.lead_id,
+    workflowId: actPayload.workflowId || actPayload.workflow_id,
+    phone: actPayload.to || actPayload.recipient || actPayload.phone,
+    workspaceId: workspace_id,
+  });
 
-    if (!wfLogErr) {
-      const isAlreadySent = wfLog && ['sent', 'delivered', 'read'].includes(wfLog.status);
-      const isStoppedOrCancelled =
-        !wfLog ||
-        wfLog.status === 'stopped' ||
-        wfLog.status === 'cancelled' ||
-        wfLog.error_message === 'STOPPED' ||
-        wfLog.error_message === 'Cancelled by user stop action.';
-
-      if (isStoppedOrCancelled || isAlreadySent) {
-        const reason = !wfLog
-          ? 'Workflow log deleted'
-          : isAlreadySent
-            ? `Workflow log already ${wfLog.status}`
-            : 'Workflow log stopped or cancelled';
-        await cancelOrDeleteQueueAction(id, reason);
-        console.log(`[QueueProcessor] Action ${id} skipped: ${reason}`);
-        return 'skipped';
-      }
-    }
-  }
-
-  // Pre-flight Guard B: If target lead was deleted or has stop_followup flag, abort dispatch
-  const leadId = actPayload.leadId || actPayload.lead_id;
-  if (leadId) {
-    const { data: leadCheck, error: leadCheckErr } = await supabaseAdmin
-      .from('leads')
-      .select('id, raw_payload')
-      .eq('id', leadId)
-      .maybeSingle();
-
-    if (!leadCheckErr && !leadCheck) {
-      await cancelOrDeleteQueueAction(id, 'Lead was deleted from CRM');
-      console.log(`[QueueProcessor] Action ${id} skipped because lead ${leadId} was deleted.`);
-      return 'skipped';
-    }
-
-    const leadRaw = (leadCheck as any)?.raw_payload;
-    if (leadRaw?.stop_followup === true || leadRaw?.workflow_status === 'stopped') {
-      await cancelOrDeleteQueueAction(id, 'Skipped: lead follow-up is stopped');
-      console.log(`[QueueProcessor] Action ${id} skipped because lead ${leadId} has follow-up stopped.`);
-      return 'skipped';
-    }
+  if (stopGuard.blocked) {
+    const reason = stopGuard.reason || 'Workflow/lead stopped';
+    await cancelOrDeleteQueueAction(id, reason);
+    console.log(`[QueueProcessor] Action ${id} skipped: ${reason}`);
+    return 'skipped';
   }
 
   try {

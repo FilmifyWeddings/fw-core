@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { calculateSmartAntiBanSchedule } from '@/lib/whatsapp-antiban';
 import { buildLeadVariables, forceWakeQueue } from '@/lib/baileys-serverless';
+import { isWorkflowIdStoppedInPayload } from '@/lib/workflow-stop-guard';
 
 export const runtime = 'nodejs';
 
@@ -246,6 +247,11 @@ export async function POST(req: NextRequest) {
         let currentWfBaseMs = leadBaseMs;
 
         for (const wf of activeWorkflows) {
+          // NEVER enroll or re-trigger a workflow that has been explicitly STOPPED for this lead!
+          if (isWorkflowIdStoppedInPayload(lead.raw_payload, wf.id)) {
+            continue;
+          }
+
           // Increment execution count
           await supabaseAdmin
             .from('whatsapp_custom_workflows')

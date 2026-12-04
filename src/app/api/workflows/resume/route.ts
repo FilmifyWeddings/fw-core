@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { forceWakeQueue, buildLeadVariables } from '@/lib/baileys-serverless';
 import { fetchWorkspaceQueueItems } from '@/lib/queue-processor';
+import { getStoppedWorkflowIds } from '@/lib/workflow-stop-guard';
 
 export async function POST(req: NextRequest) {
   try {
@@ -24,7 +25,35 @@ export async function POST(req: NextRequest) {
     if (logsError) throw logsError;
 
     if (!logs || logs.length === 0) {
-      return NextResponse.json({ success: true, message: 'No stopped steps found to resume.' });
+      // Even if no pending stopped logs remain, clear this workflowId from lead's stopped_workflows so it can be re-triggered!
+      const { data: leadOnly } = await supabaseAdmin
+        .from('leads')
+        .select('id, raw_payload')
+        .eq('id', leadId)
+        .maybeSingle();
+      if (leadOnly) {
+        const existingRaw = (leadOnly.raw_payload && typeof leadOnly.raw_payload === 'object') ? { ...leadOnly.raw_payload } : {};
+        const nextStoppedMap = (existingRaw.stopped_workflows && typeof existingRaw.stopped_workflows === 'object')
+          ? { ...existingRaw.stopped_workflows }
+          : {};
+        delete nextStoppedMap[workflowId];
+        const nextStoppedIds = getStoppedWorkflowIds(existingRaw).filter((id) => id !== workflowId);
+        await supabaseAdmin
+          .from('leads')
+          .update({
+            raw_payload: {
+              ...existingRaw,
+              stopped_workflows: nextStoppedMap,
+              stopped_workflow_ids: nextStoppedIds,
+              stop_all_workflows: false,
+              stop_followup: false,
+              workflow_status: nextStoppedIds.length > 0 ? 'partial_stopped' : 'active',
+            },
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', leadId);
+      }
+      return NextResponse.json({ success: true, message: 'Workflow un-stopped. Future triggers are now allowed for this contact.' });
     }
 
     // 2. Fetch workflow definition
@@ -150,7 +179,10 @@ export async function POST(req: NextRequest) {
               templateName: currentStep?.template_name,
               variables: v_variables,
               leadData: v_variables,
-              workflowLogId: log.id
+              workflowLogId: log.id,
+              workflowId,
+              leadId,
+              stepIndex: log.step_index
             },
             status: 'pending',
             attempt_count: 0,
@@ -169,18 +201,25 @@ export async function POST(req: NextRequest) {
         .eq('lead_id', leadId)
         .eq('workflow_id', workflowId);
 
-      // Restore lead group assignment and clear stop_followup flag
+      // Remove ONLY this workflowId from lead's per-workflow stopped state (preserving any other stopped workflows!)
       if (lead) {
-        const existingRaw = lead.raw_payload || {};
-        const restoredGroup = existingRaw.previous_group_id || lead.whatsapp_group_id;
+        const existingRaw = (lead.raw_payload && typeof lead.raw_payload === 'object') ? { ...lead.raw_payload } : {};
+        const nextStoppedMap = (existingRaw.stopped_workflows && typeof existingRaw.stopped_workflows === 'object')
+          ? { ...existingRaw.stopped_workflows }
+          : {};
+        delete nextStoppedMap[workflowId];
+        const nextStoppedIds = getStoppedWorkflowIds(existingRaw).filter((id) => id !== workflowId);
+        const hasOtherStopped = nextStoppedIds.length > 0;
         await supabaseAdmin
           .from('leads')
           .update({
-            whatsapp_group_id: restoredGroup,
             raw_payload: {
               ...existingRaw,
+              stopped_workflows: nextStoppedMap,
+              stopped_workflow_ids: nextStoppedIds,
+              stop_all_workflows: false,
               stop_followup: false,
-              workflow_status: 'active',
+              workflow_status: hasOtherStopped ? 'partial_stopped' : 'active',
             },
             updated_at: new Date().toISOString()
           })

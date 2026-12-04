@@ -4916,12 +4916,15 @@ export function LeadTable({
                             {quickActionsConfig.whatsapp !== false && (() => {
                               const hasGroup = Boolean(lead.whatsapp_group_id);
                               const waStat = hasGroup ? waStatuses[lead.id]?.welcome : null;
-                              const isFailed = waStat?.status === 'failed';
-                              const isPending = waStat?.status === 'pending';
-                              const isSent = waStat?.status === 'sent' || (!waStat && hasGroup && Boolean(lead.wa_welcome_sent || lead.raw_payload?.wa_welcome_sent));
+                              const isStopped = waStat?.status === 'stopped';
+                              const isFailed = !isStopped && waStat?.status === 'failed';
+                              const isPending = !isStopped && waStat?.status === 'pending';
+                              const isSent = !isStopped && (waStat?.status === 'sent' || (!waStat && hasGroup && Boolean(lead.wa_welcome_sent || lead.raw_payload?.wa_welcome_sent)));
 
                               const statusColorClass = !hasGroup
                                 ? 'bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
+                                : isStopped
+                                  ? 'bg-rose-600/15 hover:bg-rose-600/25 dark:bg-rose-950/90 text-rose-700 dark:text-rose-300 border-rose-400 dark:border-rose-700 ring-1 ring-rose-500/50 shadow-2xs'
                                 : isFailed
                                   ? 'bg-red-100 hover:bg-red-200 dark:bg-red-950/80 text-red-600 dark:text-red-400 border-red-300 dark:border-red-800 ring-1 ring-red-400/40 shadow-2xs'
                                   : isPending
@@ -4932,6 +4935,8 @@ export function LeadTable({
 
                               const tooltipText = !hasGroup
                                 ? 'WhatsApp Welcome Message: Unassigned (No contact group)'
+                                : isStopped
+                                  ? '⛔ Stopped Workflow (Welcome Flow Stopped — Click to view/resume)'
                                 : isFailed
                                   ? 'WhatsApp Welcome Message: Failed (Click for Timeline)'
                                   : isPending
@@ -4944,13 +4949,17 @@ export function LeadTable({
                                 <PremiumTooltip content={tooltipText}>
                                   <button
                                     onClick={() => handleOpenWelcomeTimeline(lead)}
-                                    className={`p-1.5 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
+                                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
                                     title={tooltipText}
                                   >
                                     <div className="relative flex items-center justify-center w-4 h-4">
                                       <Send className="w-3.5 h-3.5" />
                                       <div className="absolute -bottom-1 -right-1 bg-white dark:bg-zinc-900 rounded-full p-[0.5px] shadow-2xs leading-none">
-                                        <RealWhatsAppIcon className="w-2 h-2" />
+                                        {isStopped ? (
+                                          <span className="block w-2.5 h-2.5 rounded-full bg-rose-600 text-[7px] text-white font-black flex items-center justify-center leading-none">✕</span>
+                                        ) : (
+                                          <RealWhatsAppIcon className="w-2 h-2" />
+                                        )}
                                       </div>
                                     </div>
                                   </button>
@@ -4999,12 +5008,17 @@ export function LeadTable({
                             {quickActionsConfig.followup !== false && (() => {
                               const hasGroup = Boolean(lead.whatsapp_group_id);
                               const fStat = hasGroup ? waStatuses[lead.id]?.followup : null;
-                              const isFailed = fStat?.status === 'failed' || (fStat?.failedSteps && fStat.failedSteps > 0);
-                              const isRunning = fStat?.status === 'running' || (fStat?.pendingSteps && fStat.pendingSteps > 0);
-                              const isCompleted = fStat?.status === 'completed' && !isRunning && !isFailed;
+                              const stoppedList: any[] = (waStatuses[lead.id] as any)?.stoppedWorkflows || [];
+                              const isStopped = fStat?.status === 'stopped' || stoppedList.length > 0;
+                              const isFailed = !isStopped && (fStat?.status === 'failed' || (fStat?.failedSteps && fStat.failedSteps > 0));
+                              const isRunning = !isStopped && (fStat?.status === 'running' || (fStat?.pendingSteps && fStat.pendingSteps > 0));
+                              const isCompleted = !isStopped && fStat?.status === 'completed' && !isRunning && !isFailed;
+                              const stoppedNames = stoppedList.map((s: any) => s.workflow_name).filter(Boolean).join(', ');
 
                               const statusColorClass = !hasGroup
                                 ? 'bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-500 dark:text-zinc-400 border-slate-200 dark:border-zinc-700'
+                                : isStopped
+                                  ? 'bg-rose-600/15 hover:bg-rose-600/25 dark:bg-rose-950/90 text-rose-700 dark:text-rose-300 border-rose-400 dark:border-rose-700 ring-1 ring-rose-500/50 shadow-2xs'
                                 : isFailed
                                   ? 'bg-red-100 hover:bg-red-200 dark:bg-red-950/80 text-red-600 dark:text-red-400 border-red-300 dark:border-red-800 ring-1 ring-red-400/40 shadow-2xs'
                                   : isRunning
@@ -5015,6 +5029,8 @@ export function LeadTable({
 
                               const tooltipText = !hasGroup
                                 ? 'WA Follow-up: Unassigned (No contact group)'
+                                : isStopped
+                                  ? `⛔ Stopped Flow${stoppedNames ? ` (${stoppedNames})` : ''} — Click to view/resume`
                                 : isFailed
                                   ? 'WA Follow-up: Failed Steps (Click for Timeline)'
                                   : isRunning
@@ -5027,15 +5043,24 @@ export function LeadTable({
                                 <PremiumTooltip content={tooltipText}>
                                   <button
                                     onClick={() => handleOpenFollowupTimeline(lead)}
-                                    className={`p-1.5 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
+                                    className={`inline-flex items-center gap-1 p-1.5 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
                                     title={tooltipText}
                                   >
                                     <div className="relative flex items-center justify-center w-4 h-4">
                                       <Clock className="w-3.5 h-3.5" />
                                       <div className="absolute -bottom-1 -right-1 bg-white dark:bg-zinc-900 rounded-full p-[0.5px] shadow-2xs leading-none">
-                                        <RealWhatsAppIcon className="w-2 h-2" />
+                                        {isStopped ? (
+                                          <span className="block w-2.5 h-2.5 rounded-full bg-rose-600 text-[7px] text-white font-black flex items-center justify-center leading-none">✕</span>
+                                        ) : (
+                                          <RealWhatsAppIcon className="w-2 h-2" />
+                                        )}
                                       </div>
                                     </div>
+                                    {isStopped && (
+                                      <span className="text-[9px] font-black uppercase tracking-tight leading-none pr-0.5">
+                                        Stopped
+                                      </span>
+                                    )}
                                   </button>
                                 </PremiumTooltip>
                               );

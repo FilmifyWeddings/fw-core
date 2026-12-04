@@ -1260,49 +1260,16 @@ async function checkQueuePreFlight(
   supabaseAdmin: SupabaseClient,
   payload: Record<string, any>
 ): Promise<{ skip: boolean; reason?: string }> {
-  const wfLogId = payload?.workflowLogId || payload?.logId;
-  if (wfLogId) {
-    const { data: wfLog, error: wfLogErr } = await supabaseAdmin
-      .from('whatsapp_workflow_logs')
-      .select('id, status, error_message')
-      .eq('id', wfLogId)
-      .maybeSingle();
-
-    if (!wfLogErr) {
-      if (!wfLog) {
-        return { skip: true, reason: 'Workflow log deleted' };
-      }
-      if (['sent', 'delivered', 'read'].includes(wfLog.status)) {
-        return { skip: true, reason: `Workflow log already ${wfLog.status}` };
-      }
-      if (
-        wfLog.status === 'stopped' ||
-        wfLog.status === 'cancelled' ||
-        wfLog.error_message === 'STOPPED' ||
-        wfLog.error_message === 'Cancelled by user stop action.'
-      ) {
-        return { skip: true, reason: 'Workflow step stopped/cancelled' };
-      }
-    }
+  const { checkWorkflowStopGuard } = await import('./workflow-stop-guard');
+  const guard = await checkWorkflowStopGuard(supabaseAdmin, {
+    workflowLogId: payload?.workflowLogId || payload?.logId,
+    leadId: payload?.leadId || payload?.lead_id || payload?.variables?.id || payload?.variables?.lead_id,
+    workflowId: payload?.workflowId || payload?.workflow_id,
+    phone: payload?.to || payload?.recipient || payload?.phone,
+  });
+  if (guard.blocked) {
+    return { skip: true, reason: guard.reason || 'Workflow/lead stopped' };
   }
-
-  const leadId = payload?.leadId || payload?.lead_id;
-  if (leadId) {
-    const { data: leadRow, error: leadErr } = await supabaseAdmin
-      .from('leads')
-      .select('id, raw_payload')
-      .eq('id', leadId)
-      .maybeSingle();
-
-    if (!leadErr && !leadRow) {
-      return { skip: true, reason: 'Lead was deleted from CRM' };
-    }
-    const leadRaw = (leadRow as any)?.raw_payload;
-    if (leadRaw?.stop_followup === true || leadRaw?.workflow_status === 'stopped') {
-      return { skip: true, reason: 'Lead follow-up stopped in CRM' };
-    }
-  }
-
   return { skip: false };
 }
 
