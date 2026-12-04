@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { syncBookedLeadOrFinalQuotation, normalizeSubEventTitle } from '@/lib/quotation-finance-sync';
 import { getDisambiguatedClientName } from '@/lib/name-disambiguation';
+import { withLeadBookingLock } from '@/lib/lead-booking-lock';
 
 export const runtime = 'nodejs';
 
@@ -202,6 +203,7 @@ export async function POST(
         const { data: clientByPhone } = await supabaseAdmin
           .from('workspace_clients')
           .select('id, total_package_amount, paid_amount, notes, project_manager_id, project_manager_name, project_manager_email, project_manager_phone, handled_by, client_code, portal_token, portal_pin')
+          .or(`workspace_id.eq.${workspaceId},user_id.eq.${workspaceId}`)
           .ilike('phone', `%${leadPhone}%`)
           .limit(1);
         if (clientByPhone && clientByPhone.length > 0) {
@@ -297,20 +299,38 @@ export async function POST(
     }
 
     let finalClientName = coupleName.trim();
-    if (workspaceClientId) {
-      await supabaseAdmin
-        .from('workspace_clients')
-        .update(clientPayload)
-        .eq('id', workspaceClientId);
-    } else {
-      finalClientName = await getDisambiguatedClientName(supabaseAdmin, workspaceId, coupleName.trim());
-      const { data: newClient } = await supabaseAdmin
-        .from('workspace_clients')
-        .insert({ ...clientPayload, name: finalClientName, created_at: nowIso })
-        .select('id')
-        .single();
-      workspaceClientId = newClient?.id || null;
-    }
+    // Serialize insert/upsert per leadId + fresh re-check to prevent concurrent double-booking "(2)" duplicates!
+    await withLeadBookingLock(leadId, async () => {
+      if (!workspaceClientId) {
+        const { data: raceRecheck } = await supabaseAdmin
+          .from('workspace_clients')
+          .select('id, name')
+          .eq('lead_id', leadId)
+          .or(`workspace_id.eq.${workspaceId},user_id.eq.${workspaceId}`)
+          .is('deleted_at', null)
+          .order('created_at', { ascending: true })
+          .limit(1);
+        if (raceRecheck && raceRecheck.length > 0) {
+          workspaceClientId = raceRecheck[0].id;
+          finalClientName = raceRecheck[0].name || finalClientName;
+        }
+      }
+
+      if (workspaceClientId) {
+        await supabaseAdmin
+          .from('workspace_clients')
+          .update(clientPayload)
+          .eq('id', workspaceClientId);
+      } else {
+        finalClientName = await getDisambiguatedClientName(supabaseAdmin, workspaceId, coupleName.trim());
+        const { data: newClient } = await supabaseAdmin
+          .from('workspace_clients')
+          .insert({ ...clientPayload, name: finalClientName, created_at: nowIso })
+          .select('id')
+          .single();
+        workspaceClientId = newClient?.id || null;
+      }
+    });
 
     if (workspaceClientId) {
       // 3B. Update Lead with client_id

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { deduplicateWorkspaceClientsByLead } from '@/lib/lead-booking-lock';
 import { verifyMetaAuth } from '@/lib/meta-auth';
 import { getSwrCached, invalidateWorkspaceCache } from '@/lib/server-swr-cache';
 
@@ -337,11 +338,20 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Non-destructively deduplicate active workspace_clients rows sharing the exact same lead_id
+    // (prevents race-condition duplicates like "Alim & Nafisa" + "Alim & Nafisa (2)" from double-counting in Finance!)
+    const dedupedClients = deduplicateWorkspaceClientsByLead(clients);
+    const keptClientIds = new Set(dedupedClients.map((c: any) => String(c.id)));
+    const dedupedFinanceRecords = (financeRes.data || []).filter((fr: any) => {
+      if (!fr.client_id) return true;
+      return keptClientIds.has(String(fr.client_id));
+    });
+
     const responsePayload = {
       success: true,
       workspace_id: effectiveWsId,
-      clients,
-      financeRecords: financeRes.data || [],
+      clients: dedupedClients,
+      financeRecords: dedupedFinanceRecords,
       leads: leadsRes.data || [],
       quotationDocs: quoteDocs,
       teamMembers: teamRes.data || [],
@@ -447,12 +457,18 @@ export async function POST(req: NextRequest) {
         updated_at: nowIso,
       };
 
-      const [{ data: existingCfr }, { data: wcInfo }] = await Promise.all([
-        supabaseAdmin.from('client_finance_records').select('*').eq('client_id', clientId).maybeSingle(),
+      const [{ data: existingCfrList }, { data: wcInfo }] = await Promise.all([
+        supabaseAdmin
+          .from('client_finance_records')
+          .select('*')
+          .eq('client_id', clientId)
+          .order('updated_at', { ascending: false })
+          .limit(1),
         UUID_RE.test(clientId)
           ? supabaseAdmin.from('workspace_clients').select('name').eq('id', clientId).maybeSingle()
           : Promise.resolve({ data: null }),
       ]);
+      const existingCfr = existingCfrList?.[0] || null;
 
       if (existingCfr) {
         const { error: updErr } = await supabaseAdmin
@@ -537,7 +553,7 @@ export async function POST(req: NextRequest) {
             description: `Handled By changed for ${curWc?.name || 'Client'}: "${prevHandler}" → "${nextHandler}"`,
             created_at: nowIso,
           }]).select('*').maybeSingle();
-          if (teamAudit) (globalThis as any).__lastTeamAudit = teamAudit;
+          void teamAudit;
         }
       } catch (_) {}
 

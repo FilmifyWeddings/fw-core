@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { SUPER_ADMIN_ID } from '@/lib/auth/admin-guard';
 import { parseQuotationDeliverables } from '@/lib/services/postProductionSyncService';
 import { getDisambiguatedClientName } from '@/lib/name-disambiguation';
+import { withLeadBookingLock } from '@/lib/lead-booking-lock';
 import { getRoleShortCode, parseRoleAndNumber, formatRoleWithNumber, isRoleMatching } from '@/lib/workspace-settings';
 
 export interface ExtractedQuotationFinancials {
@@ -1591,26 +1592,43 @@ export async function syncBookedLeadOrFinalQuotation({
         updated_at: now
       };
 
-      if (existingWsClient?.id) {
-        workspaceClientId = existingWsClient.id;
-        await supabaseClient
-          .from('workspace_clients')
-          .update(wsClientPayload)
-          .eq('id', workspaceClientId);
-      } else if (canCreateCards) {
-        // Disambiguate name so multiple clients with the same name are segregated
-        const disambiguatedClientName = await getDisambiguatedClientName(supabaseClient, workspaceId, coupleName.trim());
-        const { data: newWsClient } = await supabaseClient
-          .from('workspace_clients')
-          .insert({
-            ...wsClientPayload,
-            name: disambiguatedClientName,
-            created_at: now
-          })
-          .select('id')
-          .single();
-        workspaceClientId = newWsClient?.id || null;
-      }
+      // Serialize workspace_clients upsert per leadId + fresh race re-check to prevent "(2)" duplicates!
+      await withLeadBookingLock(leadId, async () => {
+        if (!existingWsClient?.id && leadId) {
+          const { data: raceRecheck } = await supabaseClient
+            .from('workspace_clients')
+            .select('id, name')
+            .eq('lead_id', leadId)
+            .or(`workspace_id.eq.${workspaceId},user_id.eq.${workspaceId}`)
+            .is('deleted_at', null)
+            .order('created_at', { ascending: true })
+            .limit(1);
+          if (raceRecheck && raceRecheck.length > 0) {
+            existingWsClient = { ...(existingWsClient || {}), id: raceRecheck[0].id };
+          }
+        }
+
+        if (existingWsClient?.id) {
+          workspaceClientId = existingWsClient.id;
+          await supabaseClient
+            .from('workspace_clients')
+            .update(wsClientPayload)
+            .eq('id', workspaceClientId);
+        } else if (canCreateCards) {
+          // Disambiguate name so multiple genuinely different clients with the same name are segregated
+          const disambiguatedClientName = await getDisambiguatedClientName(supabaseClient, workspaceId, coupleName.trim());
+          const { data: newWsClient } = await supabaseClient
+            .from('workspace_clients')
+            .insert({
+              ...wsClientPayload,
+              name: disambiguatedClientName,
+              created_at: now
+            })
+            .select('id')
+            .single();
+          workspaceClientId = newWsClient?.id || null;
+        }
+      });
 
       // 5–9. Execute ALL 5 Module Syncs CONCURRENTLY!
       const parsedDeliverables = (workspaceId && finalDoc?.content_json && (workspaceClientId || leadId))
