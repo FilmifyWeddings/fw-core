@@ -68,12 +68,15 @@ fi
 echo "Freeing memory before building application..."
 pm2 stop baileys-worker 2>/dev/null || true
 pm2 stop fw-staging 2>/dev/null || true
-# Temporarily scale fw-core to 1 worker during build (keeps site online with zero downtime while freeing ~550MB RAM)
+# Temporarily scale fw-core to 1 worker & reload to release accumulated heap (~650MB freed with zero downtime)
 pm2 scale fw-core 1 2>/dev/null || true
+pm2 reload fw-core 2>/dev/null || true
 pkill -9 -f 'processChild.js' 2>/dev/null || true
 pkill -9 -f 'next build' 2>/dev/null || true
 pkill -9 -f 'next-build' 2>/dev/null || true
 rm -f /var/www/fw-core/.next/lock* 2>/dev/null || true
+# Purge multi-GB webpack packfile cache so next build never spikes native buffer RSS
+rm -rf /var/www/fw-core/.next/cache/webpack 2>/dev/null || true
 rm -rf /var/www/fw-core/node_modules/.es-abstract*
 
 # Ensure at least 4GB swap space exists so Linux kernel never OOM-kills next build
@@ -101,9 +104,13 @@ fi
 # Drop cached memory & tune swappiness so kernel swaps idle pages instead of OOM-killing build traces
 sysctl -w vm.swappiness=60 2>/dev/null || true
 sync && echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+echo "=== Memory & Disk Headroom Before Build ==="
+free -m || true
+df -h / || true
 
-LOW_MEM=1 NEXT_CPU_COUNT=1 NODE_OPTIONS="--max-old-space-size=2560" npm run build || {
-  echo "❌ Next.js build failed! Aborting deployment without restarting PM2..."
+LOW_MEM=1 NEXT_CPU_COUNT=1 NODE_OPTIONS="--max-old-space-size=2048" npm run build || {
+  echo "❌ Next.js build failed! Restarting baileys-worker and aborting deployment without restarting fw-core..."
+  pm2 start ecosystem.config.js --only "baileys-worker" --update-env 2>/dev/null || pm2 restart baileys-worker 2>/dev/null || true
   exit 1
 }
 

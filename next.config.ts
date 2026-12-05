@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
       '@': path.resolve(__dirname, 'src'),
     };
 
+    if (process.env.LOW_MEM === '1') {
+      config.cache = false;
+    }
+
     config.plugins.push({
       apply: (compiler: any) => {
         compiler.hooks.afterEmit.tap('EnsureProxyNftJson', () => {
@@ -42,7 +46,9 @@ const nextConfig: NextConfig = {
   // 3. Static Page Generation Fast karne ke liye (Static bailout / skip heavy prerender)
   experimental: {
     // Prevent memory exhaustion on VPS
-    ...(process.env.LOW_MEM || process.env.NEXT_CPU_COUNT === '1' || process.env.CI || process.env.NODE_ENV === 'production' ? { cpus: 1 } : {}),
+    ...(process.env.LOW_MEM || process.env.NEXT_CPU_COUNT === '1' || process.env.CI || process.env.NODE_ENV === 'production'
+      ? { cpus: 1, webpackMemoryOptimizations: true }
+      : {}),
     optimizePackageImports: ['lucide-react', 'framer-motion', '@xyflow/react', 'recharts', 'gsap'],
     serverActions: {
       bodySizeLimit: '100mb',
