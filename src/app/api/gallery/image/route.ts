@@ -6,6 +6,8 @@ export const dynamic = 'force-dynamic';
 
 // In-memory key alias cache so fallback path lookups never repeat multiple S3 GetObject calls
 const resolvedKeyAliasCache = new Map<string, string>();
+// Short-lived negative cache (60s) so missing keys never spam 12x Backblaze Class B GetObject calls
+const notFoundKeyCache = new Map<string, number>();
 
 /**
  * Immortal High-Performance Image Streaming Reverse-Proxy
@@ -38,11 +40,19 @@ export async function GET(req: NextRequest) {
       cleanKey = cleanKey.substring(0, hashIdx);
     }
 
+    const notFoundTs = notFoundKeyCache.get(cleanKey);
+    if (notFoundTs && Date.now() - notFoundTs < 60_000) {
+      return new NextResponse('Image not found', { status: 404 });
+    }
+
+    const ifNoneMatch = req.headers.get('if-none-match') || undefined;
+
     // Fetch S3 object helper
     const fetchS3Object = async (targetKey: string) => {
       const cmd = new GetObjectCommand({
         Bucket: B2_GALLERY_BUCKET_NAME,
         Key: targetKey,
+        ...(ifNoneMatch ? { IfNoneMatch: ifNoneMatch } : {}),
       });
       return await galleryB2Client.send(cmd);
     };
@@ -52,6 +62,17 @@ export async function GET(req: NextRequest) {
     try {
       s3Response = await fetchS3Object(cachedActualKey || cleanKey);
     } catch (err: any) {
+      if (err?.$metadata?.httpStatusCode === 304) {
+        return new NextResponse(null, {
+          status: 304,
+          headers: {
+            ...(ifNoneMatch ? { ETag: ifNoneMatch } : {}),
+            'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
+            'CDN-Cache-Control': 'public, max-age=31536000, immutable',
+            'Cloudflare-CDN-Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        });
+      }
       // Build candidate keys to handle any path format variation (gallery vs workspaces vs galleries, thumb vs thumbs)
       const candidates: string[] = [];
 
@@ -90,7 +111,8 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      for (const altKey of candidates) {
+      const uniqueCandidates = Array.from(new Set(candidates)).filter((k) => k !== cleanKey && k !== cachedActualKey);
+      for (const altKey of uniqueCandidates) {
         try {
           s3Response = await fetchS3Object(altKey);
           if (s3Response && s3Response.Body) {
@@ -98,7 +120,19 @@ export async function GET(req: NextRequest) {
             resolvedKeyAliasCache.set(cleanKey, altKey);
             break;
           }
-        } catch (_) {}
+        } catch (altErr: any) {
+          if (altErr?.$metadata?.httpStatusCode === 304) {
+            return new NextResponse(null, {
+              status: 304,
+              headers: {
+                ...(ifNoneMatch ? { ETag: ifNoneMatch } : {}),
+                'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
+                'CDN-Cache-Control': 'public, max-age=31536000, immutable',
+                'Cloudflare-CDN-Cache-Control': 'public, max-age=31536000, immutable',
+              },
+            });
+          }
+        }
       }
     }
 
@@ -108,6 +142,8 @@ export async function GET(req: NextRequest) {
         const signedUrl = await getGalleryPresignedDownloadUrl(cleanKey, 7200);
         return NextResponse.redirect(signedUrl, { status: 307 });
       } catch (_) {
+        if (notFoundKeyCache.size > 2000) notFoundKeyCache.clear();
+        notFoundKeyCache.set(cleanKey, Date.now());
         return new NextResponse('Image not found', { status: 404 });
       }
     }

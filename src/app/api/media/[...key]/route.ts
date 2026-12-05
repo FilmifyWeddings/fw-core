@@ -36,7 +36,10 @@ export async function GET(
     const stream = (response.Body as any).transformToWebStream();
     const headers = new Headers();
     headers.set('Content-Type', response.ContentType || 'image/webp');
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
+    headers.set('CDN-Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cloudflare-CDN-Cache-Control', 'public, max-age=31536000, immutable');
+    if (response.ETag) headers.set('ETag', response.ETag);
     if (response.ContentLength) {
       headers.set('Content-Length', response.ContentLength.toString());
     }
@@ -76,7 +79,10 @@ export async function HEAD(
 
     const headers = new Headers();
     headers.set('Content-Type', response.ContentType || 'image/webp');
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
+    headers.set('CDN-Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cloudflare-CDN-Cache-Control', 'public, max-age=31536000, immutable');
+    if (response.ETag) headers.set('ETag', response.ETag);
     if (response.ContentLength) {
       headers.set('Content-Length', response.ContentLength.toString());
     }

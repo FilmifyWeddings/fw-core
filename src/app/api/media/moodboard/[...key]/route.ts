@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ key: string[] }> | { key: string[] } }
+  req: NextRequest,
+  { params }: { params: Promise<{ key: string[] }> }
 ) {
   try {
     const resolved = await params;
@@ -15,6 +15,20 @@ export async function GET(
 
     if (!objectKey || objectKey.includes('..') || !objectKey.startsWith('moodboards/')) {
       return NextResponse.json({ error: 'Forbidden media path' }, { status: 403 });
+    }
+
+    const etag = `"mb-${Buffer.from(objectKey).toString('base64url').slice(0, 24)}"`;
+    const ifNoneMatch = req.headers.get('if-none-match');
+    if (ifNoneMatch && (ifNoneMatch === etag || ifNoneMatch === '*')) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
+          'CDN-Cache-Control': 'public, max-age=31536000, immutable',
+          'Cloudflare-CDN-Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
     }
 
     const result = await getMoodboardFromB2(objectKey);
@@ -27,7 +41,10 @@ export async function GET(
       headers: {
         'Content-Type': result.contentType || 'image/webp',
         'Content-Length': String(result.buffer.byteLength),
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        ETag: etag,
+        'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
+        'CDN-Cache-Control': 'public, max-age=31536000, immutable',
+        'Cloudflare-CDN-Cache-Control': 'public, max-age=31536000, immutable',
         'Access-Control-Allow-Origin': '*',
         'Cross-Origin-Resource-Policy': 'cross-origin',
       },

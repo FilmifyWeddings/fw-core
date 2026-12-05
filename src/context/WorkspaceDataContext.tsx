@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getFastAccessToken } from '@/lib/client-auth-fetch';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
 import { 
   WorkspaceEventType, 
@@ -59,22 +60,23 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
 
   const initialLoadDone = useRef(false);
   const lastFetchedAt = useRef<number>(0);
+  const inFlightAllRef = useRef<Promise<void> | null>(null);
   const STALE_TIME = 1000 * 60 * 5; // 5 minutes cache
 
   // 1. Fetch Members & Isolated Rates (Parallelized & Slim Column Selection — avoids 763KB avatar/blob payloads on every route)
   const loadMembersCatalog = useCallback(async (targetWs: string) => {
     if (!targetWs) return;
     try {
-      const [ratesMap, { data: { session } }] = await Promise.all([
+      const [ratesMap, token] = await Promise.all([
         fetchWorkspaceMemberRatesMap(targetWs),
-        supabase.auth.getSession()
+        getFastAccessToken()
       ]);
 
       setMemberRatesMap(ratesMap || {});
 
       const [apiRes, fwRes] = await Promise.all([
         fetch(`/api/workspace/members?workspace_id=${targetWs}`, {
-          headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
         }).then(r => r.json()).catch(() => null),
         Promise.resolve(
           supabase
@@ -176,18 +178,28 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
     }
 
     if (catalog === 'all') {
+      if (inFlightAllRef.current) {
+        return inFlightAllRef.current;
+      }
       // keepPreviousData: only set full blocking loading state on true cold starts
       if (workspaceMembers.length === 0) {
         setLoading(true);
       }
-      await Promise.all([
+      const run = Promise.all([
         loadMembersCatalog(effectiveWsId),
         loadRolesCatalog(effectiveWsId),
         loadEventTypesCatalog(effectiveWsId),
         loadSettingsCatalog(effectiveWsId),
-      ]);
-      lastFetchedAt.current = Date.now();
-      setLoading(false);
+      ])
+        .then(() => {
+          lastFetchedAt.current = Date.now();
+        })
+        .finally(() => {
+          setLoading(false);
+          inFlightAllRef.current = null;
+        });
+      inFlightAllRef.current = run;
+      await run;
     } else if (catalog === 'members') {
       await loadMembersCatalog(effectiveWsId);
     } else if (catalog === 'roles') {
@@ -199,11 +211,12 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
     }
   }, [effectiveWsId, workspaceMembers.length, loadMembersCatalog, loadRolesCatalog, loadEventTypesCatalog, loadSettingsCatalog]);
 
-  // Hydrate cached catalog from sessionStorage for 0ms navigation
+  // Hydrate cached catalog from localStorage (shared across all Chrome tabs) or sessionStorage for 0ms multi-tab open
   useEffect(() => {
     if (!effectiveWsId || typeof window === 'undefined') return;
     try {
-      const cached = sessionStorage.getItem(`sc_ws_catalog_v1_${effectiveWsId}`);
+      const cacheKey = `sc_ws_catalog_v1_${effectiveWsId}`;
+      const cached = localStorage.getItem(cacheKey) || sessionStorage.getItem(cacheKey);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed && Date.now() - (parsed.ts || 0) < STALE_TIME) {
@@ -274,17 +287,17 @@ export function WorkspaceDataProvider({ children }: { children: React.ReactNode 
         ...m,
         avatar_url: typeof m.avatar_url === 'string' && m.avatar_url.length > 512 ? '' : (m.avatar_url || ''),
       }));
-      sessionStorage.setItem(
-        `sc_ws_catalog_v1_${effectiveWsId}`,
-        JSON.stringify({
-          ts: Date.now(),
-          workspaceMembers: slimMembers,
-          crewRoles,
-          eventTypes,
-          quotationSettings,
-          memberRatesMap,
-        })
-      );
+      const payloadStr = JSON.stringify({
+        ts: Date.now(),
+        workspaceMembers: slimMembers,
+        crewRoles,
+        eventTypes,
+        quotationSettings,
+        memberRatesMap,
+      });
+      const cacheKey = `sc_ws_catalog_v1_${effectiveWsId}`;
+      sessionStorage.setItem(cacheKey, payloadStr);
+      localStorage.setItem(cacheKey, payloadStr);
     } catch (_) {}
   }, [effectiveWsId, loading, workspaceMembers, crewRoles, eventTypes, quotationSettings, memberRatesMap]);
 
