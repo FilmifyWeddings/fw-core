@@ -152,6 +152,8 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
   });
 
   const hasFetchedRef = useRef(false);
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+  const lastRefreshedAtRef = useRef<number>(0);
 
   // 0ms Optimistic LocalStorage Hydration: Eliminates empty screen / blocking spinner on repeat visits
   useEffect(() => {
@@ -187,10 +189,14 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
 
   const refreshContext = useCallback(async (force = false) => {
     if (!force && hasFetchedRef.current) return;
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current;
+    }
     hasFetchedRef.current = true;
 
-    try {
-      setIsSessionRefreshing(true);
+    const runRefresh = async () => {
+      try {
+        setIsSessionRefreshing(true);
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.user) {
         // 🛡️ CRITICAL MOBILE HYDRATION GUARD: Never wipe active workspace on sleep-wake or token refresh!
@@ -284,7 +290,14 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
         console.warn('[BhamstraContext] my-workspaces API fallback:', wsApiErr);
       }
 
-      setAvailableWorkspaces(workspaceList);
+      setAvailableWorkspaces(prev => {
+        try {
+          if (prev.length === workspaceList.length && JSON.stringify(prev) === JSON.stringify(workspaceList)) {
+            return prev;
+          }
+        } catch (_) {}
+        return workspaceList;
+      });
 
       // 3. Determine Active Workspace from URL param, localStorage or cookies
       let savedWsId: string | null = null;
@@ -329,12 +342,20 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
         themeColor: '#f97316',
         pinLockEnabled: false,
       });
+      lastRefreshedAtRef.current = Date.now();
 
     } catch (err) {
       console.error('[BhamstraContext] Refresh error:', err);
     } finally {
       setLoading(false);
+      setIsSessionRefreshing(false);
+      inFlightRefreshRef.current = null;
     }
+    };
+
+    const p = runRefresh();
+    inFlightRefreshRef.current = p;
+    return p;
   }, []);
 
   useEffect(() => {
@@ -402,6 +423,10 @@ export function BhamstraProvider({ children }: { children: React.ReactNode }) {
             localStorage.setItem('sc_user_id', session.user.id);
             if (session.user.email) localStorage.setItem('sc_user_email', session.user.email);
             window.dispatchEvent(new CustomEvent('sc_session_refreshed', { detail: session }));
+          }
+          // Skip redundant SIGNED_IN boot storm if context already refreshed within last 4 seconds
+          if (event === 'SIGNED_IN' && Date.now() - lastRefreshedAtRef.current < 4000) {
+            return;
           }
           refreshContext(true);
         }

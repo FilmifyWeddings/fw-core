@@ -805,6 +805,7 @@ export async function proxy(request: NextRequest) {
         pathname.startsWith('/api/fonts') ||
         pathname.startsWith('/api/gallery') ||
         pathname.startsWith('/api/moodboard') ||
+        pathname.startsWith('/api/upload/moodboard') ||
         pathname.startsWith('/api/quotations/response') ||
         pathname.startsWith('/api/review') ||
         pathname.startsWith('/api/vendors') ||
@@ -847,6 +848,6 @@ export const config = {
      * - api/media (direct media streaming)
      * - public folder files (.svg, .png, .jpg, .ico)
      */
-    '/((?!_next/static|_next/image|favicon.ico|api/whatsapp/templates/upload|api/whatsapp/templates/delete-media|api/media|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|ttf|eot)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/whatsapp/templates/upload|api/whatsapp/templates/delete-media|api/media|api/gallery/image|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|woff|woff2|ttf|eot)$).*)',
   ],
 };

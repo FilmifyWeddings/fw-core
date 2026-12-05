@@ -3,7 +3,7 @@ import OperationsAnalyticsTab from './components/OperationsAnalyticsTab';
 import TeamManagerFilterDrawer, { UnifiedFilterState } from './components/TeamManagerFilterDrawer';
 import { resolveEventCrewVisibility } from '@/lib/permissions/rbacRules';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { 
   Users, UsersRound, Calendar, Calendar as CalendarIcon, List, Plus, Trash2, RotateCcw, Check, X, 
@@ -16,6 +16,7 @@ import StudioCoreLiquidLoader from '@/components/ui/StudioCoreLiquidLoader';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
+import { authFetch } from '@/lib/client-auth-fetch';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
 import { FWProject, FWSubEvent, FWTeamMember, FWAssignment } from '@/types';
 import { getMemberDisplayRole, resolveSubEventAssignments, matchDateQuery, isDateSearchQuery, handleUpdateBookingPM } from '@/lib/team-helpers';
@@ -43,6 +44,85 @@ let memCachedTMProjects: FWProject[] = [];
 let memCachedTMTeamMembers: FWTeamMember[] = [];
 const memCachedTMProjectsMap: Record<string, FWProject[]> = {};
 const memCachedTMTeamMembersMap: Record<string, FWTeamMember[]> = {};
+const lastWrittenLsJsonMap: Record<string, string> = {};
+
+// Zero-dependency IndexedDB cache (bypasses 5MB localStorage QuotaExceededError on large studios)
+const TM_IDB_NAME = 'sc_team_events_cache_v1';
+const TM_IDB_STORE = 'snapshots';
+
+function openTmIdb(): Promise<IDBDatabase | null> {
+  if (typeof window === 'undefined' || !window.indexedDB) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(TM_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(TM_IDB_STORE)) {
+          db.createObjectStore(TM_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function readTmIdbSnapshot(key: string): Promise<any | null> {
+  const db = await openTmIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(TM_IDB_STORE, 'readonly');
+      const req = tx.objectStore(TM_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function writeTmIdbSnapshot(key: string, value: any): Promise<void> {
+  const db = await openTmIdb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(TM_IDB_STORE, 'readwrite');
+      tx.objectStore(TM_IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+function slimMemberAvatar<T extends Record<string, any>>(m: T): T {
+  if (!m || typeof m !== 'object') return m;
+  if (typeof m.avatar_url === 'string' && m.avatar_url.startsWith('data:') && m.avatar_url.length > 512) {
+    return { ...m, avatar_url: '' };
+  }
+  return m;
+}
+
+function slimProjectsForStorage(list: any[]): any[] {
+  return (list || []).map((p: any) => ({
+    ...p,
+    fw_sub_events: Array.isArray(p.fw_sub_events)
+      ? p.fw_sub_events.map((se: any) => ({
+          ...se,
+          fw_assignments: Array.isArray(se.fw_assignments)
+            ? se.fw_assignments.map((a: any) => ({
+                ...a,
+                fw_team_members: a?.fw_team_members ? slimMemberAvatar(a.fw_team_members) : a?.fw_team_members,
+              }))
+            : se.fw_assignments,
+        }))
+      : p.fw_sub_events,
+  }));
+}
 
 // 1. Deterministic Client Gradient Consistency based on Project ID / Name Hash
 const getGradientByProjectId = (id: string) => {
@@ -124,6 +204,22 @@ export default function TeamManagerPage() {
             memCachedTMTeamMembers = parsed;
             setTeamMembers(parsed);
           }
+        }
+        // Fallback to high-capacity IndexedDB snapshot (<15ms) if localStorage was evicted or exceeded 5MB
+        if (!storedP && activeUid) {
+          readTmIdbSnapshot(`tm_${activeUid}`).then((snap) => {
+            if (snap && Array.isArray(snap.projects) && snap.projects.length > 0) {
+              memCachedTMProjects = snap.projects;
+              memCachedTMProjectsMap[activeUid] = snap.projects;
+              setProjects((prev) => (prev.length > 0 ? prev : snap.projects));
+              setLoading(false);
+            }
+            if (snap && Array.isArray(snap.members) && snap.members.length > 0) {
+              memCachedTMTeamMembers = snap.members;
+              memCachedTMTeamMembersMap[activeUid] = snap.members;
+              setTeamMembers((prev) => (prev.length > 0 ? prev : snap.members));
+            }
+          }).catch(() => {});
         }
       } catch (_) {}
     }
@@ -381,6 +477,13 @@ export default function TeamManagerPage() {
     return () => window.removeEventListener('team_finance_updated', handleFinanceUpdated);
   }, [teamMembers]);
 
+  // Lazy load team financial summaries ONLY when Finance Drawer is actually opened
+  useEffect(() => {
+    if (isFinanceDrawerOpen && teamMembers.length > 0 && Object.keys(memberFinancials).length === 0) {
+      loadFinancialSummaries(teamMembers);
+    }
+  }, [isFinanceDrawerOpen, teamMembers, memberFinancials]);
+
   // Real-time synchronization of crew roles & event types from Central Cache
   useEffect(() => {
     if (globalCrewRoles && globalCrewRoles.length > 0) {
@@ -509,366 +612,449 @@ export default function TeamManagerPage() {
     };
   }, [activeDropdownId]);
 
+  const inFlightFetchMapRef = useRef<Record<string, Promise<void>>>({});
+  const workspacesKey = useMemo(
+    () => availableWorkspaces.map((w) => `${w.workspaceId}:${(w as any).studioSlug || ''}:${w.memberId || ''}`).join('|'),
+    [availableWorkspaces]
+  );
+
   // ─────────────────────────────────────────────────────────────
-  // DATA FETCHING & HYDRATION FROM SUPABASE (RELATIONAL SCHEMAS + WORKSPACE ISOLATION)
+  // DATA FETCHING & HYDRATION FROM SUPABASE (COALESCED SERVER BUNDLE + MULTI-TAB SAFE)
   // ─────────────────────────────────────────────────────────────
-  const fetchAllData = async (targetUid?: string, silent: boolean = false) => {
-    const hasData = (projects.length > 0) || (memCachedTMProjects.length > 0);
-    if (!silent && !hasData) setLoading(true);
-    setError(null);
-    const uid = targetUid !== undefined ? targetUid : (workspaceId || currentUserId);
+  const fetchAllData = async (targetUid?: string, silent: boolean = false, forceFresh: boolean = true) => {
+    const cleanTargetUid = typeof targetUid === 'string' ? targetUid : undefined;
+    const uid = cleanTargetUid !== undefined ? cleanTargetUid : (workspaceId || currentUserId || userId || '');
+    if (!uid) return;
 
-    const isAllStudios = uid === 'all' || workspaceId === 'all';
-    const partnerWorkspaces = availableWorkspaces.filter(w => !w.isOwner && w.workspaceId !== 'all');
-    const partnerOwnerIds = partnerWorkspaces.map(w => w.workspaceId).filter(Boolean);
-    const targetOwnerIds = isAllStudios
-      ? (partnerOwnerIds.length > 0 ? partnerOwnerIds : availableWorkspaces.filter(w => w.workspaceId !== 'all').map(w => w.workspaceId))
-      : (uid && uid !== 'all' ? [uid] : []);
-
-    const studioNameMap = new Map<string, string>();
-    availableWorkspaces.forEach(w => {
-      if (w.workspaceId && w.workspaceId !== 'all') {
-        studioNameMap.set(w.workspaceId, w.studioName);
-      }
-    });
-
-    // Hydrate per-studio permission matrix map for dynamic RBAC evaluation
-    const permMap = new Map<string, any>();
-    availableWorkspaces.forEach(w => {
-      if (w.workspaceId && w.workspaceId !== 'all') {
-        if (w.isOwner) {
-          permMap.set(w.workspaceId, {
-            owner_id: w.workspaceId,
-            team_manager_access: 'ALL_MANAGE',
-          });
-        } else if (w.permissions) {
-          permMap.set(w.workspaceId, {
-            owner_id: w.workspaceId,
-            member_id: w.memberId,
-            ...w.permissions,
-          });
-        }
-      }
-    });
-
-    try {
-      const memberIds = availableWorkspaces.map(w => w.memberId).filter(Boolean);
-      if (memberIds.length > 0) {
-        const { data: memberPermissions } = await supabase
-          .from('studio_member_permissions')
-          .select('*')
-          .in('member_id', memberIds);
-
-        if (memberPermissions && memberPermissions.length > 0) {
-          memberPermissions.forEach((p: any) => {
-            permMap.set(p.owner_id, p);
-          });
-        }
-      }
-    } catch (e) {
-      console.warn('[TeamManager] studio_member_permissions fetch warning:', e);
+    const dedupeKey = `${uid}_${forceFresh ? 'fresh' : 'swr'}`;
+    if (inFlightFetchMapRef.current[dedupeKey] !== undefined) {
+      return inFlightFetchMapRef.current[dedupeKey];
     }
 
-    setStudioPermissionsMap(permMap);
+    const runFetch = async () => {
+      const hasData = (projects.length > 0) || (memCachedTMProjects.length > 0) || ((memCachedTMProjectsMap[uid]?.length || 0) > 0);
+      if (!silent && !hasData) setLoading(true);
+      setError(null);
 
-    try {
-      // 1. Prepare independent queries for parallel execution (Sub-300ms ultra-fast cold load)
-      const combinedMembers: FWTeamMember[] = [];
+      const isAllStudios = uid === 'all' || workspaceId === 'all';
+      const partnerWorkspaces = availableWorkspaces.filter(w => !w.isOwner && w.workspaceId !== 'all');
+      const partnerOwnerIds = partnerWorkspaces.map(w => w.workspaceId).filter(Boolean);
+      const targetOwnerIds = isAllStudios
+        ? (partnerOwnerIds.length > 0 ? partnerOwnerIds : availableWorkspaces.filter(w => w.workspaceId !== 'all').map(w => w.workspaceId))
+        : (uid && uid !== 'all' ? [uid] : []);
 
-      let membersQuery = supabase
-        .from('fw_team_members')
-        .select('id, user_id, name, email, phone_number, country_code, primary_role, roles, role_code, member_types, primary_type, default_daily_rate, payout_frequency, default_currency, is_active, is_sales_person, avatar_url')
-        .order('name', { ascending: true });
-
-      if (isAllStudios) {
-        if (targetOwnerIds.length > 0) {
-          membersQuery = membersQuery.in('user_id', targetOwnerIds);
+      const studioNameMap = new Map<string, string>();
+      availableWorkspaces.forEach(w => {
+        if (w.workspaceId && w.workspaceId !== 'all') {
+          studioNameMap.set(w.workspaceId, w.studioName);
         }
-      } else if (uid && uid !== 'all') {
-        membersQuery = membersQuery.eq('user_id', uid);
-      }
-
-      let projectsQuery = supabase
-        .from('fw_projects')
-        .select(`
-          *,
-          fw_sub_events (
-            *,
-            fw_assignments (*)
-          )
-        `)
-        .neq('status', 'trash')
-        .order('created_at', { ascending: false });
-
-      if (isAllStudios) {
-        if (targetOwnerIds.length > 0) {
-          projectsQuery = projectsQuery.in('user_id', targetOwnerIds);
-        }
-      } else if (uid && uid !== 'all') {
-        projectsQuery = projectsQuery.eq('user_id', uid);
-      }
-
-      let clientsQuery = supabase
-        .from('workspace_clients')
-        .select('id, name, project_manager_id, project_manager_name, notes');
-      if (isAllStudios) {
-        if (targetOwnerIds.length > 0) {
-          clientsQuery = clientsQuery.in('user_id', targetOwnerIds);
-        }
-      } else if (uid && uid !== 'all') {
-        clientsQuery = clientsQuery.eq('user_id', uid);
-      }
-
-      const fetchMembersApi = async () => {
-        if (!isAllStudios && uid && uid !== 'all') {
-          try {
-            const { data: { session } } = await supabase.auth.getSession();
-            const token = session?.access_token;
-            const res = await fetch(`/api/workspace/members?workspace_id=${uid}`, {
-              headers: token ? { Authorization: `Bearer ${token}` } : {},
-            });
-            const json = await res.json();
-            return (json.success && Array.isArray(json.members)) ? json.members : [];
-          } catch (_) {}
-        }
-        return [];
-      };
-
-      // ⚡ EXECUTE ALL 5 QUERIES CONCURRENTLY (Zero-Waterfall Parallel Pipeline)
-      const [
-        wsRatesMap,
-        workspaceMembersList,
-        { data: membersData, error: membersErr },
-        { data: projectsData, error: projectsErr },
-        { data: clientsData, error: clientsErr }
-      ] = await Promise.all([
-        fetchWorkspaceMemberRatesMap(uid).catch(() => ({})),
-        fetchMembersApi(),
-        membersQuery,
-        projectsQuery,
-        clientsQuery
-      ]);
-
-      if (membersErr) console.warn('[TeamManager] fw_team_members error:', membersErr.message);
-      let resolvedProjects = projectsData;
-      if (projectsErr || !resolvedProjects || resolvedProjects.length === 0) {
-        if (projectsErr) console.warn('[TeamManager] fw_projects client query error:', projectsErr.message);
-        try {
-          const { data: { session: projSession } } = await supabase.auth.getSession();
-          const pToken = projSession?.access_token;
-          const apiRes = await fetch(`/api/workspace/projects?workspace_id=${uid}`, {
-            headers: pToken ? { Authorization: `Bearer ${pToken}` } : {},
-          });
-          if (apiRes.ok) {
-            const apiJson = await apiRes.json();
-            if (apiJson.success && Array.isArray(apiJson.projects) && apiJson.projects.length > 0) {
-              resolvedProjects = apiJson.projects;
-              console.log('[TeamManager] Resilient server API loaded projects:', resolvedProjects?.length);
-            }
-          }
-        } catch (apiErr) {
-          console.warn('[TeamManager] Server projects API fallback notice:', apiErr);
-        }
-
-        if (!resolvedProjects || resolvedProjects.length === 0) {
-          const fallbackCached = (uid ? memCachedTMProjectsMap[uid] : null) || memCachedTMProjects;
-          if (fallbackCached && fallbackCached.length > 0) {
-            resolvedProjects = fallbackCached;
-          }
-        }
-      }
-      if (clientsErr) console.warn('[TeamManager] workspace_clients fetch warning for PM hydration:', clientsErr.message);
-
-      // Populate workspace_members
-      if (Array.isArray(workspaceMembersList)) {
-        workspaceMembersList.forEach((m: any) => {
-          const calculatedRate = (wsRatesMap && (wsRatesMap as any)[m.id] != null) 
-            ? (wsRatesMap as any)[m.id] 
-            : (Number(m.default_daily_rate) || Number(m.daily_rate) || 0);
-
-          combinedMembers.push({
-            id: m.id,
-            user_id: uid,
-            name: m.name || 'Team Member',
-            primary_role: m.primary_role || 'Crew',
-            phone_number: m.phone || '',
-            email: m.email || '',
-            avatar_url: m.avatar_url || '',
-            default_daily_rate: calculatedRate,
-            default_currency: m.default_currency || 'INR',
-            is_active: m.status === 'ACTIVE'
-          });
-        });
-      }
-
-      // Populate fw_team_members
-      if (membersData && membersData.length > 0) {
-        membersData.forEach((f: any) => {
-          const calculatedRate = (wsRatesMap && (wsRatesMap as any)[f.id] != null)
-            ? (wsRatesMap as any)[f.id]
-            : (Number(f.default_daily_rate) || 0);
-
-          const existingIdx = combinedMembers.findIndex(
-            c => c.id === f.id || c.name.toLowerCase() === f.name.toLowerCase() || (f.email && c.email?.toLowerCase() === f.email.toLowerCase())
-          );
-          if (existingIdx >= 0) {
-            if (!combinedMembers[existingIdx].default_daily_rate && calculatedRate > 0) {
-              combinedMembers[existingIdx].default_daily_rate = calculatedRate;
-            }
-          } else {
-            combinedMembers.push({
-              ...f,
-              default_daily_rate: calculatedRate,
-              default_currency: f.default_currency || 'INR'
-            });
-          }
-        });
-      }
-
-      setTeamMembers(combinedMembers);
-      loadFinancialSummaries(combinedMembers);
-
-      const clientsForHydration: any[] = clientsData || [];
-
-      let projectsDataToSet: any[] = (resolvedProjects || []).map((proj: any) => {
-        let pmId = proj.project_manager_id || null;
-        let pmName = proj.project_manager_name || null;
-        let matchedClientId = proj.client_id || null;
-
-        // Query Hydration Fallback: If project_manager_id is null, look up workspace_clients
-        if (!pmId || !pmName) {
-          const matchedClient = clientsForHydration.find(c =>
-            (proj.client_id && c.id === proj.client_id) ||
-            (proj.client_name && c.name && c.name.trim().toLowerCase() === proj.client_name.trim().toLowerCase())
-          );
-
-          if (matchedClient) {
-            if (!matchedClientId) matchedClientId = matchedClient.id;
-            let clientPmId = matchedClient.project_manager_id || null;
-            let clientPmName = matchedClient.project_manager_name || null;
-            if (!clientPmId && matchedClient.notes) {
-              try {
-                const ext = parseClientExtended(matchedClient);
-                clientPmId = ext.project_manager_id || null;
-                clientPmName = ext.project_manager_name || null;
-              } catch (e) {}
-            }
-            if (clientPmId && !pmId) pmId = clientPmId;
-            if (clientPmName && !pmName) pmName = clientPmName;
-          }
-        }
-
-        return {
-          ...proj,
-          client_id: matchedClientId,
-          project_manager_id: pmId,
-          project_manager_name: pmName,
-          studio_name: studioNameMap.get(proj.user_id) || proj.studio_name || '',
-          fw_sub_events: (() => {
-            const seen = new Set<string>();
-            return (proj.fw_sub_events || [])
-              .filter((se: any) => {
-                const normTitle = (se.event_title || se.name || '').trim().toLowerCase();
-                const dateStr = se.event_date || '';
-                const key = `${normTitle}_${dateStr}`;
-                if (seen.has(key)) return false;
-                seen.add(key);
-                return true;
-              })
-              .map((se: any) => ({
-                ...se,
-                fw_assignments: (se.fw_assignments || []).map((a: any) => {
-                  const cleanAssigneeName = String(a.assigned_member_name || a.clean_name || a.member_name || (a.fw_team_members as any)?.name || '').trim().toLowerCase();
-                  const isPlaceholder = !cleanAssigneeName || ['not fixed', 'tbd', 'unassigned', 'pending', 'date not fixed'].includes(cleanAssigneeName) || cleanAssigneeName.startsWith('not fixed');
-
-                  const matched = a.fw_team_members || (a.assigned_member_id 
-                    ? combinedMembers.find(m => m.id === a.assigned_member_id || (!isPlaceholder && m.name.trim().toLowerCase() === cleanAssigneeName)) 
-                    : (!isPlaceholder ? combinedMembers.find(m => m.name.trim().toLowerCase() === cleanAssigneeName) : null));
-                  return {
-                    ...a,
-                    fw_team_members: matched || a.fw_team_members || null
-                  };
-                })
-              }));
-          })()
-        };
       });
 
-      const { data: { session: authSessionCheck } } = await supabase.auth.getSession();
-      const currentAuthUid = authSessionCheck?.user?.id;
-      const isActualOwnerOfTarget = isOwner || (Boolean(currentAuthUid) && currentAuthUid === uid);
-
-      if (!isActualOwnerOfTarget && isAssignedCardOnly) {
-        const session = authSessionCheck;
-        const uEmail = (session?.user?.email || '').trim().toLowerCase();
-        const uName = (session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || '').trim().toLowerCase();
-        const uId = session?.user?.id;
-        const currentMemberId = activeWorkspace?.memberId;
-
-        const allKnownMemberIds = new Set(
-          availableWorkspaces.map(w => w.memberId).filter(Boolean)
-        );
-        if (currentMemberId) allKnownMemberIds.add(currentMemberId);
-
-        const isMemberMatch = (a: any) => {
-          if (a.assigned_member_id && allKnownMemberIds.has(a.assigned_member_id)) {
-            return true;
+      // Hydrate per-studio permission matrix map for dynamic RBAC evaluation
+      const permMap = new Map<string, any>();
+      availableWorkspaces.forEach(w => {
+        if (w.workspaceId && w.workspaceId !== 'all') {
+          if (w.isOwner) {
+            permMap.set(w.workspaceId, {
+              owner_id: w.workspaceId,
+              team_manager_access: 'ALL_MANAGE',
+            });
+          } else if (w.permissions) {
+            permMap.set(w.workspaceId, {
+              owner_id: w.workspaceId,
+              member_id: w.memberId,
+              ...w.permissions,
+            });
           }
-          if (a.member_id && allKnownMemberIds.has(a.member_id)) {
-            return true;
+        }
+      });
+
+      try {
+        const combinedMembers: FWTeamMember[] = [];
+        let wsRatesMap: Record<string, any> = {};
+        let workspaceMembersList: any[] = [];
+        let membersData: any[] | null = null;
+        let resolvedProjects: any[] | null = null;
+        let clientsData: any[] | null = null;
+        let resolvedAuthUid: string = userId || currentUserId || '';
+        let loadedFromBundle = false;
+
+        // ⚡ FAST PATH: Single coalesced SWR server bundle (eliminates 12 browser RLS queries & Chrome 6-conn bottleneck)
+        if (!isAllStudios && uid && uid !== 'all') {
+          try {
+            const bundleUrl = `/api/workspace/team-events?workspace_id=${encodeURIComponent(uid)}${forceFresh ? '&fresh=1' : ''}`;
+            const bundleRes = await authFetch(bundleUrl);
+            if (bundleRes.ok) {
+              const bundleJson = await bundleRes.json();
+              if (bundleJson?.success) {
+                loadedFromBundle = true;
+                wsRatesMap = bundleJson.ratesMap || {};
+                workspaceMembersList = Array.isArray(bundleJson.workspaceMembers) ? bundleJson.workspaceMembers : [];
+                membersData = Array.isArray(bundleJson.fwMembers) ? bundleJson.fwMembers : [];
+                resolvedProjects = Array.isArray(bundleJson.projects) ? bundleJson.projects : [];
+                clientsData = Array.isArray(bundleJson.clients) ? bundleJson.clients : [];
+                if (bundleJson.authUserId) resolvedAuthUid = bundleJson.authUserId;
+                if (Array.isArray(bundleJson.memberPermissions)) {
+                  bundleJson.memberPermissions.forEach((p: any) => {
+                    if (p?.owner_id) permMap.set(p.owner_id, p);
+                  });
+                }
+              }
+            }
+          } catch (bundleErr) {
+            console.warn('[TeamManager] Fast server bundle fallback to direct queries:', bundleErr);
           }
-          const mem = a.fw_team_members;
-          if (!mem) return false;
-          const mEmail = (mem.email || '').trim().toLowerCase();
-          const mName = (mem.name || '').trim().toLowerCase();
-          return (
-            (uEmail && mEmail === uEmail) ||
-            (uName && mName === uName) ||
-            mem.id === uId ||
-            mem.user_id === uId ||
-            mem.auth_user_id === uId ||
-            allKnownMemberIds.has(mem.id)
-          );
+        }
+
+        // Resilient fallback (used for consolidated 'all' studios view or if bundle endpoint unavailable)
+        if (!loadedFromBundle) {
+          try {
+            const memberIds = availableWorkspaces.map(w => w.memberId).filter(Boolean);
+            if (memberIds.length > 0) {
+              const { data: memberPermissions } = await supabase
+                .from('studio_member_permissions')
+                .select('*')
+                .in('member_id', memberIds);
+
+              if (memberPermissions && memberPermissions.length > 0) {
+                memberPermissions.forEach((p: any) => {
+                  permMap.set(p.owner_id, p);
+                });
+              }
+            }
+          } catch (e) {
+            console.warn('[TeamManager] studio_member_permissions fetch warning:', e);
+          }
+
+          let membersQuery = supabase
+            .from('fw_team_members')
+            .select('id, user_id, name, email, phone_number, country_code, primary_role, roles, role_code, member_types, primary_type, default_daily_rate, payout_frequency, default_currency, is_active, is_sales_person, avatar_url')
+            .order('name', { ascending: true });
+
+          if (isAllStudios) {
+            if (targetOwnerIds.length > 0) {
+              membersQuery = membersQuery.in('user_id', targetOwnerIds);
+            }
+          } else if (uid && uid !== 'all') {
+            membersQuery = membersQuery.eq('user_id', uid);
+          }
+
+          let projectsQuery = supabase
+            .from('fw_projects')
+            .select(`
+              *,
+              fw_sub_events (
+                *,
+                fw_assignments (*)
+              )
+            `)
+            .neq('status', 'trash')
+            .order('created_at', { ascending: false });
+
+          if (isAllStudios) {
+            if (targetOwnerIds.length > 0) {
+              projectsQuery = projectsQuery.in('user_id', targetOwnerIds);
+            }
+          } else if (uid && uid !== 'all') {
+            projectsQuery = projectsQuery.eq('user_id', uid);
+          }
+
+          let clientsQuery = supabase
+            .from('workspace_clients')
+            .select('id, name, project_manager_id, project_manager_name');
+          if (isAllStudios) {
+            if (targetOwnerIds.length > 0) {
+              clientsQuery = clientsQuery.in('user_id', targetOwnerIds);
+            }
+          } else if (uid && uid !== 'all') {
+            clientsQuery = clientsQuery.eq('user_id', uid);
+          }
+
+          const fetchMembersApi = async () => {
+            if (!isAllStudios && uid && uid !== 'all') {
+              try {
+                const res = await authFetch(`/api/workspace/members?workspace_id=${encodeURIComponent(uid)}`);
+                const json = await res.json();
+                return (json.success && Array.isArray(json.members)) ? json.members : [];
+              } catch (_) {}
+            }
+            return [];
+          };
+
+          const [
+            fbRatesMap,
+            fbWsMembersList,
+            { data: fbMembersData, error: membersErr },
+            { data: fbProjectsData, error: projectsErr },
+            { data: fbClientsData, error: clientsErr }
+          ] = await Promise.all([
+            fetchWorkspaceMemberRatesMap(uid).catch(() => ({})),
+            fetchMembersApi(),
+            membersQuery,
+            projectsQuery,
+            clientsQuery
+          ]);
+
+          wsRatesMap = fbRatesMap || {};
+          workspaceMembersList = fbWsMembersList || [];
+          membersData = fbMembersData;
+          resolvedProjects = fbProjectsData;
+          clientsData = fbClientsData;
+
+          if (membersErr) console.warn('[TeamManager] fw_team_members error:', membersErr.message);
+          if (projectsErr || !resolvedProjects || resolvedProjects.length === 0) {
+            if (projectsErr) console.warn('[TeamManager] fw_projects client query error:', projectsErr.message);
+            try {
+              const apiRes = await authFetch(`/api/workspace/projects?workspace_id=${encodeURIComponent(uid)}`);
+              if (apiRes.ok) {
+                const apiJson = await apiRes.json();
+                if (apiJson.success && Array.isArray(apiJson.projects) && apiJson.projects.length > 0) {
+                  resolvedProjects = apiJson.projects;
+                }
+              }
+            } catch (apiErr) {
+              console.warn('[TeamManager] Server projects API fallback notice:', apiErr);
+            }
+
+            if (!resolvedProjects || resolvedProjects.length === 0) {
+              const fallbackCached = (uid ? memCachedTMProjectsMap[uid] : null) || memCachedTMProjects;
+              if (fallbackCached && fallbackCached.length > 0) {
+                resolvedProjects = fallbackCached;
+              }
+            }
+          }
+          if (clientsErr) console.warn('[TeamManager] workspace_clients fetch warning for PM hydration:', clientsErr.message);
+        }
+
+        setStudioPermissionsMap(permMap);
+
+        const resolveRateNumber = (memberId: string, fallback: any): number => {
+          const entry = wsRatesMap ? (wsRatesMap as any)[memberId] : undefined;
+          if (entry != null) {
+            return typeof entry === 'object' ? (Number(entry.rate) || 0) : (Number(entry) || 0);
+          }
+          return Number(fallback) || 0;
         };
 
-        projectsDataToSet = projectsDataToSet
-          .map((proj: any) => {
-            const filteredSubEvents = (proj.fw_sub_events || []).filter((se: any) => {
-              const assignments = se.fw_assignments || [];
-              return assignments.some((a: any) => isMemberMatch(a));
+        // Populate workspace_members
+        if (Array.isArray(workspaceMembersList)) {
+          workspaceMembersList.forEach((m: any) => {
+            const calculatedRate = resolveRateNumber(m.id, m.default_daily_rate || m.daily_rate);
+            combinedMembers.push({
+              id: m.id,
+              user_id: uid,
+              name: m.name || 'Team Member',
+              primary_role: m.primary_role || 'Crew',
+              phone_number: m.phone || '',
+              email: m.email || '',
+              avatar_url: m.avatar_url || '',
+              default_daily_rate: calculatedRate,
+              default_currency: m.default_currency || 'INR',
+              is_active: m.status === 'ACTIVE'
             });
+          });
+        }
 
-            if (filteredSubEvents.length === 0) return null;
+        // Populate fw_team_members
+        if (membersData && membersData.length > 0) {
+          membersData.forEach((f: any) => {
+            const calculatedRate = resolveRateNumber(f.id, f.default_daily_rate);
+            const existingIdx = combinedMembers.findIndex(
+              c => c.id === f.id || c.name.toLowerCase() === f.name.toLowerCase() || (f.email && c.email?.toLowerCase() === f.email.toLowerCase())
+            );
+            if (existingIdx >= 0) {
+              if (!combinedMembers[existingIdx].default_daily_rate && calculatedRate > 0) {
+                combinedMembers[existingIdx].default_daily_rate = calculatedRate;
+              }
+            } else {
+              combinedMembers.push({
+                ...f,
+                default_daily_rate: calculatedRate,
+                default_currency: f.default_currency || 'INR'
+              });
+            }
+          });
+        }
 
-            return { ...proj, fw_sub_events: filteredSubEvents };
-          })
-          .filter(Boolean);
-      }
+        setTeamMembers(combinedMembers);
+        if (isFinanceDrawerOpen) {
+          loadFinancialSummaries(combinedMembers);
+        }
 
-      setProjects(projectsDataToSet);
-      memCachedTMProjects = projectsDataToSet;
-      memCachedTMTeamMembers = combinedMembers;
-      if (uid) {
-        memCachedTMProjectsMap[uid] = projectsDataToSet;
-        memCachedTMTeamMembersMap[uid] = combinedMembers;
-      }
-      if (typeof window !== 'undefined') {
-        try {
-          if (uid && uid !== 'all') {
-            localStorage.setItem(`sc_cached_tm_projects_${uid}`, JSON.stringify(projectsDataToSet));
-            localStorage.setItem(`sc_cached_tm_members_${uid}`, JSON.stringify(combinedMembers));
+        const clientsForHydration: any[] = clientsData || [];
+
+        let projectsDataToSet: any[] = (resolvedProjects || []).map((proj: any) => {
+          let pmId = proj.project_manager_id || null;
+          let pmName = proj.project_manager_name || null;
+          let matchedClientId = proj.client_id || null;
+
+          if (!pmId || !pmName) {
+            const matchedClient = clientsForHydration.find(c =>
+              (proj.client_id && c.id === proj.client_id) ||
+              (proj.client_name && c.name && c.name.trim().toLowerCase() === proj.client_name.trim().toLowerCase())
+            );
+
+            if (matchedClient) {
+              if (!matchedClientId) matchedClientId = matchedClient.id;
+              let clientPmId = matchedClient.project_manager_id || null;
+              let clientPmName = matchedClient.project_manager_name || null;
+              if (!clientPmId && matchedClient.notes) {
+                try {
+                  const ext = parseClientExtended(matchedClient);
+                  clientPmId = ext.project_manager_id || null;
+                  clientPmName = ext.project_manager_name || null;
+                } catch (e) {}
+              }
+              if (clientPmId && !pmId) pmId = clientPmId;
+              if (clientPmName && !pmName) pmName = clientPmName;
+            }
           }
-          localStorage.setItem('sc_cached_tm_projects', JSON.stringify(projectsDataToSet));
-          localStorage.setItem('sc_cached_tm_members', JSON.stringify(combinedMembers));
-        } catch (_) {}
-      }
 
-    } catch (err: any) {
-      console.error('[TeamManager] fetchAllData Exception:', err);
-      setError(err?.message || 'Failed to fetch operations data.');
-    } finally {
-      setLoading(false);
-    }
+          return {
+            ...proj,
+            client_id: matchedClientId,
+            project_manager_id: pmId,
+            project_manager_name: pmName,
+            studio_name: studioNameMap.get(proj.user_id) || proj.studio_name || '',
+            fw_sub_events: (() => {
+              const seen = new Set<string>();
+              return (proj.fw_sub_events || [])
+                .filter((se: any) => {
+                  const normTitle = (se.event_title || se.name || '').trim().toLowerCase();
+                  const dateStr = se.event_date || '';
+                  const key = `${normTitle}_${dateStr}`;
+                  if (seen.has(key)) return false;
+                  seen.add(key);
+                  return true;
+                })
+                .map((se: any) => ({
+                  ...se,
+                  fw_assignments: (se.fw_assignments || []).map((a: any) => {
+                    const cleanAssigneeName = String(a.assigned_member_name || a.clean_name || a.member_name || (a.fw_team_members as any)?.name || '').trim().toLowerCase();
+                    const isPlaceholder = !cleanAssigneeName || ['not fixed', 'tbd', 'unassigned', 'pending', 'date not fixed'].includes(cleanAssigneeName) || cleanAssigneeName.startsWith('not fixed');
+
+                    const matched = a.fw_team_members || (a.assigned_member_id 
+                      ? combinedMembers.find(m => m.id === a.assigned_member_id || (!isPlaceholder && m.name.trim().toLowerCase() === cleanAssigneeName)) 
+                      : (!isPlaceholder ? combinedMembers.find(m => m.name.trim().toLowerCase() === cleanAssigneeName) : null));
+                    return {
+                      ...a,
+                      fw_team_members: matched || a.fw_team_members || null
+                    };
+                  })
+                }));
+            })()
+          };
+        });
+
+        let currentAuthUid = resolvedAuthUid || userId || currentUserId;
+        let authSessionUser: any = null;
+        if (!currentAuthUid || (!isOwner && isAssignedCardOnly && !userEmail)) {
+          const { data: { session: authSessionCheck } } = await supabase.auth.getSession();
+          authSessionUser = authSessionCheck?.user || null;
+          if (authSessionUser?.id) currentAuthUid = authSessionUser.id;
+        }
+        const isActualOwnerOfTarget = isOwner || (Boolean(currentAuthUid) && currentAuthUid === uid);
+
+        if (!isActualOwnerOfTarget && isAssignedCardOnly) {
+          const uEmail = (userEmail || authSessionUser?.email || '').trim().toLowerCase();
+          const uName = (activeWorkspace?.memberName || authSessionUser?.user_metadata?.full_name || authSessionUser?.user_metadata?.name || '').trim().toLowerCase();
+          const uId = currentAuthUid;
+          const currentMemberId = activeWorkspace?.memberId;
+
+          const allKnownMemberIds = new Set(
+            availableWorkspaces.map(w => w.memberId).filter(Boolean)
+          );
+          if (currentMemberId) allKnownMemberIds.add(currentMemberId);
+
+          const isMemberMatch = (a: any) => {
+            if (a.assigned_member_id && allKnownMemberIds.has(a.assigned_member_id)) {
+              return true;
+            }
+            if (a.member_id && allKnownMemberIds.has(a.member_id)) {
+              return true;
+            }
+            const mem = a.fw_team_members;
+            if (!mem) return false;
+            const mEmail = (mem.email || '').trim().toLowerCase();
+            const mName = (mem.name || '').trim().toLowerCase();
+            return (
+              (uEmail && mEmail === uEmail) ||
+              (uName && mName === uName) ||
+              mem.id === uId ||
+              mem.user_id === uId ||
+              mem.auth_user_id === uId ||
+              allKnownMemberIds.has(mem.id)
+            );
+          };
+
+          projectsDataToSet = projectsDataToSet
+            .map((proj: any) => {
+              const filteredSubEvents = (proj.fw_sub_events || []).filter((se: any) => {
+                const assignments = se.fw_assignments || [];
+                return assignments.some((a: any) => isMemberMatch(a));
+              });
+
+              if (filteredSubEvents.length === 0) return null;
+
+              return { ...proj, fw_sub_events: filteredSubEvents };
+            })
+            .filter(Boolean);
+        }
+
+        setProjects(projectsDataToSet);
+        memCachedTMProjects = projectsDataToSet;
+        memCachedTMTeamMembers = combinedMembers;
+        if (uid) {
+          memCachedTMProjectsMap[uid] = projectsDataToSet;
+          memCachedTMTeamMembersMap[uid] = combinedMembers;
+        }
+
+        if (typeof window !== 'undefined') {
+          const slimProjs = slimProjectsForStorage(projectsDataToSet);
+          const slimMems = combinedMembers.map(slimMemberAvatar);
+
+          if (uid && uid !== 'all') {
+            writeTmIdbSnapshot(`tm_${uid}`, {
+              projects: slimProjs,
+              members: slimMems,
+              ts: Date.now(),
+            }).catch(() => {});
+          }
+
+          try {
+            const serializedProjects = JSON.stringify(slimProjs);
+            const serializedMembers = JSON.stringify(slimMems);
+            const cacheScopeKey = uid && uid !== 'all' ? `sc_cached_tm_projects_${uid}` : 'sc_cached_tm_projects';
+            // Only write to localStorage when payload actually changed so other open Chrome tabs never receive spurious StorageEvent storms
+            if (lastWrittenLsJsonMap[cacheScopeKey] !== serializedProjects) {
+              lastWrittenLsJsonMap[cacheScopeKey] = serializedProjects;
+              if (uid && uid !== 'all') {
+                localStorage.setItem(`sc_cached_tm_projects_${uid}`, serializedProjects);
+                localStorage.setItem(`sc_cached_tm_members_${uid}`, serializedMembers);
+              }
+              localStorage.setItem('sc_cached_tm_projects', serializedProjects);
+              localStorage.setItem('sc_cached_tm_members', serializedMembers);
+            }
+          } catch (_) {
+            // If 5MB localStorage quota is full, remove duplicate legacy cache keys so IndexedDB handles large snapshots cleanly
+            try {
+              localStorage.removeItem('sc_cached_tm_projects');
+            } catch {}
+          }
+        }
+
+      } catch (err: any) {
+        console.error('[TeamManager] fetchAllData Exception:', err);
+        setError(err?.message || 'Failed to fetch operations data.');
+      } finally {
+        setLoading(false);
+        delete inFlightFetchMapRef.current[dedupeKey];
+      }
+    };
+
+    const promise = runFetch();
+    inFlightFetchMapRef.current[dedupeKey] = promise;
+    return promise;
   };
 
   useEffect(() => {
@@ -890,29 +1076,41 @@ export default function TeamManagerPage() {
           // Context is still resolving workspace list from server; wait so we never fetch with personal uid!
           return;
         } else {
-          // Direct fallback if studioParam is a valid studio id
           targetWsId = studioParam;
         }
       }
 
-      const { data: { session } } = await supabase.auth.getSession();
-      const uid = session?.user?.id || '';
-      setCurrentUserId(uid);
+      let uid = userId || currentUserId || (typeof window !== 'undefined' ? localStorage.getItem('sc_user_id') || '' : '');
+      if (!uid) {
+        const { data: { session } } = await supabase.auth.getSession();
+        uid = session?.user?.id || '';
+      }
+      if (uid && uid !== currentUserId) {
+        setCurrentUserId(uid);
+      }
 
       const effectiveWsId = targetWsId || workspaceId || uid;
       if (!effectiveWsId) return;
 
       const isSilent = (memCachedTMProjectsMap[effectiveWsId]?.length || 0) > 0 || projects.length > 0;
-      await fetchAllData(effectiveWsId, isSilent);
+      await fetchAllData(effectiveWsId, isSilent, false);
     }
     initUserAndFetch();
-  }, [workspaceId, wsLoading, availableWorkspaces]);
+  }, [workspaceId, wsLoading, workspacesKey, userId]);
 
-  // Reactive listeners for 0ms millisecond propagation of newly booked leads across workspace
+  // Reactive listeners for 0ms propagation across tabs WITHOUT cross-tab ping-pong re-fetch storms
   useEffect(() => {
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const triggerDebouncedServerSync = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const effectiveWsId = workspaceId || currentUserId || userId || '';
+        if (effectiveWsId) fetchAllData(effectiveWsId, true, true);
+      }, 250);
+    };
+
     const handleEventsUpdated = () => {
-      const effectiveWsId = workspaceId || currentUserId;
-      fetchAllData(effectiveWsId, true);
+      triggerDebouncedServerSync();
     };
 
     window.addEventListener('team_events_updated', handleEventsUpdated);
@@ -921,21 +1119,40 @@ export default function TeamManagerPage() {
     window.addEventListener('project_created', handleEventsUpdated);
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'sc_booking_sync_event' || e.key === 'sc_cached_tm_projects' || e.key === 'team_events_updated') {
-        const effectiveWsId = workspaceId || currentUserId;
-        fetchAllData(effectiveWsId, true);
+      const effectiveWsId = workspaceId || currentUserId || userId || '';
+      if (e.key === 'sc_booking_sync_event' || e.key === 'team_events_updated') {
+        triggerDebouncedServerSync();
+        return;
+      }
+      if (e.key === 'sc_cached_tm_projects' || (effectiveWsId && e.key === `sc_cached_tm_projects_${effectiveWsId}`)) {
+        if (!e.newValue) {
+          // Cache was explicitly cleared (e.g. lead booked in another tab) -> refresh from server
+          triggerDebouncedServerSync();
+        } else {
+          // Another tab already fetched fresh data -> hydrate in 0ms with ZERO extra server/DB requests!
+          try {
+            const parsed = JSON.parse(e.newValue);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              lastWrittenLsJsonMap[e.key] = e.newValue;
+              memCachedTMProjects = parsed;
+              if (effectiveWsId) memCachedTMProjectsMap[effectiveWsId] = parsed;
+              setProjects(parsed);
+            }
+          } catch {}
+        }
       }
     };
     window.addEventListener('storage', handleStorage);
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       window.removeEventListener('team_events_updated', handleEventsUpdated);
       window.removeEventListener('client_created', handleEventsUpdated);
       window.removeEventListener('client_updated', handleEventsUpdated);
       window.removeEventListener('project_created', handleEventsUpdated);
       window.removeEventListener('storage', handleStorage);
     };
-  }, [workspaceId, currentUserId]);
+  }, [workspaceId, currentUserId, userId]);
 
 
   // Handle Team Member Save (Create / Edit)

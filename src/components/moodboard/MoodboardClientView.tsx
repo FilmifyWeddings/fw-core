@@ -605,7 +605,7 @@ export function MoodboardClientView({
       await fetch('/api/upload/moodboard', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, token }),
       });
     } catch (err) {
       console.warn('[Failed to delete moodboard image from storage]:', err);

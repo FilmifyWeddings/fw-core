@@ -4,6 +4,9 @@ import { galleryB2Client, B2_GALLERY_BUCKET_NAME, getGalleryPresignedDownloadUrl
 
 export const dynamic = 'force-dynamic';
 
+// In-memory key alias cache so fallback path lookups never repeat multiple S3 GetObject calls
+const resolvedKeyAliasCache = new Map<string, string>();
+
 /**
  * Immortal High-Performance Image Streaming Reverse-Proxy
  * Streams image bytes directly to the browser (Status 200 OK) with 1-Year Cloudflare Edge Caching.
@@ -45,8 +48,9 @@ export async function GET(req: NextRequest) {
     };
 
     let s3Response;
+    const cachedActualKey = resolvedKeyAliasCache.get(cleanKey);
     try {
-      s3Response = await fetchS3Object(cleanKey);
+      s3Response = await fetchS3Object(cachedActualKey || cleanKey);
     } catch (err: any) {
       // Build candidate keys to handle any path format variation (gallery vs workspaces vs galleries, thumb vs thumbs)
       const candidates: string[] = [];
@@ -89,7 +93,11 @@ export async function GET(req: NextRequest) {
       for (const altKey of candidates) {
         try {
           s3Response = await fetchS3Object(altKey);
-          if (s3Response && s3Response.Body) break;
+          if (s3Response && s3Response.Body) {
+            if (resolvedKeyAliasCache.size > 5000) resolvedKeyAliasCache.clear();
+            resolvedKeyAliasCache.set(cleanKey, altKey);
+            break;
+          }
         } catch (_) {}
       }
     }
@@ -177,6 +185,8 @@ export async function GET(req: NextRequest) {
     } else {
       // 1-Year Cloudflare Edge Cache + Browser Cache
       headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
+      headers.set('CDN-Cache-Control', 'public, max-age=31536000, immutable');
+      headers.set('Cloudflare-CDN-Cache-Control', 'public, max-age=31536000, immutable');
     }
     headers.set('Access-Control-Allow-Origin', '*');
     headers.set('Accept-Ranges', 'bytes');

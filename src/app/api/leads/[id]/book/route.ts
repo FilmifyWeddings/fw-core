@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { syncBookedLeadOrFinalQuotation, normalizeSubEventTitle } from '@/lib/quotation-finance-sync';
 import { getDisambiguatedClientName } from '@/lib/name-disambiguation';
 import { withLeadBookingLock } from '@/lib/lead-booking-lock';
+import { invalidateWorkspaceCache } from '@/lib/server-swr-cache';
 
 export const runtime = 'nodejs';
 
@@ -150,6 +151,7 @@ export async function POST(
         console.warn('[Book Lead Quotation Fallback fw_projects Notice]:', bkErr);
       }
 
+      invalidateWorkspaceCache(workspaceId);
       return NextResponse.json({
         success: true,
         hasFinalQuotation: true,
@@ -621,6 +623,7 @@ export async function POST(
       ]);
     }
 
+    invalidateWorkspaceCache(workspaceId);
     return NextResponse.json({
       success: true,
       hasFinalQuotation: false,

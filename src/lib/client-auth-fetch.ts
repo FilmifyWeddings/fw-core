@@ -1,5 +1,51 @@
 import { supabase } from '@/lib/supabase';
 
+let memAccessToken = '';
+let memAccessTokenExpMs = 0;
+
+function parseJwtExpMs(jwt: string): number {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length !== 3) return 0;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = typeof atob === 'function'
+      ? atob(base64)
+      : Buffer.from(base64, 'base64').toString('utf-8');
+    const payload = JSON.parse(json);
+    return typeof payload?.exp === 'number' ? payload.exp * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function getFastAccessToken(forceRefresh = false): Promise<string | undefined> {
+  const now = Date.now();
+  if (!forceRefresh && memAccessToken && memAccessTokenExpMs > now + 60_000) {
+    return memAccessToken;
+  }
+  try {
+    let token: string | undefined;
+    if (forceRefresh) {
+      const { data } = await supabase.auth.refreshSession();
+      token = data.session?.access_token;
+    } else {
+      const { data } = await supabase.auth.getSession();
+      token = data.session?.access_token;
+      if (!token) {
+        const { data: refreshed } = await supabase.auth.refreshSession();
+        token = refreshed.session?.access_token;
+      }
+    }
+    if (token) {
+      memAccessToken = token;
+      memAccessTokenExpMs = parseJwtExpMs(token) || (now + 5 * 60_000);
+    }
+    return token;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Authenticated fetch wrapper for client components.
  * Attaches the current Supabase JWT Bearer token + cookies, retries once after
@@ -11,23 +57,10 @@ export async function authFetch(url: string, init: RequestInit = {}): Promise<Re
     if (!headers.has('Content-Type') && init.body && !(init.body instanceof FormData)) {
       headers.set('Content-Type', 'application/json');
     }
-    try {
-      let token: string | undefined;
-      if (forceRefresh) {
-        const { data } = await supabase.auth.refreshSession();
-        token = data.session?.access_token;
-      } else {
-        const { data } = await supabase.auth.getSession();
-        token = data.session?.access_token;
-        if (!token) {
-          const { data: refreshed } = await supabase.auth.refreshSession();
-          token = refreshed.session?.access_token;
-        }
-      }
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
-      }
-    } catch (_) {}
+    const token = await getFastAccessToken(forceRefresh);
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
     return headers;
   };
 

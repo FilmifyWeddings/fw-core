@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sharp from 'sharp';
 import { supabaseAdmin } from '@/lib/supabase';
+import { verifyMetaAuth } from '@/lib/meta-auth';
 import { deleteFromR2 } from '@/lib/r2-storage';
 import {
   hasMoodboardB2Credentials,
@@ -119,20 +120,48 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'File size exceeds 25MB limit' }, { status: 400 });
     }
 
-    // Resolve authoritative workspace_id and client_id from DB so every client gets an isolated B2 prefix
-    if ((!workspaceId || !clientId) && token && token !== 'mb') {
+    // Verify either an authenticated studio session OR a valid public moodboard / client portal token
+    const auth = await verifyMetaAuth(req, workspaceId || null);
+    let verifiedByMoodboardToken = false;
+
+    if (token && token !== 'mb') {
       try {
         const { data: mbRow } = await supabaseAdmin
           .from('client_moodboards')
-          .select('workspace_id, client_id')
+          .select('id, workspace_id, client_id')
           .eq('token', token)
           .maybeSingle();
 
         if (mbRow) {
-          if (!workspaceId && mbRow.workspace_id) workspaceId = String(mbRow.workspace_id);
-          if (!clientId && mbRow.client_id) clientId = String(mbRow.client_id);
+          verifiedByMoodboardToken = true;
+          // Bind workspaceId and clientId strictly from the verified moodboard record for unauthenticated guests
+          if (!auth.authorized || !workspaceId) {
+            if (mbRow.workspace_id) workspaceId = String(mbRow.workspace_id);
+          }
+          if (!auth.authorized || !clientId) {
+            if (mbRow.client_id) clientId = String(mbRow.client_id);
+          }
+        } else {
+          // Fallback: check if token is a workspace_clients portal_token
+          const { data: portalClient } = await supabaseAdmin
+            .from('workspace_clients')
+            .select('id, workspace_id, user_id')
+            .eq('portal_token', token)
+            .maybeSingle();
+          if (portalClient) {
+            verifiedByMoodboardToken = true;
+            clientId = String(portalClient.id);
+            workspaceId = String(portalClient.workspace_id || portalClient.user_id || workspaceId || '');
+          }
         }
       } catch (_) {}
+    }
+
+    if (!auth.authorized && !verifiedByMoodboardToken) {
+      return NextResponse.json(
+        { error: 'Invalid or expired moodboard link. Please reopen the link shared by your studio.' },
+        { status: 401 }
+      );
     }
 
     if (!workspaceId && clientId) {
@@ -146,6 +175,9 @@ export async function POST(req: NextRequest) {
           workspaceId = String(clRow.workspace_id || clRow.user_id || '');
         }
       } catch (_) {}
+    }
+    if (!workspaceId && auth.authorized && auth.workspaceId) {
+      workspaceId = auth.workspaceId;
     }
 
     const rawBuffer = Buffer.from(await file.arrayBuffer());
@@ -193,9 +225,36 @@ export async function DELETE(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
     const urlOrKey = (body.url || body.key || '').trim();
+    const rawToken = (body.token || '').trim();
 
     if (!urlOrKey) {
       return NextResponse.json({ error: 'Missing url or key parameter' }, { status: 400 });
+    }
+
+    // Verify studio session OR valid moodboard token matching the target moodboard path
+    const auth = await verifyMetaAuth(req);
+    if (!auth.authorized) {
+      let validGuestDelete = false;
+      if (rawToken) {
+        const { data: mbRow } = await supabaseAdmin
+          .from('client_moodboards')
+          .select('id, token, client_id, workspace_id')
+          .eq('token', rawToken)
+          .maybeSingle();
+        if (mbRow) {
+          const safeTok = rawToken.replace(/[^a-zA-Z0-9_-]/g, '_');
+          const safeCid = String(mbRow.client_id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+          if (
+            (safeTok && urlOrKey.includes(safeTok)) ||
+            (safeCid && urlOrKey.includes(safeCid))
+          ) {
+            validGuestDelete = true;
+          }
+        }
+      }
+      if (!validGuestDelete) {
+        return NextResponse.json({ error: 'Unauthorized moodboard delete request' }, { status: 401 });
+      }
     }
 
     // Legacy Cloudflare R2 moodboard file backward compatibility
