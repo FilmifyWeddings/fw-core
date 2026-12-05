@@ -1489,20 +1489,40 @@ export async function fetchPartnerAlbumOrders(
     const { data, error } = await query.order('order_date', { ascending: false });
 
     if (!error && Array.isArray(data)) {
+      const byDelivCat = new Map<string, any>();
       data.forEach((o: any) => {
+        // Strictly exclude shoot assignment sync rows and non-album post-production editing rows
+        const rawCat = String(o.category || '').toLowerCase().trim();
+        const rawId = String(o.id || '');
+        if (rawCat === 'shoot' || rawId.startsWith('shoot_')) return;
+        if (rawCat === 'photo_editing' || rawCat === 'video_editing') return;
+        if (!rawCat && o.album_type && !/album|book|print|sheet|cover|frame|magazine/i.test(String(o.album_type))) return;
+
         const isMatch = (
           (o.partner_id && o.partner_id === partnerId) ||
           (partnerName && o.partner_name && o.partner_name.toLowerCase().trim() === partnerName.toLowerCase().trim()) ||
           (partnerEmail && o.partner_email && o.partner_email.toLowerCase().trim() === partnerEmail.toLowerCase().trim())
         );
-        if (isMatch && !seenIds.has(o.id)) {
-          seenIds.add(o.id);
-          const cat = o.category || (o.service_type?.includes('Print') ? 'album_printing' : 'album_design');
-          resultOrders.push({
+        if (!isMatch) return;
+
+        const cat = rawCat === 'album_printing' || (!rawCat && o.service_type?.includes('Print'))
+          ? 'album_printing'
+          : 'album_design';
+        const dedupeKey = o.deliverable_id ? `${o.deliverable_id}::${cat}` : rawId;
+        const prev = byDelivCat.get(dedupeKey);
+        if (!prev || (Number(o.total_amount) || 0) > (Number(prev.total_amount) || 0) || (Number(o.paid_amount) || 0) > (Number(prev.paid_amount) || 0)) {
+          byDelivCat.set(dedupeKey, {
             ...o,
             category: cat,
             role: o.role || (cat === 'album_design' ? 'Album Designer' : 'Printing Lab & Partner'),
           });
+        }
+      });
+
+      byDelivCat.forEach((orderObj) => {
+        if (!seenIds.has(orderObj.id)) {
+          seenIds.add(orderObj.id);
+          resultOrders.push(orderObj);
         }
       });
     }
@@ -2332,10 +2352,15 @@ export async function fetchMemberDeliverables(
       });
     }
 
-    // 3. Process partner_album_orders (which holds deliverables assigned via saveVendorAlbumOrder)
+    // 3. Process partner_album_orders (only non-shoot, non-album post-production editing deliverables)
     if (ordersRes.status === 'fulfilled' && ordersRes.value.data) {
       ordersRes.value.data.forEach((o: any) => {
-        const isDeliverable = (o.deliverable_id || (o.category && o.category !== 'shoot') || !o.id.startsWith('shoot_'));
+        const rawCat = String(o.category || '').toLowerCase().trim();
+        const rawId = String(o.id || '');
+        if (rawCat === 'shoot' || rawId.startsWith('shoot_')) return;
+        // Album design & printing orders are tracked in fetchPartnerAlbumOrders (Album Lab tab) to prevent double-counting
+        if (rawCat === 'album_design' || rawCat === 'album_printing') return;
+        const isDeliverable = Boolean(o.deliverable_id || rawCat === 'photo_editing' || rawCat === 'video_editing' || rawCat === 'post_production');
         if (!isDeliverable) return;
 
         const key = o.deliverable_id || o.id;
@@ -2936,11 +2961,12 @@ export async function fetchWorkspaceAllTeamAggregateFinancials(
       });
     });
 
-    // 5. Process partner_album_orders (excluding shoot assignments)
+    // 5. Process partner_album_orders (strictly excluding shoot sync rows)
     const partnerOrdersData = partnerOrdersRes.status === 'fulfilled' && partnerOrdersRes.value.data ? partnerOrdersRes.value.data : [];
     partnerOrdersData.forEach((o: any) => {
-      const isDeliverable = (o.deliverable_id || (o.category && o.category !== 'shoot') || !o.id.startsWith('shoot_'));
-      if (!isDeliverable) return;
+      const rawCat = String(o.category || '').toLowerCase().trim();
+      const rawId = String(o.id || '');
+      if (rawCat === 'shoot' || rawId.startsWith('shoot_')) return;
 
       const mid = o.partner_id;
       if (!mid || !summaryMap[mid]) return;

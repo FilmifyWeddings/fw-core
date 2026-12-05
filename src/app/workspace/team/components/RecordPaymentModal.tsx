@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, CreditCard, IndianRupee, Calendar, CheckCircle2, ShieldCheck, AlertCircle, Sparkles } from 'lucide-react';
+import { X, CreditCard, IndianRupee, Calendar, CheckCircle2, ShieldCheck, AlertCircle, Sparkles, Clock, MinusCircle } from 'lucide-react';
 
 export interface PaymentTarget {
   id: string | number;
@@ -116,7 +116,7 @@ export default function RecordPaymentModal({
       {isOpen && paymentTarget && (
         <div
           key="record-payment-modal-backdrop"
-          className="fixed inset-0 z-[100010] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs font-sans"
+          className="fixed inset-0 z-[100010] flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-xs font-sans"
         >
           <motion.div
             key="record-payment-modal-card"
@@ -149,46 +149,50 @@ export default function RecordPaymentModal({
             </div>
 
             {/* Live Reactive Commercials Preview Strip */}
-            <div className="p-3 bg-stone-50 rounded-2xl border border-stone-200/80 space-y-2">
+            <div className="p-3 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-2">
               <div className="grid grid-cols-3 gap-2 text-center font-mono">
-                <div className="p-2 bg-white rounded-xl border border-stone-200/60 shadow-2xs">
-                  <span className="text-[9px] font-black uppercase text-stone-400 block tracking-wider font-sans">Agreed Fee</span>
-                  <span className="text-xs font-black text-stone-800">
+                <div className="p-2 bg-white rounded-xl border border-slate-200/70 shadow-2xs">
+                  <span className="text-[9px] font-bold uppercase text-slate-400 block tracking-wider font-sans">Amount</span>
+                  <span className="text-xs font-black text-slate-800">
                     ₹{numAgreed.toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="p-2 bg-white rounded-xl border border-stone-200/60 shadow-2xs">
-                  <span className="text-[9px] font-black uppercase text-emerald-600 block tracking-wider font-sans">Total Paid</span>
+                <div className="p-2 bg-white rounded-xl border border-slate-200/70 shadow-2xs">
+                  <span className="text-[9px] font-bold uppercase text-emerald-600 block tracking-wider font-sans">Paid</span>
                   <span className="text-xs font-black text-emerald-700">
                     ₹{numPaid.toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className={`p-2 bg-white rounded-xl border shadow-2xs ${calculatedBalance > 0 ? 'border-rose-300 bg-rose-50/40' : 'border-stone-200/60'}`}>
-                  <span className={`text-[9px] font-black uppercase block tracking-wider font-sans ${calculatedBalance > 0 ? 'text-rose-600' : 'text-stone-400'}`}>Remaining Due</span>
-                  <span className={`text-xs font-black ${calculatedBalance > 0 ? 'text-rose-600' : 'text-stone-800'}`}>
+                <div className={`p-2 bg-white rounded-xl border shadow-2xs ${calculatedBalance > 0 ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200/70'}`}>
+                  <span className={`text-[9px] font-bold uppercase block tracking-wider font-sans ${calculatedBalance > 0 ? 'text-amber-700' : 'text-slate-400'}`}>Due</span>
+                  <span className={`text-xs font-black ${calculatedBalance > 0 ? 'text-amber-700' : 'text-slate-800'}`}>
                     ₹{calculatedBalance.toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>
 
-              {/* Status Pill */}
-              <div className="flex items-center justify-between px-2.5 py-1 bg-white rounded-xl border border-stone-200/70 text-[10px] font-bold">
-                <span className="text-stone-500 font-medium">Status Preview:</span>
+              {/* Status Pill (Icons Only, Zero Emojis) */}
+              <div className="flex items-center justify-between px-2.5 py-1.5 bg-white rounded-xl border border-slate-200/70 text-[10px] font-bold">
+                <span className="text-slate-500 font-medium">Status</span>
                 {isZeroRate ? (
-                  <span className="text-stone-600 flex items-center gap-1 font-extrabold">
-                    ⚪ ₹0 RATE (COMPLIMENTARY / VOLUNTARY)
+                  <span className="text-slate-600 flex items-center gap-1 font-bold">
+                    <MinusCircle className="w-3.5 h-3.5 text-slate-400" />
+                    <span>₹0 Rate</span>
                   </span>
                 ) : isFullySettled ? (
-                  <span className="text-emerald-700 flex items-center gap-1 font-extrabold">
-                    🟢 FULLY SETTLED / PAID
+                  <span className="text-emerald-700 flex items-center gap-1 font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Settled / Paid</span>
                   </span>
                 ) : isPartiallyPaid ? (
-                  <span className="text-amber-700 flex items-center gap-1 font-extrabold">
-                    🟡 PARTIALLY PAID (₹{calculatedBalance.toLocaleString('en-IN')} DUE)
+                  <span className="text-amber-700 flex items-center gap-1 font-bold">
+                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Partly Paid (₹{calculatedBalance.toLocaleString('en-IN')} Due)</span>
                   </span>
                 ) : (
-                  <span className="text-rose-600 flex items-center gap-1 font-extrabold">
-                    🔴 PAYMENT DUE (₹{calculatedBalance.toLocaleString('en-IN')})
+                  <span className="text-rose-600 flex items-center gap-1 font-bold">
+                    <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Due (₹{calculatedBalance.toLocaleString('en-IN')})</span>
                   </span>
                 )}
               </div>
@@ -201,8 +205,8 @@ export default function RecordPaymentModal({
                 {/* 1. Agreed / Assigned Fee */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-black uppercase text-stone-600 tracking-wider">
-                      Agreed Fee (₹) *
+                    <label className="text-[10px] font-bold uppercase text-slate-600 tracking-wider">
+                      Amount (₹) *
                     </label>
                     <button
                       type="button"

@@ -177,7 +177,7 @@ export default function WorkspaceTeamPage() {
 
     // Instant 0ms hydration for financial overview & hidden list
     try {
-      const storedFin = localStorage.getItem('sc_cached_team_financials');
+      const storedFin = localStorage.getItem('sc_cached_team_financials_v3');
       if (storedFin) {
         const parsedFin = JSON.parse(storedFin);
         if (parsedFin.summaryMap && Object.keys(parsedFin.summaryMap).length > 0) {
@@ -275,7 +275,7 @@ export default function WorkspaceTeamPage() {
         if (typeof window !== 'undefined') {
           try {
             localStorage.setItem('sc_cached_team_members', JSON.stringify(nextMembers));
-            localStorage.setItem('sc_cached_team_financials', JSON.stringify({
+            localStorage.setItem('sc_cached_team_financials_v3', JSON.stringify({
               summaryMap: nextSummary,
               records: nextRecords,
               hiddenMemberIds: nextHidden,
@@ -357,11 +357,11 @@ export default function WorkspaceTeamPage() {
           };
           const merged = { ...current, ...detail.summary };
           try {
-            const stored = localStorage.getItem('sc_cached_team_financials');
+            const stored = localStorage.getItem('sc_cached_team_financials_v3');
             const parsed = stored ? JSON.parse(stored) : { summaryMap: {}, records: [] };
             parsed.summaryMap = parsed.summaryMap || {};
             parsed.summaryMap[detail.memberId] = merged;
-            localStorage.setItem('sc_cached_team_financials', JSON.stringify(parsed));
+            localStorage.setItem('sc_cached_team_financials_v3', JSON.stringify(parsed));
           } catch (_) {}
           return {
             ...prev,
@@ -387,11 +387,11 @@ export default function WorkspaceTeamPage() {
               total_balance: newBal
             };
             try {
-              const stored = localStorage.getItem('sc_cached_team_financials');
+              const stored = localStorage.getItem('sc_cached_team_financials_v3');
               const parsed = stored ? JSON.parse(stored) : { summaryMap: {}, records: [] };
               parsed.summaryMap = parsed.summaryMap || {};
               parsed.summaryMap[detail.memberId] = updated;
-              localStorage.setItem('sc_cached_team_financials', JSON.stringify(parsed));
+              localStorage.setItem('sc_cached_team_financials_v3', JSON.stringify(parsed));
             } catch (_) {}
             return {
               ...prev,
@@ -1086,12 +1086,12 @@ export default function WorkspaceTeamPage() {
 
   const formatModuleBadge = (mod: string) => {
     switch (mod) {
-      case 'LEADS': return { label: '🎯 Leads CRM', color: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
-      case 'TEAM_MANAGER': return { label: '📅 Bookings & Shoots', color: 'bg-indigo-50 text-indigo-800 border-indigo-200' };
-      case 'TEAM': return { label: '👥 Team & RBAC', color: 'bg-purple-50 text-purple-800 border-purple-200' };
-      case 'FINANCE': return { label: '💰 Finance & Invoices', color: 'bg-amber-50 text-amber-800 border-amber-200' };
-      case 'QUOTATIONS': return { label: '📄 Quotations', color: 'bg-sky-50 text-sky-800 border-sky-200' };
-      default: return { label: '⚙️ Workspace', color: 'bg-zinc-100 text-zinc-700 border-zinc-200' };
+      case 'LEADS': return { label: 'Leads CRM', Icon: Target, color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+      case 'TEAM_MANAGER': return { label: 'Bookings & Shoots', Icon: Calendar, color: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+      case 'TEAM': return { label: 'Team & RBAC', Icon: Users, color: 'bg-purple-50 text-purple-700 border-purple-200' };
+      case 'FINANCE': return { label: 'Finance & Invoices', Icon: IndianRupee, color: 'bg-amber-50 text-amber-700 border-amber-200' };
+      case 'QUOTATIONS': return { label: 'Quotations', Icon: FileText, color: 'bg-sky-50 text-sky-700 border-sky-200' };
+      default: return { label: 'Workspace', Icon: Layers, color: 'bg-slate-50 text-slate-700 border-slate-200' };
     }
   };
 
@@ -1117,30 +1117,32 @@ export default function WorkspaceTeamPage() {
             Manage studio crew, in-house staff, and partner labs with granular RBAC permissions.
           </p>
 
-          {/* Tab Switcher */}
-          <div className="flex items-center gap-2 pt-1">
+          {/* Tab Switcher (Minimal Light Tone) */}
+          <div className="flex items-center gap-1.5 pt-1">
             <button
               onClick={() => setActiveTab('directory')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              title="Team & Partners Directory"
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
                 activeTab === 'directory'
-                  ? 'bg-zinc-900 text-white shadow-xs'
-                  : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-amber-50/50 hover:text-amber-800'
               }`}
             >
               <Users2 className="w-3.5 h-3.5" />
-              <span>Team &amp; Partners Directory</span>
+              <span>Directory</span>
             </button>
 
             <button
               onClick={() => setActiveTab('activity_logs')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              title="Audit & Activity Logs"
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
                 activeTab === 'activity_logs'
-                  ? 'bg-zinc-900 text-white shadow-xs'
-                  : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+                  ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-amber-50/50 hover:text-amber-800'
               }`}
             >
-              <Activity className="w-3.5 h-3.5 text-amber-500" />
-              <span>Audit &amp; Activity Logs</span>
+              <Activity className="w-3.5 h-3.5" />
+              <span>Activity Logs</span>
             </button>
           </div>
         </div>
@@ -1210,8 +1212,8 @@ export default function WorkspaceTeamPage() {
                   title="Filter Crew Payments & Paid History"
                   className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
                     isFilterOpen || financePeriod !== 'all' || financeViewMode !== 'all'
-                      ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
-                      : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
+                      ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-amber-50/60'
                   }`}
                 >
                   <Filter className="w-3.5 h-3.5" />
@@ -1268,8 +1270,8 @@ export default function WorkspaceTeamPage() {
                             }}
                             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-left transition cursor-pointer border ${
                               financePeriod === period.id
-                                ? 'bg-zinc-900 text-white border-zinc-900'
-                                : 'bg-zinc-50 text-zinc-700 border-zinc-200/70 hover:bg-zinc-100'
+                                ? 'bg-amber-500 text-white border-amber-500'
+                                : 'bg-slate-50 text-slate-700 border-slate-200/70 hover:bg-amber-50'
                             }`}
                           >
                             {period.label}
@@ -1335,58 +1337,73 @@ export default function WorkspaceTeamPage() {
               </div>
             )}
 
-            {/* 3 Metric Cards with Instant Studio Core Liquid Loader Sync */}
+            {/* Clean Minimal Light Summary Card (Amount / Paid / Due + Progress Bar) */}
             {financialsLoading ? (
-              <div className="p-8 rounded-xl sm:rounded-2xl bg-zinc-50/80 border border-zinc-200/80 shadow-2xs flex flex-col items-center justify-center min-h-[140px]">
+              <div className="p-8 rounded-2xl bg-slate-50/70 border border-slate-200/80 shadow-2xs flex flex-col items-center justify-center min-h-[130px]">
                 <StudioCoreLiquidLoader label="Synchronizing payment overview..." fullscreen={false} />
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-                {/* Total Agreed */}
-                <div className="p-4 rounded-xl sm:rounded-2xl bg-zinc-50/80 border border-zinc-200/80 shadow-2xs">
-                  <div className="flex items-center justify-between text-zinc-500 text-xs font-bold mb-1.5">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400">Total Agreed Amount</span>
-                    <IndianRupee className="w-4 h-4 text-amber-600" />
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+                  {/* Amount */}
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50/70 border border-slate-200/80">
+                    <div className="flex items-center justify-between text-slate-500 text-xs font-bold mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Amount</span>
+                      <span title="Total Assigned & Payroll Amount"><IndianRupee className="w-3.5 h-3.5 text-amber-600" /></span>
+                    </div>
+                    <p className="text-lg sm:text-2xl md:text-3xl font-black text-slate-900 font-mono tracking-tight">
+                      ₹{allTeamFinancialTotals.totalAgreed.toLocaleString('en-IN')}
+                    </p>
+                    <div className="mt-1.5 text-[10px] sm:text-[11px] text-slate-500 flex items-center justify-between">
+                      <span className="hidden sm:inline">Active Accounts</span>
+                      <span className="font-bold text-slate-700">{allTeamFinancialTotals.totalCount}</span>
+                    </div>
                   </div>
-                  <p className="text-2xl sm:text-3xl font-black text-zinc-900 font-mono tracking-tight">
-                    ₹{allTeamFinancialTotals.totalAgreed.toLocaleString('en-IN')}
-                  </p>
-                  <div className="mt-2 text-[11px] text-zinc-500 flex items-center justify-between">
-                    <span>Commitments:</span>
-                    <span className="font-bold text-zinc-700">{allTeamFinancialTotals.totalCount} item(s)</span>
+
+                  {/* Paid */}
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200/70">
+                    <div className="flex items-center justify-between text-emerald-700 text-xs font-bold mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Paid</span>
+                      <span title="Total Disbursed"><CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /></span>
+                    </div>
+                    <p className="text-lg sm:text-2xl md:text-3xl font-black text-emerald-600 font-mono tracking-tight">
+                      ₹{allTeamFinancialTotals.totalPaid.toLocaleString('en-IN')}
+                    </p>
+                    <div className="mt-1.5 text-[10px] sm:text-[11px] text-emerald-700/80 flex items-center justify-between">
+                      <span className="hidden sm:inline">Settled</span>
+                      <span className="font-bold text-emerald-700">{allTeamFinancialTotals.percent}%</span>
+                    </div>
+                  </div>
+
+                  {/* Due */}
+                  <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80">
+                    <div className="flex items-center justify-between text-amber-800 text-xs font-bold mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Due</span>
+                      <span title="Pending Due Balance"><Clock className="w-3.5 h-3.5 text-amber-600" /></span>
+                    </div>
+                    <p className="text-lg sm:text-2xl md:text-3xl font-black text-amber-700 font-mono tracking-tight">
+                      ₹{allTeamFinancialTotals.totalBalance.toLocaleString('en-IN')}
+                    </p>
+                    <div className="mt-1.5 text-[10px] sm:text-[11px] text-amber-800/80 flex items-center justify-between">
+                      <span className="hidden sm:inline">Pending</span>
+                      <span className="font-bold text-amber-800">
+                        {allTeamFinancialTotals.pendingCount > 0 ? `${allTeamFinancialTotals.pendingCount} Due` : 'Settled'}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Total Paid */}
-                <div className="p-4 rounded-xl sm:rounded-2xl bg-zinc-50/80 border border-zinc-200/80 shadow-2xs">
-                  <div className="flex items-center justify-between text-zinc-500 text-xs font-bold mb-1.5">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400">Total Paid</span>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                {/* Minimal Progress Bar */}
+                <div className="flex items-center gap-3 px-1">
+                  <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                      style={{ width: `${allTeamFinancialTotals.percent}%` }}
+                    />
                   </div>
-                  <p className="text-2xl sm:text-3xl font-black text-emerald-600 font-mono tracking-tight">
-                    ₹{allTeamFinancialTotals.totalPaid.toLocaleString('en-IN')}
-                  </p>
-                  <div className="mt-2 text-[11px] text-zinc-500 flex items-center justify-between">
-                    <span>Disbursal Progress:</span>
-                    <span className="font-bold text-emerald-700">{allTeamFinancialTotals.percent}% Settled</span>
-                  </div>
-                </div>
-
-                {/* Balance Remaining */}
-                <div className="p-4 rounded-xl sm:rounded-2xl bg-amber-50/50 border border-amber-200 shadow-2xs">
-                  <div className="flex items-center justify-between text-amber-800 text-xs font-bold mb-1.5">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-700">Remaining Balance</span>
-                    <Clock className="w-4 h-4 text-amber-700" />
-                  </div>
-                  <p className="text-2xl sm:text-3xl font-black text-amber-700 font-mono tracking-tight">
-                    ₹{allTeamFinancialTotals.totalBalance.toLocaleString('en-IN')}
-                  </p>
-                  <div className="mt-2 text-[11px] text-amber-900/80 flex items-center justify-between">
-                    <span>Pending Payouts:</span>
-                    <span className="font-black text-amber-800">
-                      {allTeamFinancialTotals.pendingCount > 0 ? `${allTeamFinancialTotals.pendingCount} Pending` : 'All Accounts Settled'}
-                    </span>
-                  </div>
+                  <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                    {allTeamFinancialTotals.percent}% Paid
+                  </span>
                 </div>
               </div>
             )}
@@ -1458,7 +1475,7 @@ export default function WorkspaceTeamPage() {
                   key={tab.id}
                   onClick={() => handleSelectFilterTab(tab.id)}
                   className={`flex-1 sm:flex-initial text-center py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    selectedFilter === tab.id ? 'bg-black text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    selectedFilter === tab.id ? 'bg-white text-amber-700 border border-amber-200 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {tab.id === 'Hidden' && (tab.locked ? <Lock className="w-3 h-3 inline mr-1" /> : <EyeOff className="w-3 h-3 inline mr-1" />)}{tab.label} <span className="opacity-70 text-[10px]">({tab.count})</span>
@@ -1551,12 +1568,12 @@ export default function WorkspaceTeamPage() {
               {/* 2. Desktop Member Table (12-Column Responsive Layout) */}
               <div className="hidden md:block w-full bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden mt-4">
                 {/* Desktop Table Header */}
-                <div className="grid grid-cols-12 gap-4 px-5 py-3.5 bg-slate-50/75 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                  <div className="col-span-3">Member Info</div>
-                  <div className="col-span-2">Type & Role</div>
-                  <div className="col-span-3">Commercials (Agreed / Paid / Due)</div>
-                  <div className="col-span-2">Portal Access</div>
-                  <div className="col-span-2 text-right">•••</div>
+                <div className="grid grid-cols-12 gap-3 px-5 py-3 bg-slate-50/80 border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <div className="col-span-3">Member</div>
+                  <div className="col-span-2">Type &amp; Role</div>
+                  <div className="col-span-3">Amount / Paid / Due</div>
+                  <div className="col-span-2">Access</div>
+                  <div className="col-span-2 text-right">Actions</div>
                 </div>
 
                 {/* Row List */}
@@ -1614,27 +1631,32 @@ export default function WorkspaceTeamPage() {
               </p>
             </div>
 
-            {/* Filter Module */}
+            {/* Filter Module (Icons + Clean Light Pills, Zero Emojis) */}
             <div className="flex items-center gap-1.5 overflow-x-auto">
               {[
-                { id: 'ALL', label: 'All Activities' },
-                { id: 'LEADS', label: '🎯 Leads CRM' },
-                { id: 'TEAM_MANAGER', label: '📅 Bookings' },
-                { id: 'TEAM', label: '👥 Team & RBAC' },
-                { id: 'FINANCE', label: '💰 Finance' },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => setSelectedLogModule(f.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                    selectedLogModule === f.id
-                      ? 'bg-zinc-900 text-white shadow-xs'
-                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+                { id: 'ALL', label: 'All', Icon: Activity },
+                { id: 'LEADS', label: 'Leads CRM', Icon: Target },
+                { id: 'TEAM_MANAGER', label: 'Bookings', Icon: Calendar },
+                { id: 'TEAM', label: 'Team & RBAC', Icon: Users },
+                { id: 'FINANCE', label: 'Finance', Icon: IndianRupee },
+              ].map((f) => {
+                const ModIcon = f.Icon;
+                return (
+                  <button
+                    key={f.id}
+                    onClick={() => setSelectedLogModule(f.id)}
+                    title={f.label}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
+                      selectedLogModule === f.id
+                        ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                        : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-amber-50/60'
+                    }`}
+                  >
+                    <ModIcon className="w-3.5 h-3.5" />
+                    <span>{f.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1663,8 +1685,9 @@ export default function WorkspaceTeamPage() {
                   <div key={log.id} className="py-3.5 flex items-start justify-between gap-4 group hover:bg-zinc-50/50 p-2 rounded-2xl transition">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${mb.color}`}>
-                          {mb.label}
+                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border inline-flex items-center gap-1 ${mb.color}`}>
+                          <mb.Icon className="w-3 h-3" />
+                          <span>{mb.label}</span>
                         </span>
                         <span className="text-xs font-bold text-zinc-900">
                           {log.description}
@@ -1728,7 +1751,7 @@ export default function WorkspaceTeamPage() {
         onClose={() => {
           setIsFinanceDrawerOpen(false);
           setSelectedFinanceMember(null);
-          loadMembers();
+          loadMembers(true);
         }}
         workspaceId={workspaceId || ''}
         workspaceName={workspaceName || 'Filmify Weddings'}
@@ -1752,11 +1775,11 @@ export default function WorkspaceTeamPage() {
                 ...updatedSummary
               };
               try {
-                const stored = localStorage.getItem('sc_cached_team_financials');
+                const stored = localStorage.getItem('sc_cached_team_financials_v3');
                 const parsed = stored ? JSON.parse(stored) : { summaryMap: {}, records: [] };
                 parsed.summaryMap = parsed.summaryMap || {};
                 parsed.summaryMap[mid] = merged;
-                localStorage.setItem('sc_cached_team_financials', JSON.stringify(parsed));
+                localStorage.setItem('sc_cached_team_financials_v3', JSON.stringify(parsed));
               } catch (_) {}
               return {
                 ...prev,
@@ -1874,7 +1897,7 @@ export default function WorkspaceTeamPage() {
                 <button
                   type="submit"
                   disabled={pinVerifying}
-                  className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
                 >
                   {pinVerifying ? (hasHidePin ? 'Verifying...' : 'Saving...') : (hasHidePin ? 'Unlock' : 'Set PIN & Unlock')}
                 </button>

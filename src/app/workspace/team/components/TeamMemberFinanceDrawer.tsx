@@ -2,41 +2,60 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useRouter } from 'next/navigation';
-import { 
-  X, IndianRupee, Calendar, CreditCard, Plus, CheckCircle2, Clock, 
-  AlertCircle, ChevronRight, Edit3, Trash2, Sparkles, Building2, 
-  User, Check, FileText, Send, Layers, Wallet, TrendingUp, History,
-  Receipt, ArrowUpRight, ShieldCheck, CheckCheck, RefreshCw, SlidersHorizontal,
-  Phone, Mail, BarChart3, BookOpen, MapPin, Award, ChevronDown, CheckSquare, Square,
-  Printer, Download, Search, Filter
+import {
+  X,
+  IndianRupee,
+  Calendar,
+  CreditCard,
+  Plus,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Pencil,
+  Trash2,
+  Sparkles,
+  Film,
+  Wallet,
+  TrendingUp,
+  History,
+  Receipt,
+  RefreshCw,
+  Phone,
+  Mail,
+  BarChart3,
+  BookOpen,
+  MapPin,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Search,
+  Filter,
+  Eye,
+  EyeOff,
+  Camera,
+  MinusCircle,
+  ChevronsUpDown,
+  MessageSquare,
+  Printer,
+  Briefcase,
 } from 'lucide-react';
-import { 
-  TeamEventPayout, 
-  PartnerAlbumOrder, 
-  TeamSalaryRecord, 
-  TeamPayoutTransaction,
+import {
+  TeamEventPayout,
+  PartnerAlbumOrder,
+  TeamSalaryRecord,
   TeamFinancialSummary,
   TeamDeliverableAssignment,
-  fetchMemberEventPayouts, 
-  saveOrUpdateEventPayout, 
-  recordPayoutTransaction, 
-  fetchPartnerAlbumOrders, 
-  savePartnerAlbumOrder, 
-  recordAlbumOrderPayment, 
-  fetchMemberSalaryRecords, 
-  saveSalaryRecord, 
+  saveOrUpdateEventPayout,
+  fetchPartnerAlbumOrders,
+  savePartnerAlbumOrder,
+  recordAlbumOrderPayment,
+  saveSalaryRecord,
   deleteSalaryRecord,
-  recordSalaryPayment,
-  updateCrewAssignmentPayment,
-  fetchMemberFinancialSummary,
-  syncTeamPaymentToFinanceExpense,
   syncTeamPaymentToExpensesAndAnalytics,
   fetchMemberDeliverables,
-  recordDeliverablePayment
+  recordDeliverablePayment,
 } from '@/lib/team-finance-sync';
 import { supabase } from '@/lib/supabase';
-import { fetchMemberPayouts, recordMemberPayment } from '@/lib/services/teamPayoutService';
 import { recordCrewPayoutTranche } from '@/lib/services/payoutExpensesSyncService';
 import RecordPaymentModal from './RecordPaymentModal';
 import SalarySlipModal, { SalarySlipData } from './SalarySlipModal';
@@ -66,11 +85,11 @@ interface TeamMemberFinanceDrawerProps {
     [key: string]: any;
   } | null;
   initialSummary?: TeamFinancialSummary | null;
-  initialTab?: 'bookings' | 'payroll' | 'analytics' | 'deliverables';
+  initialTab?: 'bookings' | 'payroll' | 'analytics' | 'deliverables' | 'album_printing';
   onFinancialUpdate?: (memberId: string, updatedMetrics: Partial<TeamFinancialSummary>) => void;
   isReadOnly?: boolean;
   dateFilter?: {
-    period: 'all' | 'this_month' | 'last_month' | 'this_year' | 'custom';
+    period: 'all' | 'today' | 'yesterday' | 'this_month' | 'last_month' | 'this_year' | 'custom';
     startDate?: string;
     endDate?: string;
   };
@@ -78,20 +97,26 @@ interface TeamMemberFinanceDrawerProps {
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'July', 'August', 'September', 'October', 'November', 'December',
 ];
+
+const SHORT_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 export const resolveClientName = (item: any): string => {
   if (!item) return 'Client Not Assigned';
 
-  // Check direct properties first
-  if (item.client_name && typeof item.client_name === 'string' && item.client_name.trim() !== '' && !item.client_name.toLowerCase().includes('client not') && !item.client_name.toLowerCase().includes('wedding shoot')) {
+  if (
+    item.client_name &&
+    typeof item.client_name === 'string' &&
+    item.client_name.trim() !== '' &&
+    !item.client_name.toLowerCase().includes('client not') &&
+    !item.client_name.toLowerCase().includes('wedding shoot')
+  ) {
     const cleaned = item.client_name.split(' - ')[0].split(' • ')[0].trim();
     if (cleaned) return cleaned;
   }
-  
-  // Check nested project/booking/lead structures
-  const potentialName = 
+
+  const potentialName =
     item.project?.client_name ||
     item.project?.title ||
     item.project?.couple_name ||
@@ -106,15 +131,13 @@ export const resolveClientName = (item: any): string => {
     item.lead?.name;
 
   if (potentialName && typeof potentialName === 'string' && potentialName.trim() !== '') {
-    // If title has format like "Dinesh & Aishwarya - Wedding", extract the couple name
     const cleaned = potentialName.split(' - ')[0].split(' • ')[0].trim();
     if (cleaned) return cleaned;
   }
 
-  // Fallback check from global projects cache/map if available
   if (typeof window !== 'undefined' && item.project_id && (window as any).__PROJECTS_CACHE?.[item.project_id]) {
     const cached = (window as any).__PROJECTS_CACHE[item.project_id];
-    const name = typeof cached === 'string' ? cached : (cached.client_name || cached.title || '');
+    const name = typeof cached === 'string' ? cached : cached.client_name || cached.title || '';
     if (name && typeof name === 'string' && name.trim() !== '') {
       return name.split(' - ')[0].split(' • ')[0].trim();
     }
@@ -122,6 +145,163 @@ export const resolveClientName = (item: any): string => {
 
   return 'Client Not Assigned';
 };
+
+function normalizeMonthYearKey(monthYear?: string, fallbackDate?: string): string {
+  const raw = String(monthYear || '').trim();
+  if (raw) {
+    if (/^\d{4}-\d{1,2}$/.test(raw)) {
+      const [y, m] = raw.split('-');
+      return `${y}-${m.padStart(2, '0')}`;
+    }
+    const yMatch = raw.match(/\b(20\d{2})\b/);
+    const mIdx = MONTH_NAMES.findIndex((mn) => raw.toLowerCase().includes(mn.toLowerCase()));
+    if (yMatch && mIdx >= 0) {
+      return `${yMatch[1]}-${String(mIdx + 1).padStart(2, '0')}`;
+    }
+    return raw.toLowerCase();
+  }
+  if (fallbackDate && /^\d{4}-\d{2}/.test(fallbackDate)) {
+    return fallbackDate.slice(0, 7);
+  }
+  return '';
+}
+
+function parseDateBadge(dateStr?: string): { day: string; mon: string; full: string; rel: string } {
+  if (!dateStr) return { day: '--', mon: 'TBD', full: 'Date not set', rel: '' };
+  const clean = String(dateStr).split('T')[0];
+  const parts = clean.split('-');
+  if (parts.length === 3) {
+    const y = parseInt(parts[0], 10);
+    const m = parseInt(parts[1], 10) - 1;
+    const d = parseInt(parts[2], 10);
+    if (!isNaN(y) && m >= 0 && m < 12 && !isNaN(d)) {
+      const target = new Date(y, m, d);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      let rel = '';
+      if (diffDays === 0) rel = 'Today';
+      else if (diffDays === 1) rel = 'Tomorrow';
+      else if (diffDays > 1 && diffDays <= 60) rel = `In ${diffDays} days`;
+      else if (diffDays === -1) rel = 'Yesterday';
+      return {
+        day: String(d).padStart(2, '0'),
+        mon: SHORT_MONTHS[m],
+        full: `${String(d).padStart(2, '0')} ${MONTH_NAMES[m].slice(0, 3)} ${y}`,
+        rel,
+      };
+    }
+  }
+  return { day: '--', mon: 'DATE', full: clean, rel: '' };
+}
+
+function formatMonthLabel(ym: string): string {
+  if (!ym || ym === 'unscheduled') return 'Unscheduled';
+  const [y, m] = ym.split('-');
+  const mIdx = parseInt(m, 10) - 1;
+  if (!isNaN(mIdx) && mIdx >= 0 && mIdx < 12) {
+    return `${MONTH_NAMES[mIdx]} ${y}`;
+  }
+  return ym;
+}
+
+interface MonthGroup<T> {
+  ym: string;
+  label: string;
+  isCurrent: boolean;
+  isUpcoming: boolean;
+  items: T[];
+  amount: number;
+  paid: number;
+  due: number;
+}
+
+function groupByMonthFromCurrentDate<T>(
+  items: T[],
+  getDate: (item: T) => string,
+  getAmounts: (item: T) => { amount: number; paid: number; due: number }
+): MonthGroup<T>[] {
+  const now = new Date();
+  const currentYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const todayIso = now.toISOString().split('T')[0];
+
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const raw = String(getDate(item) || '').split('T')[0];
+    const ym = /^\d{4}-\d{2}/.test(raw) ? raw.slice(0, 7) : 'unscheduled';
+    if (!buckets.has(ym)) buckets.set(ym, []);
+    buckets.get(ym)!.push(item);
+  }
+
+  const groups: MonthGroup<T>[] = [];
+  for (const [ym, bucketItems] of buckets.entries()) {
+    const isCurrent = ym === currentYm;
+    const isUpcoming = ym !== 'unscheduled' && ym > currentYm;
+
+    // Sort dates inside each month relative to current date:
+    // Current/Upcoming months -> nearest date first (ascending); Past months -> most recent date first (descending)
+    const sortedItems = [...bucketItems].sort((a, b) => {
+      const da = String(getDate(a) || '').split('T')[0];
+      const db = String(getDate(b) || '').split('T')[0];
+      if (isCurrent) {
+        const aFuture = da >= todayIso;
+        const bFuture = db >= todayIso;
+        if (aFuture && !bFuture) return -1;
+        if (!aFuture && bFuture) return 1;
+        return aFuture ? da.localeCompare(db) : db.localeCompare(da);
+      }
+      if (isUpcoming) return da.localeCompare(db);
+      return db.localeCompare(da);
+    });
+
+    let amount = 0;
+    let paid = 0;
+    let due = 0;
+    for (const it of sortedItems) {
+      const m = getAmounts(it);
+      amount += m.amount;
+      paid += m.paid;
+      due += m.due;
+    }
+
+    groups.push({
+      ym,
+      label: formatMonthLabel(ym),
+      isCurrent,
+      isUpcoming,
+      items: sortedItems,
+      amount,
+      paid,
+      due,
+    });
+  }
+
+  // Sort months: 1) Current month first -> 2) Upcoming months ascending -> 3) Past months descending -> 4) Unscheduled
+  groups.sort((a, b) => {
+    if (a.ym === b.ym) return 0;
+    if (a.isCurrent) return -1;
+    if (b.isCurrent) return 1;
+    if (a.ym === 'unscheduled') return 1;
+    if (b.ym === 'unscheduled') return -1;
+    if (a.isUpcoming && b.isUpcoming) return a.ym.localeCompare(b.ym);
+    if (a.isUpcoming && !b.isUpcoming) return -1;
+    if (!a.isUpcoming && b.isUpcoming) return 1;
+    return b.ym.localeCompare(a.ym);
+  });
+
+  return groups;
+}
+
+function HoverIconTip({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <span className="relative group/htip inline-flex items-center">
+      {children}
+      <span className="pointer-events-none opacity-0 group-hover/htip:opacity-100 transition-opacity duration-150 absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-md bg-white text-slate-800 text-[10px] font-bold border border-slate-200 shadow-md z-50">
+        {label}
+      </span>
+    </span>
+  );
+}
 
 export default function TeamMemberFinanceDrawer({
   isOpen,
@@ -135,27 +315,41 @@ export default function TeamMemberFinanceDrawer({
   isReadOnly = false,
   dateFilter,
 }: TeamMemberFinanceDrawerProps) {
-  const router = useRouter();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
-    }, 4000);
+    }, 3500);
   }, []);
 
-  // Member Type Normalization
   const memberType = (member?.primary_type || 'FREELANCER').toUpperCase();
-  const isPartner = memberType.includes('PARTNER') || memberType.includes('VENDOR') || (Array.isArray((member as any)?.member_types) && (member as any).member_types.some((t: any) => ['PARTNER', 'VENDOR', 'LAB'].includes(String(t).toUpperCase()))) || /partner|vendor/i.test((member as any)?.type || '');
-  const isLab = memberType.includes('LAB') || memberType.includes('ALBUM') || isPartner || /lab|press|print|album/i.test(member?.primary_role || '');
+  const isPartner =
+    memberType.includes('PARTNER') ||
+    memberType.includes('VENDOR') ||
+    (Array.isArray((member as any)?.member_types) &&
+      (member as any).member_types.some((t: any) => ['PARTNER', 'VENDOR', 'LAB'].includes(String(t).toUpperCase()))) ||
+    /partner|vendor/i.test((member as any)?.type || '');
+  const isLab =
+    memberType.includes('LAB') ||
+    memberType.includes('ALBUM') ||
+    /lab|press|print|album/i.test(member?.primary_role || '');
+  const isInHouse =
+    member?.primary_type === 'IN_HOUSE' ||
+    member?.primary_type === 'in-house' ||
+    member?.member_types?.includes('IN_HOUSE') ||
+    member?.payout_frequency === 'monthly';
 
-  // Navigation Tabs
-  const [activeTab, setActiveTab] = useState<'bookings' | 'deliverables' | 'album_printing' | 'payroll' | 'analytics'>(initialTab || 'bookings');
+  const [activeTab, setActiveTab] = useState<'bookings' | 'deliverables' | 'album_printing' | 'payroll' | 'analytics'>(
+    initialTab || 'bookings'
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
-  
+
   // Data States
   const [payouts, setPayouts] = useState<TeamEventPayout[]>([]);
+  const [shootsSettlementView, setShootsSettlementView] = useState<'all' | 'to_pay' | 'settled'>('all');
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [albumOrders, setAlbumOrders] = useState<PartnerAlbumOrder[]>([]);
   const [albumOrdersFilter, setAlbumOrdersFilter] = useState<'all' | 'pending' | 'printing' | 'paid'>('all');
   const [showAddAlbumForm, setShowAddAlbumForm] = useState(false);
@@ -168,16 +362,28 @@ export default function TeamMemberFinanceDrawer({
   const [deliverables, setDeliverables] = useState<TeamDeliverableAssignment[]>([]);
   const [deliverablesFilter, setDeliverablesFilter] = useState<'all' | 'pending' | 'paid'>('all');
   const [salaryRecords, setSalaryRecords] = useState<TeamSalaryRecord[]>([]);
-  const [summary, setSummary] = useState<TeamFinancialSummary>(initialSummary || {
-    member_id: member?.id || '',
-    total_agreed: 0,
-    total_paid: 0,
-    total_balance: 0,
-    active_events_count: 0,
-    paid_events_count: 0,
-    pending_events_count: 0,
-    monthly_breakdown: []
-  });
+  const [summary, setSummary] = useState<TeamFinancialSummary>(
+    initialSummary || {
+      member_id: member?.id || '',
+      total_agreed: 0,
+      total_paid: 0,
+      total_balance: 0,
+      active_events_count: 0,
+      paid_events_count: 0,
+      pending_events_count: 0,
+      monthly_breakdown: [],
+    }
+  );
+
+  const isDefaultInHouseShootFee = useCallback(
+    (rawAgreed: number, paidAmt: number) => {
+      if (!isInHouse || paidAmt > 0 || rawAgreed <= 0) return false;
+      const defRate = Number(member?.default_daily_rate) || 0;
+      const monSal = Number((member as any)?.monthly_salary) || 0;
+      return (defRate > 0 && rawAgreed === defRate) || (monSal > 0 && rawAgreed === monSal);
+    },
+    [isInHouse, member]
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -185,22 +391,21 @@ export default function TeamMemberFinanceDrawer({
         if (initialTab === 'album_printing' && albumOrders.length === 0 && !isLab) {
           setActiveTab('bookings');
         } else {
-          setActiveTab(initialTab as any);
+          setActiveTab(initialTab);
         }
-      } else if (isLab || albumOrders.length > 0) {
-        if (isLab) setActiveTab('album_printing');
+      } else if (isLab) {
+        setActiveTab('album_printing');
       }
     }
   }, [isOpen, initialTab, isLab, isPartner, albumOrders.length]);
 
-  // If on album_printing tab but member has no assigned album orders and is not a lab, switch to bookings/deliverables
   useEffect(() => {
     if (activeTab === 'album_printing' && albumOrders.length === 0 && !isLab) {
       setActiveTab(deliverables.length > 0 ? 'deliverables' : 'bookings');
     }
   }, [activeTab, albumOrders.length, isLab, deliverables.length]);
 
-  // Modal States for Shoot / Album / Deliverable Payment
+  // Modal States for Payment
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<{
     type: 'EVENT' | 'ALBUM' | 'SALARY' | 'DELIVERABLE';
@@ -220,22 +425,24 @@ export default function TeamMemberFinanceDrawer({
   } | null>(null);
 
   const [paymentAmount, setPaymentAmount] = useState<string>('');
-  const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque'>('UPI');
-  const [paymentRef, setPaymentRef] = useState<string>('');
-  const [paymentNotes, setPaymentNotes] = useState<string>('');
-  const [autoSyncFinance, setAutoSyncFinance] = useState<boolean>(true);
+  const [paymentDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [paymentMode] = useState<'Cash' | 'UPI' | 'Bank Transfer' | 'Cheque'>('UPI');
+  const [paymentRef] = useState<string>('');
+  const [paymentNotes] = useState<string>('');
+  const [autoSyncFinance] = useState<boolean>(true);
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
-  // Manual Add Modal for Custom Event
+  // Manual Add Custom Event
   const [isAddEventOpen, setIsAddEventOpen] = useState(false);
   const [newEventClient, setNewEventClient] = useState('');
   const [newEventName, setNewEventName] = useState('Wedding Shoot');
   const [newEventDate, setNewEventDate] = useState(new Date().toISOString().split('T')[0]);
-  const [newEventRole, setNewEventRole] = useState(member?.primary_role || 'Photographer');
-  const [newEventAgreedAmount, setNewEventAgreedAmount] = useState(member?.default_daily_rate ? String(member.default_daily_rate) : '');
+  const [newEventRole] = useState(member?.primary_role || 'Photographer');
+  const [newEventAgreedAmount, setNewEventAgreedAmount] = useState(
+    member?.default_daily_rate && !isInHouse ? String(member.default_daily_rate) : ''
+  );
 
-  // Salary Slip Controls Modals State
+  // Salary Slip Modals State
   const [selectedSlipForEdit, setSelectedSlipForEdit] = useState<SalarySlipData | null>(null);
   const [isEditSlipModalOpen, setIsEditSlipModalOpen] = useState(false);
   const [slipToDelete, setSlipToDelete] = useState<TeamSalaryRecord | null>(null);
@@ -246,41 +453,37 @@ export default function TeamMemberFinanceDrawer({
   const [payoutForPdf, setPayoutForPdf] = useState<TeamEventPayout | null>(null);
   const [isEventPdfModalOpen, setIsEventPdfModalOpen] = useState(false);
 
-  // ── MONTHLY PAYROLL & SALARY SLIP FORM STATES ──
+  // Monthly Payroll Inline Form States
   const now = new Date();
   const [showAddSalary, setShowAddSalary] = useState(false);
   const [inlineSalaryMonth, setInlineSalaryMonth] = useState<string>(MONTH_NAMES[now.getMonth()]);
   const [inlineSalaryYear, setInlineSalaryYear] = useState<number>(now.getFullYear());
-  const [salaryDate, setSalaryDate] = useState<string>(now.toISOString().split('T')[0]); // YYYY-MM-DD
-  const [salaryBaseAmount, setSalaryBaseAmount] = useState<string>(member?.default_daily_rate ? String(member.default_daily_rate) : '25000');
+  const [salaryDate, setSalaryDate] = useState<string>(now.toISOString().split('T')[0]);
+  const [salaryBaseAmount, setSalaryBaseAmount] = useState<string>(
+    member?.default_daily_rate ? String(member.default_daily_rate) : '25000'
+  );
   const [salaryIncentive, setSalaryIncentive] = useState<string>('0');
   const [salaryDeductions, setSalaryDeductions] = useState<string>('0');
   const [salaryPaymentMode, setSalaryPaymentMode] = useState<'Bank Transfer' | 'UPI' | 'Cash' | 'Cheque'>('Bank Transfer');
   const [salaryRefNo, setSalaryRefNo] = useState<string>('');
   const [salaryNotes, setSalaryNotes] = useState<string>('');
   const [salaryAutoSyncExpense, setSalaryAutoSyncExpense] = useState<boolean>(true);
-  const [isSubmittingSalary, setIsSubmittingSalary] = useState<boolean>(false);
+  const [isSubmittingSalary] = useState<boolean>(false);
 
-  // Payroll Filter State
   const [payrollFilterYear, setPayrollFilterYear] = useState<string>('All');
   const [payrollFilterMonth, setPayrollFilterMonth] = useState<string>('All');
 
-  // Analytics Filter Scope
   const [analyticsYearScope, setAnalyticsYearScope] = useState<string>('All');
   const [analyticsCategoryScope, setAnalyticsCategoryScope] = useState<'all' | 'shoots' | 'deliverables' | 'salaries'>('all');
   const [analyticsStatusScope, setAnalyticsStatusScope] = useState<'all' | 'completed' | 'pending'>('all');
 
-  // Unlimited Year Options for inline salary slip form
   const inlineYearOptions = useMemo(() => {
     const list: number[] = [];
-    const curY = now.getFullYear();
-    for (let y = curY - 10; y <= curY + 15; y++) {
-      list.push(y);
-    }
+    const curY = new Date().getFullYear();
+    for (let y = curY - 5; y <= curY + 10; y++) list.push(y);
     return list;
-  }, [now]);
+  }, []);
 
-  // Helper to format Month/Year cleanly - STRICTLY prioritizes explicit month_year over paidDate
   const formatSlipTitle = useCallback((monthYear?: string, paidDate?: string) => {
     if (monthYear && monthYear.trim()) {
       const trimmed = monthYear.trim();
@@ -310,18 +513,90 @@ export default function TeamMemberFinanceDrawer({
     return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   }, []);
 
-  // Fast background data loader (0ms lag, parallelized via Promise.allSettled)
-  // Fast background data loader (0ms lag, parallelized via Promise.allSettled)
+  const recomputeUnifiedSummary = useCallback(
+    (
+      evList: TeamEventPayout[],
+      salList: TeamSalaryRecord[],
+      ordList: PartnerAlbumOrder[],
+      delList: TeamDeliverableAssignment[]
+    ): TeamFinancialSummary => {
+      const monthAgg = new Map<string, { agreed: number; paid: number; balance: number }>();
+      const addMonth = (ymRaw: string, agr: number, pd: number) => {
+        if (agr <= 0 && pd <= 0) return;
+        const ym = ymRaw && /^\d{4}-\d{2}/.test(ymRaw) ? ymRaw.slice(0, 7) : 'Other';
+        const cur = monthAgg.get(ym) || { agreed: 0, paid: 0, balance: 0 };
+        cur.agreed += agr;
+        cur.paid += pd;
+        cur.balance = Math.max(0, cur.agreed - cur.paid);
+        monthAgg.set(ym, cur);
+      };
+
+      const eventAgreed = evList.reduce((acc, b) => {
+        const rawAmt = Number(b.agreed_amount || 0);
+        const pd = Number(b.paid_amount || 0);
+        const eff = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
+        addMonth(b.event_date || b.created_at || '', eff, pd);
+        return acc + eff;
+      }, 0);
+      const eventPaid = evList.reduce((acc, b) => acc + Number(b.paid_amount || 0), 0);
+
+      const salaryAgreedTotal = salList.reduce((acc, s) => {
+        const agr = Number(s.net_payable ?? s.base_salary ?? s.paid_amount ?? 0);
+        const pd = Number(s.paid_amount ?? (s.payment_status === 'PAID' ? agr : 0));
+        const ym = normalizeMonthYearKey(s.month_year, s.paid_date || s.payout_date);
+        addMonth(ym, agr, pd);
+        return acc + agr;
+      }, 0);
+      const salaryPaidTotal = salList.reduce(
+        (acc, s) => acc + Number(s.paid_amount ?? (s.payment_status === 'PAID' ? s.net_payable : 0) ?? 0),
+        0
+      );
+
+      const albumAgreedTotal = ordList.reduce((acc, o) => {
+        const agr = Number(o.total_amount || 0);
+        const pd = Number(o.paid_amount || 0);
+        addMonth(o.order_date || o.due_date || o.created_at || '', agr, pd);
+        return acc + agr;
+      }, 0);
+      const albumPaidTotal = ordList.reduce((acc, o) => acc + Number(o.paid_amount || 0), 0);
+
+      const delivAgreedTotal = delList.reduce((acc, d) => {
+        const agr = Number(d.agreed_amount || 0);
+        const pd = Number(d.paid_amount || 0);
+        addMonth(d.due_date || d.created_at || '', agr, pd);
+        return acc + agr;
+      }, 0);
+      const delivPaidTotal = delList.reduce((acc, d) => acc + Number(d.paid_amount || 0), 0);
+
+      const totalAgreed = eventAgreed + salaryAgreedTotal + albumAgreedTotal + delivAgreedTotal;
+      const totalPaid = eventPaid + salaryPaidTotal + albumPaidTotal + delivPaidTotal;
+      const totalBalance = Math.max(0, totalAgreed - totalPaid);
+
+      const monthly_breakdown = Array.from(monthAgg.entries())
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .map(([month, v]) => ({ month, ...v }));
+
+      return {
+        member_id: member?.id || '',
+        total_agreed: totalAgreed,
+        total_paid: totalPaid,
+        total_balance: totalBalance,
+        active_events_count: evList.length + ordList.length + delList.length,
+        paid_events_count: evList.filter((p) => p.status === 'PAID' || p.status === 'completed').length,
+        pending_events_count: evList.filter((p) => p.status !== 'PAID' && p.status !== 'completed').length,
+        monthly_breakdown,
+      };
+    },
+    [isDefaultInHouseShootFee, member?.id]
+  );
+
   const loadData = useCallback(async () => {
     if (!member?.id) return;
     setIsRefreshing(true);
     try {
-      // 1. Parallelize ALL independent queries in 1 single network pass
       const [assignRes, payoutRes, slipsRes, recsRes, ordersRes, delivsRes] = await Promise.allSettled([
         (() => {
-          let q = supabase
-            .from('fw_assignments')
-            .select(`
+          let q = supabase.from('fw_assignments').select(`
               id,
               project_id,
               sub_event_id,
@@ -350,11 +625,8 @@ export default function TeamMemberFinanceDrawer({
           }
           return q.order('created_at', { ascending: false });
         })(),
-
         (() => {
-          let q = supabase
-            .from('team_event_payouts')
-            .select('*');
+          let q = supabase.from('team_event_payouts').select('*');
           if (member.name && member.name.trim()) {
             q = q.or(`member_id.eq.${member.id},member_name.ilike.${member.name.trim()}`);
           } else {
@@ -362,51 +634,61 @@ export default function TeamMemberFinanceDrawer({
           }
           return q.order('created_at', { ascending: false });
         })(),
-
-        supabase
-          .from('team_salary_slips')
-          .select('*')
-          .eq('member_id', member.id)
-          .order('payout_date', { ascending: false }),
-
-        supabase
-          .from('team_salary_records')
-          .select('*')
-          .eq('member_id', member.id)
-          .order('month_year', { ascending: false }),
-
+        supabase.from('team_salary_slips').select('*').eq('member_id', member.id).order('payout_date', { ascending: false }),
+        (() => {
+          let q = supabase.from('team_salary_records').select('*');
+          if (member.name && member.name.trim()) {
+            q = q.or(`member_id.eq.${member.id},member_name.ilike.${member.name.trim()}`);
+          } else {
+            q = q.eq('member_id', member.id);
+          }
+          return q.order('month_year', { ascending: false });
+        })(),
         fetchPartnerAlbumOrders(workspaceId || '', member.id, member.name, member.email),
-
-        fetchMemberDeliverables(workspaceId || '', [member.id])
+        fetchMemberDeliverables(workspaceId || '', [member.id]),
       ]);
 
-      // Process assignments (supports DB queries or pre-hydrated member.assignments)
       let rawAssigns = assignRes.status === 'fulfilled' && assignRes.value.data ? assignRes.value.data : [];
       if (rawAssigns.length === 0 && Array.isArray(member.assignments) && member.assignments.length > 0) {
         rawAssigns = member.assignments;
       }
 
-      const eventPayouts: TeamEventPayout[] = rawAssigns.map((a: any) => {
-        const se = a.sub_event || a.fw_sub_events;
+      const seenAssignSubIds = new Set<string>();
+      const eventPayouts: TeamEventPayout[] = [];
+
+      rawAssigns.forEach((a: any) => {
         const proj = a.project || a.fw_projects;
+        if (proj?.status === 'trash') return;
+        const se = a.sub_event || a.fw_sub_events;
+        if (a.sub_event_id) {
+          if (seenAssignSubIds.has(String(a.sub_event_id))) return;
+          seenAssignSubIds.add(String(a.sub_event_id));
+        }
+
         const rawAgreed = a.agreed_amount !== undefined && a.agreed_amount !== null ? Number(a.agreed_amount) : 0;
         const agreed = isNaN(rawAgreed) ? 0 : rawAgreed;
         const paid = Number(a.paid_amount ?? a.advance_amount) || 0;
-        const bal = Math.max(0, agreed - paid);
-        const pStatus = (agreed > 0 && bal === 0) || a.payment_status === 'completed' || a.payment_status === 'PAID' || a.status === 'PAID' || a.status === 'completed'
-          ? 'PAID'
-          : paid > 0 || a.payment_status === 'partial' || a.payment_status === 'PARTIAL'
-          ? 'PARTIAL'
-          : 'PENDING';
+        const effAgreed = isDefaultInHouseShootFee(agreed, paid) ? 0 : agreed;
+        const bal = Math.max(0, effAgreed - paid);
+        const pStatus =
+          (effAgreed > 0 && bal === 0) ||
+          a.payment_status === 'completed' ||
+          a.payment_status === 'PAID' ||
+          a.status === 'PAID' ||
+          a.status === 'completed'
+            ? 'PAID'
+            : paid > 0 || a.payment_status === 'partial' || a.payment_status === 'PARTIAL'
+            ? 'PARTIAL'
+            : 'PENDING';
 
         const clientName = resolveClientName({
           ...a,
           client_name: a.client_name || a.couple_name,
           project: proj,
-          sub_event: se
+          sub_event: se,
         });
 
-        return {
+        eventPayouts.push({
           id: a.id || a.assignment_id || `asg_${se?.id || Date.now()}`,
           workspace_id: a.workspace_id || a.user_id || workspaceId,
           member_id: member.id,
@@ -415,9 +697,10 @@ export default function TeamMemberFinanceDrawer({
           sub_event_id: a.sub_event_id || '',
           client_name: clientName,
           event_name: se?.event_title || se?.name || a.event_name || a.sub_event_name || 'Shoot Event',
-          event_date: se?.event_date || a.event_date || a.sub_event_date || a.created_at?.split('T')[0] || new Date().toISOString().split('T')[0],
+          event_date:
+            se?.event_date || a.event_date || a.sub_event_date || a.created_at?.split('T')[0] || new Date().toISOString().split('T')[0],
           role: a.required_role || a.role_name || a.role || member.primary_role || 'Crew',
-          agreed_amount: agreed,
+          agreed_amount: effAgreed,
           paid_amount: paid,
           balance_amount: bal,
           status: pStatus,
@@ -430,34 +713,42 @@ export default function TeamMemberFinanceDrawer({
           payment_method: a.payment_method,
           notes: a.notes,
           created_at: a.created_at,
-          updated_at: a.updated_at
-        };
+          updated_at: a.updated_at,
+        });
       });
 
-      // Merge custom payouts from team_event_payouts with smart sub_event & event key deduplication
       const rawPayouts = payoutRes.status === 'fulfilled' && payoutRes.value.data ? payoutRes.value.data : [];
-      const seenIds = new Set(eventPayouts.map(e => String(e.id)));
-      const seenSubEvents = new Set(eventPayouts.map(e => String(e.sub_event_id || '')).filter(Boolean));
+      const seenIds = new Set(eventPayouts.map((e) => String(e.id)));
+      const seenSubEvents = new Set(eventPayouts.map((e) => String(e.sub_event_id || '')).filter(Boolean));
       const seenEventKeys = new Set(
-        eventPayouts.map(e => `${(e.client_name || '').toLowerCase().trim()}:::${(e.event_name || '').toLowerCase().trim()}:::${(e.event_date || '').trim()}`)
+        eventPayouts.map(
+          (e) => `${(e.client_name || '').toLowerCase().trim()}:::${(e.event_name || '').toLowerCase().trim()}:::${(e.event_date || '').trim()}`
+        )
       );
 
       rawPayouts.forEach((p: any) => {
         const pSubEventId = String(p.sub_event_id || '');
-        const pEventKey = `${(p.client_name || '').toLowerCase().trim()}:::${(p.event_name || '').toLowerCase().trim()}:::${(p.event_date || '').trim()}`;
+        const pEventKey = `${(p.client_name || '').toLowerCase().trim()}:::${(p.event_name || '').toLowerCase().trim()}:::${(
+          p.event_date || ''
+        ).trim()}`;
 
-        // 1. Match by sub_event_id OR normalized (client + event title + date)
         const isMatchedSubEvent = Boolean(pSubEventId && seenSubEvents.has(pSubEventId));
         const isMatchedKey = Boolean(p.client_name && p.event_name && seenEventKeys.has(pEventKey));
 
         if (isMatchedSubEvent || isMatchedKey) {
-          // Already present from fw_assignments - enrich any missing notes or paid amounts
-          const existing = eventPayouts.find(e => 
-            (pSubEventId && String(e.sub_event_id || '') === pSubEventId) ||
-            (`${(e.client_name || '').toLowerCase().trim()}:::${(e.event_name || '').toLowerCase().trim()}:::${(e.event_date || '').trim()}` === pEventKey)
+          const existing = eventPayouts.find(
+            (e) =>
+              (pSubEventId && String(e.sub_event_id || '') === pSubEventId) ||
+              `${(e.client_name || '').toLowerCase().trim()}:::${(e.event_name || '').toLowerCase().trim()}:::${(e.event_date || '').trim()}` ===
+                pEventKey
           );
           if (existing) {
-            if (p.paid_amount && !existing.paid_amount) existing.paid_amount = Number(p.paid_amount);
+            const pPaid = Number(p.paid_amount) || 0;
+            const pRawAgr = Number(p.agreed_amount) || 0;
+            const pEffAgr = isDefaultInHouseShootFee(pRawAgr, pPaid) ? 0 : pRawAgr;
+            if (pEffAgr > existing.agreed_amount) existing.agreed_amount = pEffAgr;
+            if (pPaid > existing.paid_amount) existing.paid_amount = pPaid;
+            existing.balance_amount = Math.max(0, existing.agreed_amount - existing.paid_amount);
             if (p.notes && !existing.notes) existing.notes = p.notes;
           }
           return;
@@ -467,91 +758,77 @@ export default function TeamMemberFinanceDrawer({
           seenIds.add(String(p.id));
           if (pSubEventId) seenSubEvents.add(pSubEventId);
           seenEventKeys.add(pEventKey);
-          eventPayouts.push(p);
+          const rawAmt = Number(p.agreed_amount) || 0;
+          const pd = Number(p.paid_amount) || 0;
+          const effAmt = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
+          eventPayouts.push({
+            ...p,
+            agreed_amount: effAmt,
+            paid_amount: pd,
+            balance_amount: Math.max(0, effAmt - pd),
+          });
         }
       });
 
-      // Process salaries
+      // Process salaries (deduplicating normalized month_year across slips & records)
       const rawSlips = slipsRes.status === 'fulfilled' && slipsRes.value.data ? slipsRes.value.data : [];
-      const salaries: TeamSalaryRecord[] = rawSlips.map((s: any) => ({
-        id: s.id,
-        workspace_id: s.workspace_id || s.user_id || workspaceId,
-        member_id: s.member_id,
-        member_name: member.name,
-        month_year: s.month_year,
-        base_salary: Number(s.base_salary) || 0,
-        incentive_amount: Number(s.incentive_amount) || 0,
-        deductions: Number(s.deduction_amount) || 0,
-        deduction_amount: Number(s.deduction_amount) || 0,
-        net_payable: Number(s.net_paid) || 0,
-        paid_amount: Number(s.net_paid) || 0,
-        net_paid: Number(s.net_paid) || 0,
-        payment_status: 'PAID' as const,
-        status: s.status || 'Paid',
-        paid_date: s.payout_date || '',
-        payout_date: s.payout_date || '',
-        payment_mode: s.payment_mode || 'UPI',
-        reference_no: s.reference_no || '',
-        notes: s.notes || '',
-        created_at: s.created_at,
-        updated_at: s.updated_at
-      }));
+      const salaries: TeamSalaryRecord[] = [];
+      const seenSalaryMonths = new Set<string>();
+      const seenSalaryIds = new Set<string>();
+
+      rawSlips.forEach((s: any) => {
+        const normM = normalizeMonthYearKey(s.month_year, s.payout_date);
+        if (seenSalaryIds.has(s.id) || (normM && seenSalaryMonths.has(normM))) return;
+        seenSalaryIds.add(s.id);
+        if (normM) seenSalaryMonths.add(normM);
+        salaries.push({
+          id: s.id,
+          workspace_id: s.workspace_id || s.user_id || workspaceId,
+          member_id: s.member_id,
+          member_name: member.name,
+          month_year: s.month_year,
+          base_salary: Number(s.base_salary) || 0,
+          incentive_amount: Number(s.incentive_amount) || 0,
+          deductions: Number(s.deduction_amount) || 0,
+          deduction_amount: Number(s.deduction_amount) || 0,
+          net_payable: Number(s.net_paid) || 0,
+          paid_amount: Number(s.net_paid) || 0,
+          net_paid: Number(s.net_paid) || 0,
+          payment_status: 'PAID',
+          status: s.status || 'Paid',
+          paid_date: s.payout_date || '',
+          payout_date: s.payout_date || '',
+          payment_mode: s.payment_mode || 'UPI',
+          reference_no: s.reference_no || '',
+          notes: s.notes || '',
+          created_at: s.created_at,
+          updated_at: s.updated_at,
+        });
+      });
 
       const rawRecs = recsRes.status === 'fulfilled' && recsRes.value.data ? recsRes.value.data : [];
-      const seenSalaryMonths = new Set(salaries.map(s => (s.month_year || '').toLowerCase().trim()));
-      const seenSalaryIds = new Set(salaries.map(s => s.id));
       rawRecs.forEach((r: any) => {
-        const mKey = (r.month_year || '').toLowerCase().trim();
-        if (!seenSalaryIds.has(r.id) && !seenSalaryMonths.has(mKey)) {
-          salaries.push(r as TeamSalaryRecord);
-          seenSalaryIds.add(r.id);
-          if (mKey) seenSalaryMonths.add(mKey);
-        }
+        const normM = normalizeMonthYearKey(r.month_year, r.paid_date);
+        if (seenSalaryIds.has(r.id) || (normM && seenSalaryMonths.has(normM))) return;
+        seenSalaryIds.add(r.id);
+        if (normM) seenSalaryMonths.add(normM);
+        salaries.push(r as TeamSalaryRecord);
       });
 
-      // Fallback to pre-hydrated member.salaries if DB returned empty for member
       if (salaries.length === 0 && Array.isArray(member.salaries) && member.salaries.length > 0) {
-        member.salaries.forEach((s: any) => {
-          salaries.push(s as TeamSalaryRecord);
-        });
+        member.salaries.forEach((s: any) => salaries.push(s as TeamSalaryRecord));
       }
 
-      const orders: PartnerAlbumOrder[] = ordersRes.status === 'fulfilled' ? (ordersRes.value || []) : [];
-      const memberDeliverables: TeamDeliverableAssignment[] = (delivsRes && (delivsRes as any).status === 'fulfilled') ? ((delivsRes as any).value || []) : [];
+      const orders: PartnerAlbumOrder[] = ordersRes.status === 'fulfilled' ? ordersRes.value || [] : [];
+      const memberDeliverables: TeamDeliverableAssignment[] =
+        delivsRes && (delivsRes as any).status === 'fulfilled' ? (delivsRes as any).value || [] : [];
 
       setPayouts(eventPayouts);
       setSalaryRecords(salaries);
       setAlbumOrders(orders);
       setDeliverables(memberDeliverables);
 
-      const eventAgreed = eventPayouts.reduce((a, b) => {
-        const rawAmt = Number(b.agreed_amount || 0);
-        const isDefaultSalary = isInHouse && (rawAmt === Number(member?.default_daily_rate) || rawAmt === Number(member?.monthly_salary)) && (Number(b.paid_amount) || 0) === 0;
-        return a + (isDefaultSalary ? 0 : rawAmt);
-      }, 0);
-      const eventPaid = eventPayouts.reduce((a, b) => a + Number(b.paid_amount || 0), 0);
-      const salaryPaidTotal = salaries.reduce((a, b) => a + Number(b.paid_amount || b.net_payable || 0), 0);
-      const salaryAgreedTotal = salaries.reduce((a, b) => a + Number(b.net_payable ?? b.base_salary ?? b.paid_amount ?? 0), 0);
-      const albumAgreedTotal = orders.reduce((a, b) => a + Number(b.total_amount || 0), 0);
-      const albumPaidTotal = orders.reduce((a, b) => a + Number(b.paid_amount || 0), 0);
-      const delivAgreedTotal = memberDeliverables.reduce((a, b) => a + Number(b.agreed_amount || 0), 0);
-      const delivPaidTotal = memberDeliverables.reduce((a, b) => a + Number(b.paid_amount || 0), 0);
-
-      const totalAgreed = eventAgreed + salaryAgreedTotal + albumAgreedTotal + delivAgreedTotal;
-      const totalPaid = eventPaid + salaryPaidTotal + albumPaidTotal + delivPaidTotal;
-      const totalBalance = Math.max(0, totalAgreed - totalPaid);
-
-      const computedSummary: TeamFinancialSummary = {
-        member_id: member.id,
-        total_agreed: totalAgreed,
-        total_paid: totalPaid,
-        total_balance: totalBalance,
-        active_events_count: eventPayouts.length + orders.length + memberDeliverables.length,
-        paid_events_count: eventPayouts.filter(p => p.status === 'PAID' || p.status === 'completed').length,
-        pending_events_count: eventPayouts.filter(p => p.status !== 'PAID' && p.status !== 'completed').length,
-        monthly_breakdown: []
-      };
-
+      const computedSummary = recomputeUnifiedSummary(eventPayouts, salaries, orders, memberDeliverables);
       setSummary(computedSummary);
       onFinancialUpdate?.(member.id, computedSummary);
     } catch (err) {
@@ -559,170 +836,65 @@ export default function TeamMemberFinanceDrawer({
     } finally {
       setIsRefreshing(false);
     }
-  }, [workspaceId, member?.id, member?.name, member?.primary_role, isLab, onFinancialUpdate]);
+  }, [workspaceId, member, isDefaultInHouseShootFee, recomputeUnifiedSummary, onFinancialUpdate]);
 
-  // Instant 0ms Seed on Member Open & background revalidation
+  // Seed & load when drawer opens
+  const [shootsYearFilter, setShootsYearFilter] = useState<string>('All');
+  const [shootSearchQuery, setShootSearchQuery] = useState<string>('');
+  const [shootDateScope, setShootDateScope] = useState<'all' | 'today' | 'yesterday' | 'this_month' | 'last_month' | 'this_year' | 'custom'>('all');
+  const [shootCustomStartDate, setShootCustomStartDate] = useState<string>('');
+  const [shootCustomEndDate, setShootCustomEndDate] = useState<string>('');
+
   useEffect(() => {
     if (isOpen && member?.id) {
       setShootsYearFilter('All');
       setShootSearchQuery('');
-
-      // 0ms INSTANT SEED from member object in memory (NO lag, NO wrong member data)
-      const instantShoots: TeamEventPayout[] = [];
-      if (Array.isArray(member.assignments) && member.assignments.length > 0) {
-        member.assignments.forEach((a: any) => {
-          const se = a.sub_event || a.fw_sub_events;
-          const proj = a.project || a.fw_projects;
-          const rawAgreed = a.agreed_amount !== undefined && a.agreed_amount !== null ? Number(a.agreed_amount) : 0;
-          const agreed = isNaN(rawAgreed) ? 0 : rawAgreed;
-          const paid = Number(a.paid_amount ?? a.advance_amount) || 0;
-          const bal = Math.max(0, agreed - paid);
-          const pStatus = (agreed > 0 && bal === 0) || a.payment_status === 'completed' || a.payment_status === 'PAID' || a.status === 'PAID' || a.status === 'completed'
-            ? 'PAID'
-            : paid > 0 || a.payment_status === 'partial' || a.payment_status === 'PARTIAL'
-            ? 'PARTIAL'
-            : 'PENDING';
-
-          instantShoots.push({
-            id: a.id,
-            workspace_id: a.workspace_id || workspaceId,
-            member_id: member.id,
-            member_name: member.name || '',
-            project_id: a.project_id || se?.project_id || '',
-            sub_event_id: a.sub_event_id || '',
-            client_name: resolveClientName({ ...a, project: proj, sub_event: se }),
-            event_name: se?.event_title || se?.name || a.sub_event_name || 'Shoot Event',
-            event_date: se?.event_date || a.sub_event_date || a.created_at?.split('T')[0] || new Date().toISOString().split('T')[0],
-            role: a.required_role || member.primary_role || 'Crew',
-            agreed_amount: agreed,
-            paid_amount: paid,
-            balance_amount: bal,
-            status: pStatus,
-            venue: se?.venue_name || proj?.main_venue || '',
-            start_time: se?.start_time_12h || se?.start_time || '',
-            end_time: se?.end_time_12h || se?.end_time || '',
-            project: proj,
-            sub_event: se,
-            payment_date: a.payment_date,
-            payment_method: a.payment_method,
-            notes: a.notes,
-            created_at: a.created_at,
-            updated_at: a.updated_at
-          });
-        });
-      }
-      if (Array.isArray(member.payouts) && member.payouts.length > 0) {
-        member.payouts.forEach((p: any) => {
-          if (!instantShoots.some(s => s.id === p.id)) {
-            instantShoots.push(p);
-          }
-        });
-      }
-
-      setPayouts(instantShoots);
-      const instantSalaries: TeamSalaryRecord[] = Array.isArray(member.salaries) ? (member.salaries as any) : [];
-      setSalaryRecords(instantSalaries);
+      setShootsSettlementView('all');
+      setCollapsedMonths({});
+      setPayouts([]);
+      setSalaryRecords([]);
       setAlbumOrders([]);
+      setDeliverables([]);
 
       if (initialSummary) {
         setSummary(initialSummary);
       } else {
-        const evAgreed = instantShoots.reduce((a, b) => a + Number(b.agreed_amount || 0), 0);
-        const evPaid = instantShoots.reduce((a, b) => a + Number(b.paid_amount || 0), 0);
         setSummary({
           member_id: member.id,
-          total_agreed: evAgreed,
-          total_paid: evPaid,
-          total_balance: Math.max(0, evAgreed - evPaid),
-          active_events_count: instantShoots.length,
-          paid_events_count: instantShoots.filter(p => p.status === 'PAID' || p.status === 'completed').length,
-          pending_events_count: instantShoots.filter(p => p.status !== 'PAID' && p.status !== 'completed').length,
-          monthly_breakdown: []
+          total_agreed: Number(member.commercial_agreed) || 0,
+          total_paid: Number(member.commercial_paid) || 0,
+          total_balance: Math.max(0, (Number(member.commercial_agreed) || 0) - (Number(member.commercial_paid) || 0)),
+          active_events_count: 0,
+          paid_events_count: 0,
+          pending_events_count: 0,
+          monthly_breakdown: [],
         });
       }
 
       if (member.default_daily_rate) {
         setSalaryBaseAmount(String(member.default_daily_rate));
-        setNewEventAgreedAmount(String(member.default_daily_rate));
+        setNewEventAgreedAmount(isInHouse ? '' : String(member.default_daily_rate));
       }
 
       loadData();
     }
   }, [isOpen, member?.id]);
 
-  // Isolated Shoots for Bookings Tab (strictly equal to loaded payouts from studio assignments):
-  const studioShoots = useMemo(() => {
-    return payouts;
-  }, [payouts]);
-
-  // Member in-house / staff status
-  const isInHouse = member?.primary_type === 'IN_HOUSE' || member?.member_types?.includes('IN_HOUSE') || member?.payout_frequency === 'monthly';
-
-  // Year filter for studio shoots to align with calendar view (e.g. 2026 vs All)
-  const [shootsYearFilter, setShootsYearFilter] = useState<string>('All');
-
-  const availableShootsYears = useMemo(() => {
-    const set = new Set<string>();
-    studioShoots.forEach(s => {
-      const d = s.event_date || s.sub_event?.event_date || s.created_at;
-      if (d && d.length >= 4) {
-        set.add(d.slice(0, 4));
-      }
-    });
-    return Array.from(set).sort().reverse();
-  }, [studioShoots]);
-
-  const filteredShoots = useMemo(() => {
-    if (shootsYearFilter === 'All') return studioShoots;
-    return studioShoots.filter(s => {
-      const d = s.event_date || s.sub_event?.event_date || s.created_at;
-      return d && d.startsWith(shootsYearFilter);
-    });
-  }, [studioShoots, shootsYearFilter]);
-
-  // Search query for shoot events in Shoot Bookings & Payment Ledger tab:
-  const [shootSearchQuery, setShootSearchQuery] = useState<string>('');
-
-  const searchedShoots = useMemo(() => {
-    if (!shootSearchQuery.trim()) return filteredShoots;
-    const q = shootSearchQuery.trim().toLowerCase();
-    return filteredShoots.filter(p => {
-      const client = (p.client_name || '').toLowerCase();
-      const eventName = (p.event_name || p.sub_event?.event_title || '').toLowerCase();
-      const role = (p.role || '').toLowerCase();
-      const venue = (p.venue || '').toLowerCase();
-      const date = (p.event_date || '').toLowerCase();
-      return client.includes(q) || eventName.includes(q) || role.includes(q) || venue.includes(q) || date.includes(q);
-    });
-  }, [filteredShoots, shootSearchQuery]);
-
-  // Ensure top banner cards strictly sum all rows currently listed in Bookings & Events:
-  const fallbackEvents = useMemo(() => {
-    if (!Array.isArray(member?.events)) return [];
-    return member.events;
-  }, [member?.events]);
-
-  // Shoot Date Range Scope Filter for Commercial Overview
-  const [shootDateScope, setShootDateScope] = useState<'all' | 'this_month' | 'last_month' | 'this_year' | 'custom'>('all');
-  const [shootCustomStartDate, setShootCustomStartDate] = useState<string>('');
-  const [shootCustomEndDate, setShootCustomEndDate] = useState<string>('');
-
-  // Sync date filter from parent page whenever provided
   useEffect(() => {
     if (dateFilter?.period) {
       setShootDateScope(dateFilter.period);
       if (dateFilter.startDate) setShootCustomStartDate(dateFilter.startDate);
       if (dateFilter.endDate) setShootCustomEndDate(dateFilter.endDate);
 
-      const now = new Date();
+      const cur = new Date();
       if (dateFilter.period === 'this_year') {
-        setPayrollFilterYear(String(now.getFullYear()));
+        setPayrollFilterYear(String(cur.getFullYear()));
         setPayrollFilterMonth('All');
       } else if (dateFilter.period === 'this_month') {
-        setPayrollFilterYear(String(now.getFullYear()));
-        setPayrollFilterMonth(String(now.getMonth() + 1).padStart(2, '0'));
+        setPayrollFilterYear(String(cur.getFullYear()));
+        setPayrollFilterMonth(String(cur.getMonth() + 1).padStart(2, '0'));
       } else if (dateFilter.period === 'last_month') {
-        const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const prev = new Date(cur.getFullYear(), cur.getMonth() - 1, 1);
         setPayrollFilterYear(String(prev.getFullYear()));
         setPayrollFilterMonth(String(prev.getMonth() + 1).padStart(2, '0'));
       } else if (dateFilter.period === 'all') {
@@ -732,20 +904,34 @@ export default function TeamMemberFinanceDrawer({
     }
   }, [dateFilter, isOpen]);
 
-  const scopedShoots = useMemo(() => {
-    const list = filteredShoots.length > 0 ? filteredShoots : (shootsYearFilter === 'All' && studioShoots.length === 0 ? fallbackEvents : []);
-    if (shootDateScope === 'all') return list;
-    const now = new Date();
-    const curYear = now.getFullYear();
-    const curMonth = String(now.getMonth() + 1).padStart(2, '0');
-    const monthPrefix = `${curYear}-${curMonth}`;
-    const yearPrefix = `${curYear}`;
-    const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    const prevMonthPrefix = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
+  const studioShoots = payouts;
 
-    return list.filter(s => {
-      const d = s.event_date || s.sub_event?.event_date || s.created_at || '';
-      if (!d) return false;
+  const availableShootsYears = useMemo(() => {
+    const set = new Set<string>();
+    studioShoots.forEach((s) => {
+      const d = s.event_date || s.sub_event?.event_date || s.created_at;
+      if (d && d.length >= 4) set.add(d.slice(0, 4));
+    });
+    return Array.from(set).sort().reverse();
+  }, [studioShoots]);
+
+  const matchesActiveScope = useCallback(
+    (dateRaw?: string) => {
+      if (shootDateScope === 'all') return true;
+      if (!dateRaw) return false;
+      const d = String(dateRaw).split('T')[0];
+      const cur = new Date();
+      const todayIso = cur.toISOString().split('T')[0];
+      const yest = new Date(cur);
+      yest.setDate(cur.getDate() - 1);
+      const yestIso = yest.toISOString().split('T')[0];
+      const monthPrefix = todayIso.slice(0, 7);
+      const yearPrefix = String(cur.getFullYear());
+      const prevMonthDate = new Date(cur.getFullYear(), cur.getMonth() - 1, 1);
+      const prevMonthPrefix = `${prevMonthDate.getFullYear()}-${String(prevMonthDate.getMonth() + 1).padStart(2, '0')}`;
+
+      if (shootDateScope === 'today') return d === todayIso;
+      if (shootDateScope === 'yesterday') return d === yestIso;
       if (shootDateScope === 'this_month') return d.startsWith(monthPrefix);
       if (shootDateScope === 'last_month') return d.startsWith(prevMonthPrefix);
       if (shootDateScope === 'this_year') return d.startsWith(yearPrefix);
@@ -755,30 +941,125 @@ export default function TeamMemberFinanceDrawer({
         return true;
       }
       return true;
+    },
+    [shootDateScope, shootCustomStartDate, shootCustomEndDate]
+  );
+
+  const filteredShoots = useMemo(() => {
+    return studioShoots.filter((s) => {
+      const d = s.event_date || s.sub_event?.event_date || s.created_at || '';
+      if (shootsYearFilter !== 'All' && !d.startsWith(shootsYearFilter)) return false;
+      if (!matchesActiveScope(d)) return false;
+      return true;
     });
-  }, [filteredShoots, shootsYearFilter, studioShoots.length, fallbackEvents, shootDateScope, shootCustomStartDate, shootCustomEndDate]);
+  }, [studioShoots, shootsYearFilter, matchesActiveScope]);
 
-  const events = scopedShoots;
+  const searchedShoots = useMemo(() => {
+    let base = filteredShoots;
+    if (shootsSettlementView !== 'all') {
+      base = base.filter((p) => {
+        const rawAmt = Number(p.agreed_amount) || 0;
+        const pd = Number(p.paid_amount) || 0;
+        const amt = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
+        const due = Math.max(0, amt - pd);
+        const settled = (amt > 0 && due <= 0) || p.status === 'PAID' || p.status === 'completed';
+        if (shootsSettlementView === 'to_pay') return due > 0;
+        if (shootsSettlementView === 'settled') return settled;
+        return true;
+      });
+    }
+    if (!shootSearchQuery.trim()) return base;
+    const q = shootSearchQuery.trim().toLowerCase();
+    return base.filter((p) => {
+      const client = resolveClientName(p).toLowerCase();
+      const eventName = (p.event_name || p.sub_event?.event_title || '').toLowerCase();
+      const role = (p.role || '').toLowerCase();
+      const venue = (p.venue || '').toLowerCase();
+      const date = (p.event_date || '').toLowerCase();
+      return client.includes(q) || eventName.includes(q) || role.includes(q) || venue.includes(q) || date.includes(q);
+    });
+  }, [filteredShoots, shootsSettlementView, shootSearchQuery, isDefaultInHouseShootFee]);
 
-  const computedAgreed = useMemo(() => {
-    return (events || []).reduce((acc, curr) => {
+  // Month-wise grouped shoots sorted relative to current date
+  const shootMonthGroups = useMemo(() => {
+    return groupByMonthFromCurrentDate(
+      searchedShoots,
+      (p) => p.event_date || p.sub_event?.event_date || p.created_at || '',
+      (p) => {
+        const rawAmt = Number(p.agreed_amount) || 0;
+        const pd = Number(p.paid_amount) || 0;
+        const amt = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
+        return { amount: amt, paid: pd, due: Math.max(0, amt - pd) };
+      }
+    );
+  }, [searchedShoots, isDefaultInHouseShootFee]);
+
+  // Shoot tab sub-totals
+  const shootsTabTotals = useMemo(() => {
+    let amount = 0;
+    let paid = 0;
+    let toPayCount = 0;
+    let settledCount = 0;
+    filteredShoots.forEach((curr) => {
       const rawAmt = Number(curr.agreed_amount) || 0;
-      const amt = (isInHouse && rawAmt === Number(member?.default_daily_rate) && (Number(curr.paid_amount) || 0) === 0) ? 0 : rawAmt;
-      return acc + amt;
-    }, 0);
-  }, [events, isInHouse, member?.default_daily_rate]);
+      const pd = Number(curr.paid_amount || curr.advance_amount) || 0;
+      const amt = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
+      const due = Math.max(0, amt - pd);
+      amount += amt;
+      paid += pd;
+      if (due > 0) toPayCount += 1;
+      else if (amt > 0) settledCount += 1;
+    });
+    return { amount, paid, due: Math.max(0, amount - paid), toPayCount, settledCount };
+  }, [filteredShoots, isDefaultInHouseShootFee]);
 
-  const computedPaid = useMemo(() => {
-    return (events || []).reduce((acc, curr) => acc + (Number(curr.paid_amount || curr.advance_amount) || 0), 0);
-  }, [events]);
+  // Consolidated Member Totals (100% Parity with outside Team & Partners list!)
+  const consolidatedHeaderTotals = useMemo(() => {
+    if (shootDateScope === 'all') {
+      return {
+        amount: summary.total_agreed,
+        paid: summary.total_paid,
+        due: Math.max(0, summary.total_agreed - summary.total_paid),
+      };
+    }
+    const salInScope = salaryRecords.filter((s) => matchesActiveScope(s.paid_date || s.payout_date || (s.month_year ? `${normalizeMonthYearKey(s.month_year)}-01` : '')));
+    const ordInScope = albumOrders.filter((o) => matchesActiveScope(o.order_date || o.due_date || o.created_at));
+    const delInScope = deliverables.filter((d) => matchesActiveScope(d.due_date || d.created_at));
 
-  const computedBalance = Math.max(0, computedAgreed - computedPaid);
+    const salAmt = salInScope.reduce((a, s) => a + Number(s.net_payable ?? s.base_salary ?? s.paid_amount ?? 0), 0);
+    const salPd = salInScope.reduce((a, s) => a + Number(s.paid_amount ?? s.net_payable ?? 0), 0);
+    const ordAmt = ordInScope.reduce((a, o) => a + Number(o.total_amount || 0), 0);
+    const ordPd = ordInScope.reduce((a, o) => a + Number(o.paid_amount || 0), 0);
+    const delAmt = delInScope.reduce((a, d) => a + Number(d.agreed_amount || 0), 0);
+    const delPd = delInScope.reduce((a, d) => a + Number(d.paid_amount || 0), 0);
 
-  const displayAgreed = computedAgreed === 0 ? 0 : computedAgreed;
-  const displayPaid = computedPaid;
-  const displayBalance = computedBalance;
+    const amount = shootsTabTotals.amount + salAmt + ordAmt + delAmt;
+    const paid = shootsTabTotals.paid + salPd + ordPd + delPd;
+    return { amount, paid, due: Math.max(0, amount - paid) };
+  }, [shootDateScope, summary, salaryRecords, albumOrders, deliverables, shootsTabTotals, matchesActiveScope]);
 
-  // ── SAVE / UPDATE SALARY SLIP (STRICT MULTI-TENANT ISOLATION) ──
+  const toggleMonthCollapse = useCallback((ym: string) => {
+    setCollapsedMonths((prev) => ({ ...prev, [ym]: !prev[ym] }));
+  }, []);
+
+  const allMonthsCollapsed = useMemo(() => {
+    if (shootMonthGroups.length === 0) return false;
+    return shootMonthGroups.every((g) => Boolean(collapsedMonths[g.ym]));
+  }, [shootMonthGroups, collapsedMonths]);
+
+  const handleToggleAllMonths = useCallback(() => {
+    if (allMonthsCollapsed) {
+      setCollapsedMonths({});
+    } else {
+      const next: Record<string, boolean> = {};
+      shootMonthGroups.forEach((g) => {
+        next[g.ym] = true;
+      });
+      setCollapsedMonths(next);
+    }
+  }, [allMonthsCollapsed, shootMonthGroups]);
+
+  // ── SAVE / UPDATE SALARY SLIP ──
   const handleSaveSalarySlip = async (slipData: any, autoSyncExpense: boolean) => {
     if (!member?.id) return;
 
@@ -811,83 +1092,55 @@ export default function TeamMemberFinanceDrawer({
       payment_mode: slipData.payment_mode || 'UPI',
       reference_no: slipData.reference_no || '',
       notes: slipData.notes || `Salary for ${monthYearTitle}`,
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
     };
 
-    // 0ms INSTANT OPTIMISTIC UI UPDATE
-    const updatedSalaryRecords = salaryRecords.some(s => s.id === slipId)
-      ? salaryRecords.map(s => s.id === slipId ? recordSlip : s)
+    const updatedSalaryRecords = salaryRecords.some((s) => s.id === slipId)
+      ? salaryRecords.map((s) => (s.id === slipId ? recordSlip : s))
       : [recordSlip, ...salaryRecords];
 
     setSalaryRecords(updatedSalaryRecords);
-
-    // Compute updated totalAgreed, totalPaid, totalBalance
-    const eventAgreed = payouts.reduce((a, b) => {
-      const rawAmt = Number(b.agreed_amount || 0);
-      const isDefaultSalary = isInHouse && (rawAmt === Number(member?.default_daily_rate) || rawAmt === Number(member?.monthly_salary)) && (Number(b.paid_amount) || 0) === 0;
-      return a + (isDefaultSalary ? 0 : rawAmt);
-    }, 0);
-    const eventPaid = payouts.reduce((a, b) => a + Number(b.paid_amount || 0), 0);
-    const salaryPaidTotal = updatedSalaryRecords.reduce((a, b) => a + Number(b.paid_amount || b.net_payable || 0), 0);
-    const salaryAgreedTotal = updatedSalaryRecords.reduce((a, b) => a + Number(b.net_payable ?? b.base_salary ?? b.paid_amount ?? 0), 0);
-    const albumAgreedTotal = albumOrders.reduce((a, b) => a + Number(b.total_amount || 0), 0);
-    const albumPaidTotal = albumOrders.reduce((a, b) => a + Number(b.paid_amount || 0), 0);
-
-    const newTotalAgreed = eventAgreed + salaryAgreedTotal + (isLab ? albumAgreedTotal : 0);
-    const newTotalPaid = eventPaid + salaryPaidTotal + (isLab ? albumPaidTotal : 0);
-    const newTotalBalance = Math.max(0, newTotalAgreed - newTotalPaid);
-
-    const updatedSummary: TeamFinancialSummary = {
-      member_id: member.id,
-      total_agreed: newTotalAgreed,
-      total_paid: newTotalPaid,
-      total_balance: newTotalBalance,
-      active_events_count: payouts.length + (isLab ? albumOrders.length : 0),
-      paid_events_count: payouts.filter(p => p.status === 'PAID' || p.status === 'completed').length,
-      pending_events_count: payouts.filter(p => p.status !== 'PAID' && p.status !== 'completed').length,
-      monthly_breakdown: []
-    };
-
+    const updatedSummary = recomputeUnifiedSummary(payouts, updatedSalaryRecords, albumOrders, deliverables);
     setSummary(updatedSummary);
     onFinancialUpdate?.(member.id, updatedSummary);
 
-    // Close modals immediately in 0ms!
     setIsEditSlipModalOpen(false);
     setSelectedSlipForEdit(null);
     setShowAddSalary(false);
-    showToast(slipData.id ? 'Salary slip updated successfully!' : `Payment of ₹${net.toLocaleString('en-IN')} logged & synced to Expenses!`);
+    showToast(slipData.id ? 'Salary slip updated!' : `Salary ₹${net.toLocaleString('en-IN')} recorded!`);
 
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('team_finance_updated', {
-        detail: { 
-          memberId: member.id, 
-          amount: net, 
-          summary: updatedSummary,
-          salaryRecord: {
-            id: slipId,
-            member_id: member.id,
-            record_type: 'salary',
-            date: pDate,
-            agreed_amount: net,
-            paid_amount: net,
-            balance_amount: 0,
-            status: 'PAID'
-          }
-        }
-      }));
+      window.dispatchEvent(
+        new CustomEvent('team_finance_updated', {
+          detail: {
+            memberId: member.id,
+            amount: net,
+            summary: updatedSummary,
+            salaryRecord: {
+              id: slipId,
+              member_id: member.id,
+              record_type: 'salary',
+              date: pDate,
+              agreed_amount: net,
+              paid_amount: net,
+              balance_amount: 0,
+              status: 'PAID',
+            },
+          },
+        })
+      );
       try {
-        const cacheKey = `fw_salary_slips_${member.id}`;
-        localStorage.setItem(cacheKey, JSON.stringify(updatedSalaryRecords));
-      } catch (_) {}
+        localStorage.setItem(`fw_salary_slips_${member.id}`, JSON.stringify(updatedSalaryRecords));
+      } catch {}
     }
 
-    // Background asynchronous persistence (non-blocking)
     (async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
         const effectiveUserId = user?.id || workspaceId;
 
-        // 1. Save to dedicated team_salary_slips table with strict user_id isolation
         try {
           await supabase.from('team_salary_slips').upsert({
             id: slipId,
@@ -903,16 +1156,14 @@ export default function TeamMemberFinanceDrawer({
             reference_no: slipData.reference_no || '',
             notes: slipData.notes || '',
             status: 'Paid',
-            updated_at: new Date().toISOString()
+            updated_at: new Date().toISOString(),
           });
         } catch (dbErr) {
           console.warn('[TeamMemberFinanceDrawer] DB team_salary_slips upsert note:', dbErr);
         }
 
-        // 2. Also save to team_salary_records
         await saveSalaryRecord(workspaceId || effectiveUserId, recordSlip);
 
-        // 3. Automatically sync to Studio Expenses & Ledger if enabled
         if (autoSyncExpense) {
           try {
             const safeSalaryAssignmentId = `sal_${slipId.slice(0, 8)}`;
@@ -925,17 +1176,21 @@ export default function TeamMemberFinanceDrawer({
               paymentDate: pDate,
               paymentMethod: slipData.payment_mode || 'UPI',
               safeAssignmentId: safeSalaryAssignmentId,
-              notes: `Base: ₹${base.toLocaleString('en-IN')} | Incentive: ₹${incentive.toLocaleString('en-IN')} | Ded: ₹${ded.toLocaleString('en-IN')} | Ref: ${slipData.reference_no || 'N/A'}`
+              notes: `Base: ₹${base.toLocaleString('en-IN')} | Incentive: ₹${incentive.toLocaleString('en-IN')} | Ded: ₹${ded.toLocaleString('en-IN')} | Ref: ${slipData.reference_no || 'N/A'}`,
             });
-          } catch (syncErr) {
-            console.info('[TeamMemberFinanceDrawer] Expense auto-sync notice:', syncErr);
-          }
+          } catch {}
 
           try {
             if (typeof (window as any).mutate === 'function') {
-              (window as any).mutate((key: any) => typeof key === 'string' && (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')), undefined, { revalidate: true });
+              (window as any).mutate(
+                (key: any) =>
+                  typeof key === 'string' &&
+                  (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')),
+                undefined,
+                { revalidate: true }
+              );
             }
-          } catch (_) {}
+          } catch {}
         }
       } catch (err) {
         console.error('[TeamMemberFinanceDrawer] Background salary save error:', err);
@@ -943,59 +1198,30 @@ export default function TeamMemberFinanceDrawer({
     })();
   };
 
-  // ── DELETE SALARY SLIP HANDLER (STRICT MULTI-TENANT USER_ID SCOPE) ──
   const handleDeleteSlipConfirm = async () => {
     if (!slipToDelete || !member?.id) return;
     setIsDeletingSlip(true);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
       if (user?.id) {
         try {
-          const { error: delErr } = await supabase
-            .from('team_salary_slips')
-            .delete()
-            .eq('id', slipToDelete.id)
-            .eq('user_id', user.id);
-
-          if (delErr) {
-            console.warn('[TeamMemberFinanceDrawer] Delete team_salary_slips warning:', delErr.message);
-          }
-        } catch (e) {
-          console.warn('[TeamMemberFinanceDrawer] Delete team_salary_slips note:', e);
-        }
+          await supabase.from('team_salary_slips').delete().eq('id', slipToDelete.id).eq('user_id', user.id);
+        } catch {}
       }
 
       await deleteSalaryRecord(workspaceId, slipToDelete.id, member.id);
 
-      if (typeof window !== 'undefined') {
-        try {
-          const cacheKey = `fw_salary_slips_${member.id}`;
-          const existing = localStorage.getItem(cacheKey);
-          if (existing) {
-            let list: any[] = JSON.parse(existing);
-            list = list.filter(x => x.id !== slipToDelete.id);
-            localStorage.setItem(cacheKey, JSON.stringify(list));
-          }
-        } catch (_) {}
-      }
-
-      const deletedAmount = Number(slipToDelete.paid_amount || slipToDelete.net_payable || slipToDelete.net_paid || 0);
-
-      setSalaryRecords(prev => prev.filter(s => s.id !== slipToDelete.id));
-      setSummary(prev => {
-        if (!prev) return prev;
-        const updated = {
-          ...prev,
-          total_paid: Math.max(0, prev.total_paid - deletedAmount)
-        };
-        onFinancialUpdate?.(member.id, updated);
-        return updated;
-      });
+      const nextSals = salaryRecords.filter((s) => s.id !== slipToDelete.id);
+      setSalaryRecords(nextSals);
+      const updated = recomputeUnifiedSummary(payouts, nextSals, albumOrders, deliverables);
+      setSummary(updated);
+      onFinancialUpdate?.(member.id, updated);
 
       showToast(`Salary slip for ${slipToDelete.month_year} deleted`);
       setIsDeleteSlipModalOpen(false);
       setSlipToDelete(null);
-
       loadData();
     } catch (err) {
       console.error('[TeamMemberFinanceDrawer] Failed to delete salary slip:', err);
@@ -1004,27 +1230,25 @@ export default function TeamMemberFinanceDrawer({
     }
   };
 
-  // ── CREATE SALARY SLIP SUBMISSION HANDLER (INLINE FORM) ──
   const handleCreateSalarySlip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!member?.id || !workspaceId) return;
-
-    // Explicitly use selected salary month & year (strictly decoupled from payout date)
     const monthTitle = `${inlineSalaryMonth} ${inlineSalaryYear}`;
-
-    await handleSaveSalarySlip({
-      month_year: monthTitle,
-      payout_date: salaryDate,
-      paid_date: salaryDate,
-      base_salary: Number(salaryBaseAmount) || 0,
-      incentive_amount: Number(salaryIncentive) || 0,
-      deduction_amount: Number(salaryDeductions) || 0,
-      deductions: Number(salaryDeductions) || 0,
-      payment_mode: salaryPaymentMode,
-      reference_no: salaryRefNo,
-      notes: salaryNotes || `Salary for ${monthTitle}`
-    }, salaryAutoSyncExpense);
-
+    await handleSaveSalarySlip(
+      {
+        month_year: monthTitle,
+        payout_date: salaryDate,
+        paid_date: salaryDate,
+        base_salary: Number(salaryBaseAmount) || 0,
+        incentive_amount: Number(salaryIncentive) || 0,
+        deduction_amount: Number(salaryDeductions) || 0,
+        deductions: Number(salaryDeductions) || 0,
+        payment_mode: salaryPaymentMode,
+        reference_no: salaryRefNo,
+        notes: salaryNotes || `Salary for ${monthTitle}`,
+      },
+      salaryAutoSyncExpense
+    );
     setSalaryIncentive('0');
     setSalaryDeductions('0');
     setSalaryRefNo('');
@@ -1032,45 +1256,45 @@ export default function TeamMemberFinanceDrawer({
     setShowAddSalary(false);
   };
 
-  // Filtered Salary Records - 100% crash-proof against null/undefined/non-standard month_year
   const filteredSalaries = useMemo(() => {
-    return (salaryRecords || []).filter(s => {
+    const list = (salaryRecords || []).filter((s) => {
       if (!s) return false;
       const myStr = typeof s.month_year === 'string' ? s.month_year : '';
-      const pdStr = typeof s.paid_date === 'string' ? s.paid_date : (typeof (s as any).payout_date === 'string' ? (s as any).payout_date : '');
+      const pdStr =
+        typeof s.paid_date === 'string'
+          ? s.paid_date
+          : typeof (s as any).payout_date === 'string'
+          ? (s as any).payout_date
+          : '';
 
       if (payrollFilterYear !== 'All') {
         let y = '';
-        if (myStr.includes('-')) {
-          y = myStr.split('-')[0];
-        } else if (/\b(20\d\d)\b/.test(myStr)) {
-          const match = myStr.match(/\b(20\d\d)\b/);
-          if (match) y = match[1];
-        } else if (pdStr.includes('-')) {
-          y = pdStr.split('-')[0];
-        }
+        if (myStr.includes('-')) y = myStr.split('-')[0];
+        else if (/\b(20\d\d)\b/.test(myStr)) y = myStr.match(/\b(20\d\d)\b/)?.[1] || '';
+        else if (pdStr.includes('-')) y = pdStr.split('-')[0];
         if (y && y !== payrollFilterYear) return false;
       }
 
       if (payrollFilterMonth !== 'All') {
         let m = '';
-        if (myStr.includes('-')) {
-          m = myStr.split('-')[1];
-        } else if (pdStr.includes('-')) {
-          m = pdStr.split('-')[1];
-        } else {
-          const foundIdx = MONTH_NAMES.findIndex(name => myStr.toLowerCase().includes(name.toLowerCase()));
-          if (foundIdx >= 0) {
-            m = String(foundIdx + 1).padStart(2, '0');
-          }
+        if (myStr.includes('-')) m = myStr.split('-')[1];
+        else if (pdStr.includes('-')) m = pdStr.split('-')[1];
+        else {
+          const foundIdx = MONTH_NAMES.findIndex((name) => myStr.toLowerCase().includes(name.toLowerCase()));
+          if (foundIdx >= 0) m = String(foundIdx + 1).padStart(2, '0');
         }
         if (m && m !== payrollFilterMonth) return false;
       }
       return true;
     });
+
+    return [...list].sort((a, b) => {
+      const ka = normalizeMonthYearKey(a.month_year, a.paid_date || a.payout_date);
+      const kb = normalizeMonthYearKey(b.month_year, b.paid_date || b.payout_date);
+      return kb.localeCompare(ka);
+    });
   }, [salaryRecords, payrollFilterYear, payrollFilterMonth]);
 
-  // Total Salary Stats
   const totalSalariesPaid = useMemo(() => {
     return salaryRecords.reduce((acc, s) => acc + Number(s.paid_amount || s.net_payable || 0), 0);
   }, [salaryRecords]);
@@ -1079,29 +1303,39 @@ export default function TeamMemberFinanceDrawer({
     return salaryRecords.reduce((acc, s) => acc + Number(s.incentive_amount || 0), 0);
   }, [salaryRecords]);
 
-  // Payment Settlement Handler for Bookings
-  const handlePaymentSubmit = async (paramsOrEvent?: React.FormEvent | {
-    agreedAmount?: number;
-    paidAmount?: number;
-    balanceAmount?: number;
-    amount?: number;
-    paymentDate: string;
-    paymentMode: string;
-    paymentRef: string;
-    paymentNotes: string;
-    autoSyncFinance: boolean;
-  }) => {
+  // Payment Settlement Handler
+  const handlePaymentSubmit = async (
+    paramsOrEvent?:
+      | React.FormEvent
+      | {
+          agreedAmount?: number;
+          paidAmount?: number;
+          balanceAmount?: number;
+          amount?: number;
+          paymentDate: string;
+          paymentMode: string;
+          paymentRef: string;
+          paymentNotes: string;
+          autoSyncFinance: boolean;
+        }
+  ) => {
     if (paramsOrEvent && 'preventDefault' in paramsOrEvent) {
       paramsOrEvent.preventDefault();
     }
 
     const isParamObj = paramsOrEvent && !('preventDefault' in paramsOrEvent);
-    const agreedVal = isParamObj && paramsOrEvent.agreedAmount !== undefined 
-      ? Number(paramsOrEvent.agreedAmount) 
-      : (paymentTarget?.totalAmount !== undefined ? Number(paymentTarget.totalAmount) : 0);
-    const paidVal = isParamObj && paramsOrEvent.paidAmount !== undefined 
-      ? Number(paramsOrEvent.paidAmount) 
-      : (isParamObj ? Number(paramsOrEvent.amount) : Number(paymentAmount));
+    const agreedVal =
+      isParamObj && paramsOrEvent.agreedAmount !== undefined
+        ? Number(paramsOrEvent.agreedAmount)
+        : paymentTarget?.totalAmount !== undefined
+        ? Number(paymentTarget.totalAmount)
+        : 0;
+    const paidVal =
+      isParamObj && paramsOrEvent.paidAmount !== undefined
+        ? Number(paramsOrEvent.paidAmount)
+        : isParamObj
+        ? Number(paramsOrEvent.amount)
+        : Number(paymentAmount);
     const pDate = isParamObj ? paramsOrEvent.paymentDate : paymentDate;
     const pMode = (isParamObj ? paramsOrEvent.paymentMode : paymentMode) as any;
     const pRef = isParamObj ? paramsOrEvent.paymentRef : paymentRef;
@@ -1116,92 +1350,90 @@ export default function TeamMemberFinanceDrawer({
       const safeAssignmentId = paymentTarget?.id ? String(paymentTarget.id) : `pay_${Date.now()}`;
       const memberId = member?.id;
       const memberName = member?.name || 'Team Member';
-      const mType = member?.primary_type?.toLowerCase() || ((member as any)?.member_types?.includes('PARTNER') ? 'partner' : 'team_member');
-      const paymentType = paymentTarget.type === 'EVENT' ? 'Shoot Fee' : paymentTarget.type === 'ALBUM' ? 'Album / Lab Fee' : 'Advance Payout';
+      const mType =
+        member?.primary_type?.toLowerCase() || ((member as any)?.member_types?.includes('PARTNER') ? 'partner' : 'team_member');
+      const paymentType =
+        paymentTarget.type === 'EVENT' ? 'Shoot Fee' : paymentTarget.type === 'ALBUM' ? 'Album / Lab Fee' : 'Advance Payout';
 
-      // 0ms INSTANT OPTIMISTIC COMMERCIALS UPDATE
       const finalAgreed = agreedVal;
       const finalPaid = paidVal;
       const finalBalance = Math.max(0, agreedVal - paidVal);
-      const finalStatus = (finalBalance === 0 && finalAgreed > 0) ? 'PAID' : (finalPaid > 0 ? 'PARTIAL' : 'PENDING');
+      const finalStatus = finalBalance === 0 && finalAgreed > 0 ? 'PAID' : finalPaid > 0 ? 'PARTIAL' : 'PENDING';
 
-      // 1. Immediately update this event payout or deliverable in local state for 0ms visual feedback
-      setPayouts(prev => prev.map(p => {
-        if (p.id === paymentTarget.id) {
-          return {
-            ...p,
-            agreed_amount: finalAgreed,
-            paid_amount: finalPaid,
-            balance_amount: finalBalance,
-            status: finalStatus as any,
-            payment_date: pDate,
-            payment_method: pMode,
-            notes: pNotes
-          };
-        }
-        return p;
-      }));
+      let nextPayouts = payouts;
+      let nextOrders = albumOrders;
+      let nextDelivs = deliverables;
 
-      if (paymentTarget.type === 'ALBUM') {
-        setAlbumOrders(prev => prev.map(o => {
-          if (o.id === paymentTarget.id) {
-            return {
-              ...o,
-              total_amount: finalAgreed,
-              paid_amount: finalPaid,
-              balance_amount: finalBalance,
-              payment_status: (finalBalance === 0 && finalAgreed > 0) ? 'PAID' : (finalPaid > 0 ? 'PARTIAL' : 'PENDING'),
-              notes: pNotes || o.notes,
-            };
-          }
-          return o;
-        }));
+      if (paymentTarget.type === 'EVENT') {
+        nextPayouts = payouts.map((p) =>
+          p.id === paymentTarget.id
+            ? {
+                ...p,
+                agreed_amount: finalAgreed,
+                paid_amount: finalPaid,
+                balance_amount: finalBalance,
+                status: finalStatus as any,
+                payment_date: pDate,
+                payment_method: pMode,
+                notes: pNotes,
+              }
+            : p
+        );
+        setPayouts(nextPayouts);
+      } else if (paymentTarget.type === 'ALBUM') {
+        nextOrders = albumOrders.map((o) =>
+          o.id === paymentTarget.id
+            ? {
+                ...o,
+                total_amount: finalAgreed,
+                paid_amount: finalPaid,
+                balance_amount: finalBalance,
+                payment_status: finalBalance === 0 && finalAgreed > 0 ? 'PAID' : finalPaid > 0 ? 'PARTIAL' : 'PENDING',
+                notes: pNotes || o.notes,
+              }
+            : o
+        );
+        setAlbumOrders(nextOrders);
+      } else if (paymentTarget.type === 'DELIVERABLE') {
+        nextDelivs = deliverables.map((d) =>
+          d.id === paymentTarget.id
+            ? {
+                ...d,
+                agreed_amount: finalAgreed,
+                paid_amount: finalPaid,
+                balance_amount: finalBalance,
+                payment_status: finalBalance === 0 && finalAgreed > 0 ? 'FULL_PAID' : finalPaid > 0 ? 'PARTIAL' : 'PENDING',
+                notes: pNotes || d.notes,
+              }
+            : d
+        );
+        setDeliverables(nextDelivs);
       }
 
-      if (paymentTarget.type === 'DELIVERABLE') {
-        setDeliverables(prev => prev.map(d => {
-          if (d.id === paymentTarget.id) {
-            return {
-              ...d,
-              agreed_amount: finalAgreed,
-              paid_amount: finalPaid,
-              balance_amount: finalBalance,
-              payment_status: (finalBalance === 0 && finalAgreed > 0) ? 'FULL_PAID' : (finalPaid > 0 ? 'PARTIAL' : 'PENDING'),
-              notes: pNotes || d.notes,
-            };
-          }
-          return d;
-        }));
-      }
-
-      const updatedMetrics = {
-        ...summary,
-        total_paid: Math.max(0, summary.total_paid + (finalPaid - Number(paymentTarget.paidAmount || 0))),
-        total_balance: Math.max(0, summary.total_balance - (Number(paymentTarget.balanceAmount || 0) - finalBalance))
-      };
+      const updatedMetrics = recomputeUnifiedSummary(nextPayouts, salaryRecords, nextOrders, nextDelivs);
       setSummary(updatedMetrics);
       onFinancialUpdate?.(member!.id, updatedMetrics);
 
-      // Close modal & notify immediately in 0ms!
       setIsPaymentModalOpen(false);
       setPaymentTarget(null);
-      showToast(`Commercials updated successfully! (Agreed: ₹${agreedVal.toLocaleString('en-IN')}, Paid: ₹${paidVal.toLocaleString('en-IN')})`);
+      showToast(`Updated! Amount: ₹${agreedVal.toLocaleString('en-IN')} • Paid: ₹${paidVal.toLocaleString('en-IN')}`);
 
       if (typeof window !== 'undefined' && memberId) {
-        window.dispatchEvent(new CustomEvent('team_finance_updated', {
-          detail: {
-            memberId,
-            assignmentId: paymentTarget.id,
-            amount,
-            newAgreed: finalAgreed,
-            newPaid: finalPaid,
-            newBalance: finalBalance,
-            summary: updatedMetrics
-          }
-        }));
+        window.dispatchEvent(
+          new CustomEvent('team_finance_updated', {
+            detail: {
+              memberId,
+              assignmentId: paymentTarget.id,
+              amount,
+              newAgreed: finalAgreed,
+              newPaid: finalPaid,
+              newBalance: finalBalance,
+              summary: updatedMetrics,
+            },
+          })
+        );
       }
 
-      // Background asynchronous DB update & sync (non-blocking)
       (async () => {
         try {
           if (paymentTarget.type === 'EVENT') {
@@ -1222,7 +1454,7 @@ export default function TeamMemberFinanceDrawer({
               currentAgreedAmount: paymentTarget.totalAmount,
               currentPaidAmount: paymentTarget.paidAmount,
               explicitAgreedAmount: agreedVal,
-              explicitPaidAmount: paidVal
+              explicitPaidAmount: paidVal,
             });
           } else if (paymentTarget.type === 'ALBUM') {
             await recordAlbumOrderPayment(workspaceId, safeAssignmentId, member!.id, {
@@ -1232,20 +1464,22 @@ export default function TeamMemberFinanceDrawer({
               reference_no: pRef,
               notes: pNotes,
               partnerName: member?.name,
-              clientName: paymentTarget.clientName
+              clientName: paymentTarget.clientName,
             });
 
-            await syncTeamPaymentToExpensesAndAnalytics(workspaceId, {
-              paymentType,
-              memberName,
-              memberId,
-              memberType: mType,
-              paidAmount: amount,
-              paymentDate: pDate,
-              paymentMethod: pMode,
-              safeAssignmentId,
-              notes: pNotes || `${paymentType} for ${paymentTarget.title || 'Assignment'}`
-            });
+            if (pAutoSync && amount > 0) {
+              await syncTeamPaymentToExpensesAndAnalytics(workspaceId, {
+                paymentType,
+                memberName,
+                memberId,
+                memberType: mType,
+                paidAmount: amount,
+                paymentDate: pDate,
+                paymentMethod: pMode,
+                safeAssignmentId,
+                notes: pNotes || `${paymentType} for ${paymentTarget.title || 'Assignment'}`,
+              });
+            }
           } else if (paymentTarget.type === 'DELIVERABLE') {
             await recordDeliverablePayment(workspaceId, {
               deliverableId: safeAssignmentId,
@@ -1259,7 +1493,7 @@ export default function TeamMemberFinanceDrawer({
               referenceNo: pRef,
               paymentDate: pDate,
               notes: pNotes,
-              autoSyncExpense: autoSyncFinance,
+              autoSyncExpense: pAutoSync,
               explicitAgreed: agreedVal,
               explicitPaid: paidVal,
             });
@@ -1269,7 +1503,13 @@ export default function TeamMemberFinanceDrawer({
           }
 
           if (typeof (window as any).mutate === 'function') {
-            (window as any).mutate((key: any) => typeof key === 'string' && (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')), undefined, { revalidate: true });
+            (window as any).mutate(
+              (key: any) =>
+                typeof key === 'string' &&
+                (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')),
+              undefined,
+              { revalidate: true }
+            );
           }
         } catch (bgErr) {
           console.error('[TeamMemberFinanceDrawer] Background payment sync error:', bgErr);
@@ -1282,24 +1522,75 @@ export default function TeamMemberFinanceDrawer({
     }
   };
 
+  // Filtered Post-Production & Album Month Groups
+  const filteredDeliverablesList = useMemo(() => {
+    return deliverables.filter((deliv) => {
+      const isSettled = deliv.balance_amount <= 0 && deliv.agreed_amount > 0;
+      if (deliverablesFilter === 'paid') return isSettled;
+      if (deliverablesFilter === 'pending') return !isSettled;
+      return true;
+    });
+  }, [deliverables, deliverablesFilter]);
+
+  const deliverableMonthGroups = useMemo(() => {
+    return groupByMonthFromCurrentDate(
+      filteredDeliverablesList,
+      (d) => d.due_date || d.created_at || '',
+      (d) => ({
+        amount: Number(d.agreed_amount) || 0,
+        paid: Number(d.paid_amount) || 0,
+        due: Math.max(0, (Number(d.agreed_amount) || 0) - (Number(d.paid_amount) || 0)),
+      })
+    );
+  }, [filteredDeliverablesList]);
+
+  const filteredAlbumOrdersList = useMemo(() => {
+    return albumOrders.filter((order) => {
+      const isSettled = order.balance_amount <= 0 && order.total_amount > 0;
+      if (albumOrdersFilter === 'paid') return isSettled;
+      if (albumOrdersFilter === 'pending') return !isSettled;
+      if (albumOrdersFilter === 'printing') return order.order_status !== 'DELIVERED' && order.order_status !== 'Delivered';
+      return true;
+    });
+  }, [albumOrders, albumOrdersFilter]);
+
+  const albumMonthGroups = useMemo(() => {
+    return groupByMonthFromCurrentDate(
+      filteredAlbumOrdersList,
+      (o) => o.due_date || o.delivery_date || o.order_date || o.created_at || '',
+      (o) => ({
+        amount: Number(o.total_amount) || 0,
+        paid: Number(o.paid_amount) || 0,
+        due: Math.max(0, (Number(o.total_amount) || 0) - (Number(o.paid_amount) || 0)),
+      })
+    );
+  }, [filteredAlbumOrdersList]);
+
   if (!isOpen || !member) return null;
+
+  const headerPaidPct =
+    consolidatedHeaderTotals.amount > 0
+      ? Math.min(100, Math.round((consolidatedHeaderTotals.paid / consolidatedHeaderTotals.amount) * 100))
+      : consolidatedHeaderTotals.paid > 0
+      ? 100
+      : 0;
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
-        {/* Floating Toast Notification */}
+      <div className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/30 backdrop-blur-xs">
+        {/* Light Toast Notification */}
         <AnimatePresence>
           {toastMessage && (
             <motion.div
-              initial={{ opacity: 0, y: -20, scale: 0.95 }}
+              initial={{ opacity: 0, y: -16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -20, scale: 0.95 }}
-              className="fixed top-6 right-6 z-[99999] bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 border border-slate-700 max-w-md pointer-events-auto"
+              exit={{ opacity: 0, y: -16, scale: 0.96 }}
+              className="fixed top-5 right-5 z-[100020] bg-white text-slate-800 px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 border border-emerald-200 max-w-sm pointer-events-auto"
             >
-              <div className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+              <div className="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-200/70">
                 <CheckCircle2 className="w-4 h-4" />
               </div>
-              <p className="text-xs font-bold">{toastMessage}</p>
+              <p className="text-xs font-bold text-slate-800">{toastMessage}</p>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1310,70 +1601,70 @@ export default function TeamMemberFinanceDrawer({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="absolute inset-0 bg-transparent transition-opacity"
+          className="absolute inset-0 bg-transparent"
         />
 
-        {/* Centered Modal Content - Enhanced Full Responsive Dimensions */}
+        {/* Responsive Modal Shell (Mobile Bottom Sheet -> Tablet/Desktop Centered Clean Card) */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
+          initial={{ opacity: 0, scale: 0.97, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-          className="w-[98vw] max-w-6xl xl:max-w-7xl bg-white rounded-3xl shadow-2xl max-h-[94vh] h-[92vh] flex flex-col overflow-hidden z-10 font-sans border border-slate-200"
+          exit={{ opacity: 0, scale: 0.97, y: 16 }}
+          transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+          className="w-full sm:w-[96vw] max-w-5xl bg-[#FAF9F6] rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[95vh] h-[94vh] sm:h-[90vh] flex flex-col overflow-hidden z-10 font-sans border border-slate-200/90"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Header - Fixed Non-Scrolling Top Strip */}
-          <div className="p-4 sm:p-5 bg-gradient-to-r from-stone-900 via-zinc-900 to-amber-950 text-white flex items-center justify-between shadow-md rounded-t-3xl shrink-0">
+          {/* ── 1. MINIMAL LIGHT HEADER ── */}
+          <div className="px-4 py-3.5 sm:px-6 sm:py-4 bg-white border-b border-slate-200/80 flex items-center justify-between gap-3 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border-2 border-amber-400/40 overflow-hidden flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200/80 overflow-hidden flex items-center justify-center shrink-0 text-amber-700 font-black text-sm">
                 {member.avatar_url ? (
                   <img src={member.avatar_url} alt={member.name} className="w-full h-full object-cover" />
                 ) : (
-                  <span className="text-amber-300 font-black text-sm">
-                    {member.name.slice(0, 2).toUpperCase()}
-                  </span>
+                  <span>{member.name.slice(0, 2).toUpperCase()}</span>
                 )}
               </div>
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <h2 className="text-sm sm:text-base font-black text-amber-50 truncate">{member.name}</h2>
-                  <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                  <h2 className="text-sm sm:text-base font-black text-slate-900 truncate">{member.name}</h2>
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200/70">
                     {member.primary_role || 'Crew'}
                   </span>
-                  {Boolean(member.default_daily_rate && Number(member.default_daily_rate) > 0) && (() => {
-                    const isMonthlyRate = member.payout_frequency === 'monthly' || (isInHouse && member.payout_frequency !== 'daily');
-                    return (
-                      <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-black flex items-center gap-0.5 border ${
-                        isMonthlyRate ? 'bg-purple-500/20 text-purple-300 border-purple-400/30' : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
-                      }`}>
-                        <IndianRupee className="w-2.5 h-2.5" />
-                        <span>{Number(member.default_daily_rate).toLocaleString('en-IN')}/{isMonthlyRate ? 'month' : 'day'}</span>
-                      </span>
-                    );
-                  })()}
+                  {Boolean(member.default_daily_rate && Number(member.default_daily_rate) > 0) &&
+                    (() => {
+                      const isMonthlyRate = member.payout_frequency === 'monthly' || (isInHouse && member.payout_frequency !== 'daily');
+                      return (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                          <IndianRupee className="w-2.5 h-2.5" />
+                          <span>
+                            {Number(member.default_daily_rate).toLocaleString('en-IN')}/{isMonthlyRate ? 'mo' : 'day'}
+                          </span>
+                        </span>
+                      );
+                    })()}
                   {isInHouse && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-purple-500/20 text-purple-300 border border-purple-400/30">
-                      In-House Staff
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200/70">
+                      In-House
                     </span>
                   )}
                   {isReadOnly && (
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-sky-500/20 text-sky-300 border border-sky-400/30 uppercase tracking-wider flex items-center gap-1">
-                      👁️ Read-Only Transparency View
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200/70 inline-flex items-center gap-1">
+                      <Eye className="w-3 h-3" />
+                      <span>Read-Only</span>
                     </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2.5 text-[11px] text-amber-200/70 mt-0.5 flex-wrap">
+                <div className="flex items-center gap-3 text-[11px] text-slate-500 mt-0.5 flex-wrap">
                   {member.phone && (
-                    <span className="flex items-center gap-1">
-                      <Phone className="w-3 h-3 text-amber-400" />
+                    <span className="inline-flex items-center gap-1">
+                      <Phone className="w-3 h-3 text-amber-600" />
                       <span>{member.phone}</span>
                     </span>
                   )}
                   {member.email && (
-                    <span className="flex items-center gap-1 truncate max-w-[200px]">
-                      <Mail className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span className="inline-flex items-center gap-1 truncate max-w-[220px]">
+                      <Mail className="w-3 h-3 text-amber-600 shrink-0" />
                       <span className="truncate">{member.email}</span>
                     </span>
                   )}
@@ -1381,36 +1672,76 @@ export default function TeamMemberFinanceDrawer({
               </div>
             </div>
 
-            <button
-              onClick={onClose}
-              className="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer transition shadow-xs"
-              title="Close Drawer"
-            >
-              <X className="w-4 h-4 stroke-[2.5]" />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <HoverIconTip label="Refresh Ledger">
+                <button
+                  type="button"
+                  onClick={() => loadData()}
+                  className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-amber-50 text-slate-500 hover:text-amber-700 border border-slate-200/80 flex items-center justify-center cursor-pointer transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-amber-600' : ''}`} />
+                </button>
+              </HoverIconTip>
+              <HoverIconTip label="Close">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200/80 flex items-center justify-center cursor-pointer transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </HoverIconTip>
+            </div>
           </div>
 
-          {/* Top Quick Stats Strip with Shoot Date Range Filter - Fixed Non-Scrolling */}
-          <div className="p-3 sm:p-4 bg-gradient-to-r from-amber-50/80 via-orange-50/50 to-amber-50/80 border-b border-amber-200/80 space-y-2 shrink-0">
+          {/* ── 2. CONSOLIDATED LIGHT SUMMARY STRIP (100% PARITY WITH OUTSIDE LIST) ── */}
+          <div className="px-4 py-3 sm:px-6 bg-gradient-to-r from-amber-50/70 via-orange-50/30 to-white border-b border-slate-200/80 space-y-2.5 shrink-0">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1">
-                <Wallet className="w-3 h-3 text-amber-600" /> Commercial Overview
-              </span>
-              <div className="flex items-center gap-1">
-                {([
-                  { id: 'all', label: 'All Time' },
-                  { id: 'this_month', label: 'This Month' },
-                  { id: 'this_year', label: 'This Year' },
-                  { id: 'custom', label: 'Custom' },
-                ] as const).map((opt) => (
+              <div className="flex items-center gap-4 sm:gap-6">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Amount</span>
+                  <span className="text-sm sm:text-lg font-black text-slate-900 font-mono">
+                    ₹{consolidatedHeaderTotals.amount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="h-6 w-px bg-slate-200/80" />
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block">Paid</span>
+                  <span className="text-sm sm:text-lg font-black text-emerald-600 font-mono">
+                    ₹{consolidatedHeaderTotals.paid.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="h-6 w-px bg-slate-200/80" />
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">Due</span>
+                  <span
+                    className={`text-sm sm:text-lg font-black font-mono ${
+                      consolidatedHeaderTotals.due > 0 ? 'text-amber-700' : 'text-slate-400'
+                    }`}
+                  >
+                    ₹{consolidatedHeaderTotals.due.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Date Range Pills */}
+              <div className="flex items-center gap-1 bg-white/90 p-1 rounded-xl border border-slate-200/80">
+                {(
+                  [
+                    { id: 'all', label: 'All Time' },
+                    { id: 'this_month', label: 'This Month' },
+                    { id: 'this_year', label: 'This Year' },
+                    { id: 'custom', label: 'Custom' },
+                  ] as const
+                ).map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => setShootDateScope(opt.id)}
                     className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
                       shootDateScope === opt.id
-                        ? 'bg-amber-600 text-white shadow-2xs font-black'
-                        : 'bg-white/90 text-stone-600 hover:bg-white border border-amber-200/70'
+                        ? 'bg-amber-500 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
                     }`}
                   >
                     {opt.label}
@@ -1425,247 +1756,176 @@ export default function TeamMemberFinanceDrawer({
                   type="date"
                   value={shootCustomStartDate}
                   onChange={(e) => setShootCustomStartDate(e.target.value)}
-                  className="h-6 px-2 text-[10px] font-bold bg-white border border-amber-300 rounded-lg text-stone-900"
+                  className="h-7 px-2 text-[11px] font-semibold bg-white border border-slate-200 rounded-lg text-slate-800"
                 />
-                <span className="text-[10px] font-bold text-stone-400">to</span>
+                <span className="text-[10px] font-bold text-slate-400">to</span>
                 <input
                   type="date"
                   value={shootCustomEndDate}
                   onChange={(e) => setShootCustomEndDate(e.target.value)}
-                  className="h-6 px-2 text-[10px] font-bold bg-white border border-amber-300 rounded-lg text-stone-900"
+                  className="h-7 px-2 text-[11px] font-semibold bg-white border border-slate-200 rounded-lg text-slate-800"
                 />
               </div>
             )}
-          </div>
 
-          {/* 4 Navigation Tabs - Fixed Non-Scrolling & Responsive Pill Bar */}
-          <div className="px-3 sm:px-6 py-2.5 bg-stone-100/80 border-b border-stone-200/80 flex items-center gap-1.5 sm:gap-2 shrink-0 overflow-x-auto">
-            <button
-              onClick={() => setActiveTab('bookings')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                activeTab === 'bookings'
-                  ? 'bg-amber-600 text-white shadow-xs font-black'
-                  : 'bg-white text-stone-600 hover:text-stone-900 border border-stone-200/80 hover:bg-stone-50'
-              }`}
-            >
-              <span>📅 Bookings &amp; Events</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'bookings' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'}`}>
-                {filteredShoots.length}
-              </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('deliverables')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                activeTab === 'deliverables'
-                  ? 'bg-amber-600 text-white shadow-xs font-black'
-                  : 'bg-white text-stone-600 hover:text-stone-900 border border-stone-200/80 hover:bg-stone-50'
-              }`}
-            >
-              <span>🎨 Post-Production &amp; Edits</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'deliverables' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'}`}>
-                {deliverables.length}
-              </span>
-            </button>
-            {(albumOrders.length > 0 || isLab) && (
-              <button
-                onClick={() => setActiveTab('album_printing')}
-                className={`py-1.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                  activeTab === 'album_printing'
-                    ? 'bg-amber-600 text-white shadow-xs font-black'
-                    : 'bg-white text-stone-600 hover:text-stone-900 border border-stone-200/80 hover:bg-stone-50'
+            <div className="h-1 w-full rounded-full bg-slate-200/70 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  consolidatedHeaderTotals.due === 0 && consolidatedHeaderTotals.amount > 0 ? 'bg-emerald-500' : 'bg-amber-500'
                 }`}
-              >
-                <span>📖 Album Designing &amp; Printing Lab</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'album_printing' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'}`}>
-                  {albumOrders.length}
-                </span>
-              </button>
-            )}
-            <button
-              onClick={() => setActiveTab('payroll')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                activeTab === 'payroll'
-                  ? 'bg-amber-600 text-white shadow-xs font-black'
-                  : 'bg-white text-stone-600 hover:text-stone-900 border border-stone-200/80 hover:bg-stone-50'
-              }`}
-            >
-              <span>💵 Monthly Payroll &amp; Salary</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'payroll' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'}`}>
-                {salaryRecords.length}
-              </span>
-            </button>
-            <button
-              onClick={() => setActiveTab('analytics')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                activeTab === 'analytics'
-                  ? 'bg-amber-600 text-white shadow-xs font-black'
-                  : 'bg-white text-stone-600 hover:text-stone-900 border border-stone-200/80 hover:bg-stone-50'
-              }`}
-            >
-              <span>📊 Analytics Dashboard</span>
-            </button>
+                style={{ width: `${headerPaidPct}%` }}
+              />
+            </div>
           </div>
 
-          {/* Body Content - Scrollable Interior with Guaranteed Fixed Tabs */}
-          <div className="flex-1 overflow-y-auto min-h-0 p-4 sm:p-6 space-y-4">
-            
+          {/* ── 3. NAVIGATION TABS (ICONS + LABELS, ZERO EMOJIS, LIGHT TONE) ── */}
+          <div className="px-3 sm:px-6 py-2 bg-white border-b border-slate-200/80 flex items-center gap-1.5 shrink-0 overflow-x-auto">
+            {[
+              { id: 'bookings' as const, label: 'Bookings', full: 'Shoot Bookings & Events', Icon: Calendar, count: filteredShoots.length, show: true },
+              { id: 'deliverables' as const, label: 'Post-Production', full: 'Post-Production & Edits', Icon: Film, count: deliverables.length, show: true },
+              { id: 'album_printing' as const, label: 'Album Lab', full: 'Album Designing & Printing Lab', Icon: BookOpen, count: albumOrders.length, show: albumOrders.length > 0 || isLab },
+              { id: 'payroll' as const, label: 'Payroll', full: 'Monthly Payroll & Salary', Icon: Wallet, count: salaryRecords.length, show: true },
+              { id: 'analytics' as const, label: 'Analytics', full: 'Analytics Overview', Icon: BarChart3, count: null, show: true },
+            ]
+              .filter((t) => t.show)
+              .map((tab) => {
+                const TabIcon = tab.Icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    title={tab.full}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`py-1.5 px-3 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 border ${
+                      active
+                        ? 'bg-amber-50 text-amber-800 border-amber-300 shadow-2xs'
+                        : 'bg-white text-slate-600 border-slate-200/70 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
+                  >
+                    <TabIcon className={`w-3.5 h-3.5 ${active ? 'text-amber-600' : 'text-slate-400'}`} />
+                    <span>{tab.label}</span>
+                    {tab.count !== null && (
+                      <span
+                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                          active ? 'bg-amber-200/70 text-amber-900' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+          </div>
+
+          {/* ── 4. SCROLLABLE LIGHT INTERIOR ── */}
+          <div className="flex-1 overflow-y-auto min-h-0 p-3.5 sm:p-6 space-y-4">
             {/* ══════════════════════════════════════════════════════════════
-                TAB 1: BOOKINGS & EVENTS (SHOOTS)
+                TAB 1: BOOKINGS & EVENTS (MONTH-WISE + REFERENCE CARD DESIGN)
                ══════════════════════════════════════════════════════════════ */}
             {activeTab === 'bookings' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-amber-950 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Shoot Bookings &amp; Payment Ledger</span>
-                    </h3>
-                    <p className="text-[10px] font-medium text-zinc-500">
-                      Live event assignments synced from Team Manager calendar.
-                    </p>
-                  </div>
-                  {!isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setIsAddEventOpen(!isAddEventOpen)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>+ Custom Event</span>
-                    </button>
-                  )}
-                </div>
-
-                {/* Add Custom Event Inline Form */}
-                {isAddEventOpen && (
-                  <div className="p-3.5 rounded-2xl bg-amber-50/90 border-2 border-amber-300 shadow-sm space-y-2.5">
-                    <div className="flex items-center justify-between border-b border-amber-200/80 pb-1.5">
-                      <span className="text-xs font-black text-amber-950">Add Custom Shoot Assignment</span>
-                      <button type="button" onClick={() => setIsAddEventOpen(false)} className="text-zinc-400 hover:text-zinc-700">
+              <div className="space-y-3.5">
+                {/* Search + Quick To-Pay/Settled Pills + Collapse/Expand Months + Add Button */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={shootSearchQuery}
+                      onChange={(e) => setShootSearchQuery(e.target.value)}
+                      placeholder="Search couple, function, role, venue, or date..."
+                      className="w-full h-9 pl-9 pr-8 bg-white border border-slate-200/90 focus:border-amber-400 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 outline-none transition shadow-2xs"
+                    />
+                    {shootSearchQuery && (
+                      <button
+                        type="button"
+                        title="Clear search"
+                        onClick={() => setShootSearchQuery('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
                         <X className="w-3.5 h-3.5" />
                       </button>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        placeholder="Client / Couple Name"
-                        value={newEventClient}
-                        onChange={e => setNewEventClient(e.target.value)}
-                        className="p-1.5 bg-white border border-amber-200 rounded-lg text-xs font-bold text-zinc-900 focus:outline-none"
-                      />
-                      <input
-                        type="text"
-                        placeholder="Event Title (e.g. Reception)"
-                        value={newEventName}
-                        onChange={e => setNewEventName(e.target.value)}
-                        className="p-1.5 bg-white border border-amber-200 rounded-lg text-xs font-bold text-zinc-900 focus:outline-none"
-                      />
-                      <input
-                        type="date"
-                        value={newEventDate}
-                        onChange={e => setNewEventDate(e.target.value)}
-                        className="p-1.5 bg-white border border-amber-200 rounded-lg text-xs font-bold text-zinc-900 focus:outline-none"
-                      />
-                      <input
-                        type="number"
-                        placeholder="Agreed Amount (₹)"
-                        value={newEventAgreedAmount}
-                        onChange={e => setNewEventAgreedAmount(e.target.value)}
-                        className="p-1.5 bg-white border border-amber-200 rounded-lg text-xs font-bold text-zinc-900 focus:outline-none font-mono"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (newEventClient && newEventAgreedAmount) {
-                          await saveOrUpdateEventPayout(workspaceId, {
-                            member_id: member.id,
-                            member_name: member.name,
-                            client_name: newEventClient,
-                            event_name: newEventName,
-                            event_date: newEventDate,
-                            role: newEventRole,
-                            agreed_amount: Number(newEventAgreedAmount)
-                          });
-                          setIsAddEventOpen(false);
-                          setNewEventClient('');
-                          setNewEventAgreedAmount('');
-                          loadData();
-                        }
-                      }}
-                      className="w-full py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-lg shadow-xs cursor-pointer"
-                    >
-                      Save Event Assignment
-                    </button>
+                    )}
                   </div>
-                )}
 
-                {/* 3 Metric Pills for Shoot Bookings & Payment Ledger */}
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="p-2.5 bg-white rounded-xl border border-stone-200 shadow-2xs">
-                    <span className="text-[9px] font-bold text-stone-400 uppercase tracking-wider block">Total Agreed</span>
-                    <span className="text-xs font-black text-stone-900 font-mono">₹{displayAgreed.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-xl border border-stone-200 shadow-2xs">
-                    <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-wider block">Total Paid</span>
-                    <span className="text-xs font-black text-emerald-700 font-mono">₹{displayPaid.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="p-2.5 bg-white rounded-xl border border-stone-200 shadow-2xs">
-                    <span className="text-[9px] font-bold text-amber-600 uppercase tracking-wider block">Remaining Balance</span>
-                    <span className="text-xs font-black text-amber-700 font-mono">₹{displayBalance.toLocaleString('en-IN')}</span>
+                  <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                    {/* Reference-style To Pay / Settled Segmented Pill */}
+                    <div className="flex items-center bg-white p-0.5 rounded-xl border border-slate-200/90">
+                      {[
+                        { id: 'all' as const, label: `All (${filteredShoots.length})` },
+                        { id: 'to_pay' as const, label: `Due (${shootsTabTotals.toPayCount})` },
+                        { id: 'settled' as const, label: `Settled (${shootsTabTotals.settledCount})` },
+                      ].map((seg) => (
+                        <button
+                          key={seg.id}
+                          type="button"
+                          onClick={() => setShootsSettlementView(seg.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                            shootsSettlementView === seg.id
+                              ? 'bg-amber-500 text-white shadow-2xs'
+                              : 'text-slate-500 hover:text-slate-800'
+                          }`}
+                        >
+                          {seg.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {shootMonthGroups.length > 1 && (
+                      <HoverIconTip label={allMonthsCollapsed ? 'Show All Months' : 'Hide All Months'}>
+                        <button
+                          type="button"
+                          onClick={handleToggleAllMonths}
+                          className="h-9 w-9 rounded-xl bg-white border border-slate-200/90 hover:bg-amber-50 text-slate-600 hover:text-amber-700 flex items-center justify-center cursor-pointer transition"
+                        >
+                          <ChevronsUpDown className="w-4 h-4" />
+                        </button>
+                      </HoverIconTip>
+                    )}
+
+                    {!isReadOnly && (
+                      <HoverIconTip label="Add Custom Event">
+                        <button
+                          type="button"
+                          onClick={() => setIsAddEventOpen(!isAddEventOpen)}
+                          className="h-9 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-2xs flex items-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Add Event</span>
+                        </button>
+                      </HoverIconTip>
+                    )}
                   </div>
                 </div>
 
-                {/* Search Bar for Shoots Ledger */}
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={shootSearchQuery}
-                    onChange={(e) => setShootSearchQuery(e.target.value)}
-                    placeholder="Search shoot by couple, event, role, venue, or date..."
-                    className="w-full pl-8 pr-8 py-1.5 bg-stone-50 hover:bg-white focus:bg-white border border-stone-200 focus:border-amber-400 rounded-xl text-xs font-medium text-stone-800 placeholder-stone-400 outline-none transition shadow-2xs"
-                  />
-                  {shootSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setShootSearchQuery('')}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 p-0.5 rounded-md text-xs font-bold cursor-pointer"
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-
-                {/* Shoots Roster Year Selector Pills */}
+                {/* Year Pills if multi-year */}
                 {availableShootsYears.length > 1 && (
-                  <div className="flex items-center gap-1.5 flex-wrap pb-1">
-                    <span className="text-[10px] font-black text-stone-400 uppercase tracking-wider mr-1">Year Scope:</span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => setShootsYearFilter('All')}
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-black transition cursor-pointer ${
+                      className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
                         shootsYearFilter === 'All'
-                          ? 'bg-amber-600 text-white shadow-2xs'
-                          : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                          ? 'bg-amber-50 text-amber-800 border-amber-300'
+                          : 'bg-white text-slate-500 border-slate-200/80 hover:bg-slate-50'
                       }`}
                     >
-                      All ({studioShoots.length})
+                      All Years ({studioShoots.length})
                     </button>
                     {availableShootsYears.map((yr) => {
-                      const yrCount = studioShoots.filter(s => {
-                        const d = s.event_date || s.sub_event?.event_date || s.created_at;
-                        return d && d.startsWith(yr);
-                      }).length;
+                      const yrCount = studioShoots.filter((s) =>
+                        String(s.event_date || s.sub_event?.event_date || s.created_at || '').startsWith(yr)
+                      ).length;
                       return (
                         <button
                           key={yr}
                           type="button"
                           onClick={() => setShootsYearFilter(yr)}
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-black transition cursor-pointer ${
+                          className={`px-2.5 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer ${
                             shootsYearFilter === yr
-                              ? 'bg-amber-600 text-white shadow-2xs'
-                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                              ? 'bg-amber-50 text-amber-800 border-amber-300'
+                              : 'bg-white text-slate-500 border-slate-200/80 hover:bg-slate-50'
                           }`}
                         >
                           {yr} ({yrCount})
@@ -1675,182 +1935,368 @@ export default function TeamMemberFinanceDrawer({
                   </div>
                 )}
 
-                {/* Shoots Roster */}
-                <div className="space-y-2.5">
-                  {isRefreshing && studioShoots.length === 0 ? (
-                    <div className="p-8 text-center bg-white rounded-2xl border border-stone-200/90 shadow-2xs space-y-2">
-                      <div className="w-6 h-6 border-2 border-amber-600 border-t-transparent rounded-full animate-spin mx-auto" />
-                      <p className="text-xs font-bold text-stone-700">Loading shoot assignments...</p>
-                    </div>
-                  ) : filteredShoots.length === 0 ? (
-                    <div className="p-8 text-center bg-white rounded-2xl border border-stone-200 text-stone-400 space-y-1">
-                      <Calendar className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-stone-600">No Shoot Assignments Found</p>
-                      <p className="text-[11px] text-stone-400">Assign this member to upcoming events in Team Manager or add a custom event above.</p>
-                    </div>
-                  ) : searchedShoots.length === 0 ? (
-                    <div className="p-8 text-center bg-white rounded-2xl border border-stone-200 text-stone-400 space-y-1">
-                      <Search className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-stone-600">No Shoots Match "{shootSearchQuery}"</p>
-                      <p className="text-[11px] text-stone-400">Try searching with a different couple name, event title, or venue.</p>
-                      <button
-                        type="button"
-                        onClick={() => setShootSearchQuery('')}
-                        className="mt-2 text-xs font-bold text-amber-600 hover:underline cursor-pointer"
-                      >
-                        Clear Search
+                {/* Add Custom Event Form */}
+                {isAddEventOpen && (
+                  <div className="p-4 rounded-2xl bg-white border border-amber-300 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <span className="text-xs font-bold text-slate-900">Add Custom Shoot Assignment</span>
+                      <button type="button" onClick={() => setIsAddEventOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                        <X className="w-4 h-4" />
                       </button>
                     </div>
-                  ) : (
-                    searchedShoots.map((payout) => {
-                      const rawCardAgreed = Number(payout.agreed_amount) || 0;
-                      const cardPaid = Number(payout.paid_amount || 0);
-                      const cardAgreed = (isInHouse && rawCardAgreed === Number(member?.default_daily_rate) && cardPaid === 0) ? 0 : rawCardAgreed;
-                      const cardDue = Math.max(0, cardAgreed - cardPaid);
-                      const isPaid = (cardAgreed > 0 && cardDue <= 0) || payout.status === 'PAID' || payout.status === 'completed';
-                      const displayClient = resolveClientName(payout);
-                      const displayEvent = payout.event_name || payout.sub_event?.event_title || 'Shoot Event';
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Couple Name *"
+                        value={newEventClient}
+                        onChange={(e) => setNewEventClient(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Function (e.g. Haldi, Reception)"
+                        value={newEventName}
+                        onChange={(e) => setNewEventName(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                      <input
+                        type="date"
+                        value={newEventDate}
+                        onChange={(e) => setNewEventDate(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Amount (₹)"
+                        value={newEventAgreedAmount}
+                        onChange={(e) => setNewEventAgreedAmount(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 font-mono focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (newEventClient && newEventAgreedAmount !== '') {
+                            await saveOrUpdateEventPayout(workspaceId, {
+                              member_id: member.id,
+                              member_name: member.name,
+                              client_name: newEventClient,
+                              event_name: newEventName,
+                              event_date: newEventDate,
+                              role: newEventRole,
+                              agreed_amount: Number(newEventAgreedAmount) || 0,
+                            });
+                            setIsAddEventOpen(false);
+                            setNewEventClient('');
+                            setNewEventAgreedAmount('');
+                            loadData();
+                          }
+                        }}
+                        className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-xl cursor-pointer transition"
+                      >
+                        Save Shoot
+                      </button>
+                    </div>
+                  </div>
+                )}
 
+                {/* Month-Wise Grouped Shoot Cards */}
+                {isRefreshing && studioShoots.length === 0 ? (
+                  <div className="p-10 text-center bg-white rounded-2xl border border-slate-200/80 space-y-2">
+                    <div className="w-6 h-6 border-2 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className="text-xs font-semibold text-slate-600">Loading shoot assignments...</p>
+                  </div>
+                ) : shootMonthGroups.length === 0 ? (
+                  <div className="p-10 text-center bg-white rounded-2xl border border-slate-200/80 space-y-2">
+                    <div className="w-11 h-11 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200/70">
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800">
+                      {shootsSettlementView === 'to_pay' ? 'Nothing due to pay' : shootSearchQuery ? 'No matching shoots' : 'No shoot assignments'}
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {shootsSettlementView === 'to_pay'
+                        ? 'Every shoot assignment for this member is settled.'
+                        : 'Assigned wedding functions and shoots will appear here grouped by month.'}
+                    </p>
+                    {shootsSettlementView !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setShootsSettlementView('all')}
+                        className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        <span>See all shoots</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {shootMonthGroups.map((group) => {
+                      const isCollapsed = Boolean(collapsedMonths[group.ym]);
                       return (
-                        <div
-                          key={payout.id}
-                          className="p-3.5 rounded-2xl bg-white border border-amber-200/90 shadow-2xs hover:shadow-xs transition space-y-2.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <span className="text-[10px] font-black text-amber-800 uppercase tracking-wider block">
-                                {payout.event_date}
+                        <div key={group.ym} className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
+                          {/* Clickable Month Header with Show/Hide Icon */}
+                          <div
+                            onClick={() => toggleMonthCollapse(group.ym)}
+                            className="px-3.5 py-2.5 sm:px-4 bg-slate-50/70 hover:bg-amber-50/40 border-b border-slate-100 flex items-center justify-between gap-2 cursor-pointer select-none transition-colors"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="text-slate-400">
+                                {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4 text-amber-600" />}
                               </span>
-                              <h4 className="text-sm font-bold text-slate-900">
-                                {displayEvent} • <span className="text-amber-600 font-semibold">{displayClient}</span>
-                              </h4>
-                              <div className="flex items-center gap-2 mt-0.5 text-[10px] text-stone-500 flex-wrap">
-                                <span className="px-1.5 py-0.2 rounded bg-stone-100 text-stone-700 font-bold border border-stone-200">
-                                  {payout.role}
+                              <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">{group.label}</span>
+                              {group.isCurrent && (
+                                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200/80">
+                                  Current Month
                                 </span>
-                                {payout.venue && (
-                                  <span className="flex items-center gap-0.5 truncate max-w-[200px]">
-                                    <MapPin className="w-2.5 h-2.5 text-stone-400" />
-                                    {payout.venue}
-                                  </span>
-                                )}
+                              )}
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-white text-slate-600 border border-slate-200/80">
+                                {group.items.length}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0">
+                              <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-mono">
+                                <span className="text-slate-500">
+                                  Amt: <strong className="text-slate-800">₹{group.amount.toLocaleString('en-IN')}</strong>
+                                </span>
+                                <span className="text-emerald-600 font-bold">Paid: ₹{group.paid.toLocaleString('en-IN')}</span>
+                                {group.due > 0 && <span className="text-amber-700 font-bold">Due: ₹{group.due.toLocaleString('en-IN')}</span>}
                               </div>
-                            </div>
-
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 border ${
-                              isPaid
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : cardAgreed === 0
-                                  ? 'bg-stone-100 text-stone-600 border-stone-200'
-                                  : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}>
-                              {isPaid ? '🟢 PAID' : cardAgreed === 0 ? '⚪ ₹0 RATE' : '🟡 DUE'}
-                            </span>
-                          </div>
-
-                          <div className="bg-stone-50 rounded-xl p-2 grid grid-cols-3 gap-1 text-center font-mono border border-stone-200/70">
-                            <div>
-                              <span className="text-[9px] font-bold text-stone-400 block uppercase">Agreed</span>
-                              <span className="text-xs font-black text-stone-800">₹{cardAgreed.toLocaleString('en-IN')}</span>
-                            </div>
-                            <div>
-                              <span className="text-[9px] font-bold text-emerald-600 block uppercase">Paid</span>
-                              <span className="text-xs font-black text-emerald-700">₹{cardPaid.toLocaleString('en-IN')}</span>
-                            </div>
-                            <div>
-                              <span className="text-[9px] font-bold text-rose-500 block uppercase">Due</span>
-                              <span className="text-xs font-black text-rose-700">₹{cardDue.toLocaleString('en-IN')}</span>
+                              <HoverIconTip label={isCollapsed ? `Show ${group.label}` : `Hide ${group.label}`}>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleMonthCollapse(group.ym);
+                                  }}
+                                  className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 hover:border-amber-300 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
+                                >
+                                  {isCollapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                                </button>
+                              </HoverIconTip>
                             </div>
                           </div>
 
-                          {!isReadOnly && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentTarget({
-                                  type: 'EVENT',
-                                  id: payout.id,
-                                  title: displayEvent,
-                                  clientName: displayClient,
-                                  totalAmount: cardAgreed,
-                                  paidAmount: cardPaid,
-                                  balanceAmount: cardDue,
-                                  role: payout.role,
-                                  projectId: payout.project_id || (payout as any).project?.id,
-                                  subEventId: payout.sub_event_id || (payout as any).sub_event?.id,
-                                  assignmentId: payout.id,
-                                  paymentDate: (payout as any).payment_date,
-                                  paymentMethod: (payout as any).payment_method,
-                                  notes: (payout as any).notes
-                                });
-                                setPaymentAmount(String(cardDue > 0 ? cardDue : (cardPaid > 0 ? cardPaid : (cardAgreed > 0 ? cardAgreed : '0'))));
-                                setIsPaymentModalOpen(true);
-                              }}
-                              className={`w-full py-1.5 font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 transition ${
-                                isPaid
-                                  ? 'bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-300/80'
-                                  : cardAgreed === 0
-                                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
-                                    : 'bg-stone-900 hover:bg-stone-800 text-white'
-                              }`}
-                            >
-                              <CreditCard className={`w-3.5 h-3.5 ${isPaid ? 'text-emerald-600' : 'text-amber-400'}`} />
-                              <span>{isPaid ? 'Edit Payment / Commercial (Settled)' : cardAgreed === 0 ? 'Edit Commercial / Record Payment (₹0 Rate)' : 'Record Payment / Edit Fee'}</span>
-                            </button>
-                          )}
+                          {/* Month Cards Grid (1 col mobile, 2 cols desktop for compact scannability) */}
+                          {!isCollapsed && (
+                            <div className="p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#FAF9F6]/50">
+                              {group.items.map((payout) => {
+                                const rawCardAgreed = Number(payout.agreed_amount) || 0;
+                                const cardPaid = Number(payout.paid_amount || 0);
+                                const cardAmount = isDefaultInHouseShootFee(rawCardAgreed, cardPaid) ? 0 : rawCardAgreed;
+                                const cardDue = Math.max(0, cardAmount - cardPaid);
+                                const isPaid = (cardAmount > 0 && cardDue <= 0) || payout.status === 'PAID' || payout.status === 'completed';
+                                const isPartly = !isPaid && cardPaid > 0 && cardDue > 0;
+                                const paidBarPct = cardAmount > 0 ? Math.min(100, Math.round((cardPaid / cardAmount) * 100)) : isPaid ? 100 : 0;
 
-                          {isReadOnly && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPayoutForPdf(payout);
-                                setIsEventPdfModalOpen(true);
-                              }}
-                              className="w-full py-1.5 font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 transition bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300"
-                            >
-                              <Download className="w-3.5 h-3.5 text-amber-700" />
-                              <span>Download Voucher / Statement</span>
-                            </button>
+                                const displayClient = resolveClientName(payout);
+                                const displayEvent = payout.event_name || payout.sub_event?.event_title || 'Shoot Event';
+                                const dbadge = parseDateBadge(payout.event_date || payout.sub_event?.event_date || payout.created_at);
+
+                                const openEditModal = () => {
+                                  setPaymentTarget({
+                                    type: 'EVENT',
+                                    id: payout.id,
+                                    title: displayEvent,
+                                    clientName: displayClient,
+                                    totalAmount: cardAmount,
+                                    paidAmount: cardPaid,
+                                    balanceAmount: cardDue,
+                                    role: payout.role,
+                                    projectId: payout.project_id || (payout as any).project?.id,
+                                    subEventId: payout.sub_event_id || (payout as any).sub_event?.id,
+                                    assignmentId: payout.id,
+                                    paymentDate: (payout as any).payment_date,
+                                    paymentMethod: (payout as any).payment_method,
+                                    notes: (payout as any).notes,
+                                  });
+                                  setPaymentAmount(String(cardDue > 0 ? cardDue : cardPaid > 0 ? cardPaid : cardAmount > 0 ? cardAmount : '0'));
+                                  setIsPaymentModalOpen(true);
+                                };
+
+                                return (
+                                  <div
+                                    key={payout.id}
+                                    className="p-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-amber-300/90 transition-all shadow-2xs flex flex-col justify-between gap-3"
+                                  >
+                                    {/* Top Row: Date Box + Couple/Function/Role/Venue + Status & Edit Icon */}
+                                    <div className="flex items-start justify-between gap-2.5">
+                                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                                        {/* Reference-style Date Badge Box */}
+                                        <div className="w-12 h-12 rounded-2xl bg-amber-50/90 border border-amber-200/70 flex flex-col items-center justify-center shrink-0">
+                                          <span className="text-sm font-black text-amber-900 leading-none">{dbadge.day}</span>
+                                          <span className="text-[9px] font-bold text-amber-700 uppercase tracking-wider mt-0.5">{dbadge.mon}</span>
+                                        </div>
+
+                                        <div className="min-w-0 flex-1">
+                                          <h4 className="text-sm font-bold text-slate-900 truncate leading-snug">{displayClient}</h4>
+                                          <p className="text-xs font-semibold text-amber-700 truncate">
+                                            {displayEvent}
+                                            {payout.role ? <span className="text-slate-500 font-medium"> • {payout.role}</span> : null}
+                                          </p>
+                                          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400 flex-wrap">
+                                            <span className="inline-flex items-center gap-1">
+                                              <Calendar className="w-3 h-3 text-slate-400" />
+                                              <span>{dbadge.full}</span>
+                                              {dbadge.rel && <span className="text-amber-600 font-semibold">• {dbadge.rel}</span>}
+                                            </span>
+                                            {payout.venue && (
+                                              <span className="inline-flex items-center gap-1 truncate max-w-[180px]" title={payout.venue}>
+                                                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                                <span className="truncate">{payout.venue}</span>
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      {/* Status Pill + Icon Actions */}
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 border ${
+                                            isPaid
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : isPartly
+                                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                              : cardAmount === 0
+                                              ? 'bg-slate-50 text-slate-500 border-slate-200'
+                                              : 'bg-orange-50 text-orange-700 border-orange-200'
+                                          }`}
+                                        >
+                                          {isPaid ? (
+                                            <>
+                                              <CheckCircle2 className="w-3 h-3" />
+                                              <span>Paid</span>
+                                            </>
+                                          ) : isPartly ? (
+                                            <>
+                                              <Clock className="w-3 h-3" />
+                                              <span>Partly paid</span>
+                                            </>
+                                          ) : cardAmount === 0 ? (
+                                            <>
+                                              <MinusCircle className="w-3 h-3" />
+                                              <span>₹0 Rate</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <AlertCircle className="w-3 h-3" />
+                                              <span>Due</span>
+                                            </>
+                                          )}
+                                        </span>
+
+                                        {!isReadOnly && (
+                                          <HoverIconTip label="Edit Amount / Record Payment">
+                                            <button
+                                              type="button"
+                                              onClick={openEditModal}
+                                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 hover:border-amber-300 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer transition"
+                                            >
+                                              <Pencil className="w-3.5 h-3.5" />
+                                            </button>
+                                          </HoverIconTip>
+                                        )}
+
+                                        <HoverIconTip label="Download Shoot Voucher">
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setPayoutForPdf(payout);
+                                              setIsEventPdfModalOpen(true);
+                                            }}
+                                            className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer transition"
+                                          >
+                                            <Download className="w-3.5 h-3.5" />
+                                          </button>
+                                        </HoverIconTip>
+                                      </div>
+                                    </div>
+
+                                    {/* Reference-Style 3-Column Strip (Amount / Paid / Due) + Progress Bar */}
+                                    <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100 space-y-2">
+                                      <div className="grid grid-cols-3 gap-2 text-center">
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Amount</span>
+                                          <span className="text-xs font-bold text-slate-900 font-mono">
+                                            ₹{cardAmount.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
+                                          <span className="text-xs font-bold text-emerald-600 font-mono">
+                                            ₹{cardPaid.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Due</span>
+                                          <span className={`text-xs font-bold font-mono ${cardDue > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                                            ₹{cardDue.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <div className="h-1 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                                        <div
+                                          className={`h-full rounded-full transition-all ${isPaid ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                                          style={{ width: `${paidBarPct}%` }}
+                                        />
+                                      </div>
+                                    </div>
+
+                                    {/* Minimal Light Action Button (Record Payment when Due, subtle Edit otherwise) */}
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={openEditModal}
+                                        className={`w-full py-2 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition border ${
+                                          cardDue > 0
+                                            ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500 shadow-2xs'
+                                            : 'bg-white hover:bg-amber-50/70 text-slate-600 hover:text-amber-800 border-slate-200/80'
+                                        }`}
+                                      >
+                                        <CreditCard className="w-3.5 h-3.5" />
+                                        <span>{cardDue > 0 ? 'Record payment' : 'Edit amount / payment'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           )}
                         </div>
                       );
-                    })
-                  )}
-                </div>
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
             {/* ══════════════════════════════════════════════════════════════
-                TAB 2: POST-PRODUCTION & DELIVERABLES
+                TAB 2: POST-PRODUCTION & DELIVERABLES (MONTH-WISE LIGHT UI)
                ══════════════════════════════════════════════════════════════ */}
             {activeTab === 'deliverables' && (
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-amber-950 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Post-Production Deliverables &amp; Editing Fees</span>
-                    </h3>
-                    <p className="text-[10px] text-stone-500 font-medium">
-                      Deliverables and segments assigned in Post-Production module.
-                    </p>
+                  <div className="flex items-center gap-2">
+                    <Film className="w-4 h-4 text-amber-600" />
+                    <span className="text-xs sm:text-sm font-bold text-slate-900">Post-Production &amp; Editing Tasks</span>
                   </div>
 
-                  {/* Status Filters */}
-                  <div className="flex items-center gap-1 p-0.5 bg-stone-100 rounded-lg">
+                  <div className="flex items-center gap-1 p-0.5 bg-white border border-slate-200/90 rounded-xl">
                     {[
                       { id: 'all', label: 'All' },
-                      { id: 'pending', label: 'Pending Due' },
-                      { id: 'paid', label: 'Fully Paid' },
-                    ].map(f => (
+                      { id: 'pending', label: 'Due' },
+                      { id: 'paid', label: 'Settled' },
+                    ].map((f) => (
                       <button
                         key={f.id}
                         type="button"
                         onClick={() => setDeliverablesFilter(f.id as any)}
-                        className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition cursor-pointer ${
-                          deliverablesFilter === f.id
-                            ? 'bg-white text-stone-900 shadow-2xs'
-                            : 'text-stone-500 hover:text-stone-800'
+                        className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                          deliverablesFilter === f.id ? 'bg-amber-500 text-white shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                         }`}
                       >
                         {f.label}
@@ -1859,180 +2305,187 @@ export default function TeamMemberFinanceDrawer({
                   </div>
                 </div>
 
-                {/* 3 Metric Pills for Post-Production Deliverables - Matched with Bookings Ledger */}
-                {(() => {
-                  const delivTotalAgreed = deliverables.reduce((acc, d) => acc + (Number(d.agreed_amount) || 0), 0);
-                  const delivTotalPaid = deliverables.reduce((acc, d) => acc + (Number(d.paid_amount) || 0), 0);
-                  const delivTotalBalance = Math.max(0, delivTotalAgreed - delivTotalPaid);
-                  return (
-                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                      <div className="p-3 bg-white rounded-2xl border border-stone-200/90 shadow-2xs">
-                        <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block">Total Agreed</span>
-                        <span className="text-xs sm:text-sm font-black text-stone-900 font-mono">₹{delivTotalAgreed.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="p-3 bg-white rounded-2xl border border-emerald-200/90 shadow-2xs bg-emerald-50/20">
-                        <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider block">Total Paid</span>
-                        <span className="text-xs sm:text-sm font-black text-emerald-700 font-mono">₹{delivTotalPaid.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="p-3 bg-white rounded-2xl border border-amber-200/90 shadow-2xs bg-amber-50/20">
-                        <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider block">Remaining Balance</span>
-                        <span className="text-xs sm:text-sm font-black text-amber-700 font-mono">₹{delivTotalBalance.toLocaleString('en-IN')}</span>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Deliverables List */}
-                <div className="space-y-2.5">
-                  {deliverables.length === 0 ? (
-                    <div className="p-8 text-center bg-white rounded-2xl border border-stone-200 text-stone-400 space-y-1">
-                      <Sparkles className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-stone-600">No Post-Production Deliverables Assigned</p>
-                      <p className="text-[11px] text-stone-400">
-                        When you assign this specialist to video/photo deliverables or albums in Post-Production, they will automatically appear here with agreed commercials.
-                      </p>
-                    </div>
-                  ) : (
-                    deliverables
-                      .filter(deliv => {
-                        const isSettled = deliv.balance_amount <= 0 && deliv.agreed_amount > 0;
-                        if (deliverablesFilter === 'paid') return isSettled;
-                        if (deliverablesFilter === 'pending') return !isSettled;
-                        return true;
-                      })
-                      .map((deliv) => {
-                        const isSettled = deliv.balance_amount <= 0 && deliv.agreed_amount > 0;
-
-                        return (
+                {deliverableMonthGroups.length === 0 ? (
+                  <div className="p-10 text-center bg-white rounded-2xl border border-slate-200/80 space-y-1.5">
+                    <Sparkles className="w-8 h-8 text-slate-300 mx-auto mb-1" />
+                    <p className="text-xs font-bold text-slate-700">No Post-Production Tasks</p>
+                    <p className="text-[11px] text-slate-400">Assigned editing deliverables from Post-Production will appear here.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {deliverableMonthGroups.map((group) => {
+                      const groupKey = `deliv_${group.ym}`;
+                      const isCollapsed = Boolean(collapsedMonths[groupKey]);
+                      return (
+                        <div key={groupKey} className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
                           <div
-                            key={deliv.id}
-                            className="p-3.5 rounded-2xl bg-white border border-amber-200/90 shadow-2xs hover:shadow-xs transition space-y-2.5"
+                            onClick={() => toggleMonthCollapse(groupKey)}
+                            className="px-4 py-2.5 bg-slate-50/70 hover:bg-amber-50/40 border-b border-slate-100 flex items-center justify-between cursor-pointer select-none"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <span className="text-[10px] font-black text-amber-800 uppercase tracking-wider block">
-                                  {deliv.segment || 'Wedding'} • {deliv.category || 'Deliverable'}
-                                </span>
-                                <h4 className="text-sm font-bold text-slate-900 truncate">
-                                  {deliv.title}
-                                </h4>
-                                <p className="text-xs text-amber-700 font-semibold truncate mt-0.5">
-                                  {deliv.client_name || 'Client Project'}
-                                </p>
-                                <div className="flex items-center gap-2 mt-1 text-[10px] text-stone-500 flex-wrap">
-                                  {deliv.specs && (
-                                    <span className="px-1.5 py-0.2 rounded bg-stone-100 text-stone-700 font-bold border border-stone-200">
-                                      {deliv.specs}
-                                    </span>
-                                  )}
-                                  {deliv.due_date && (
-                                    <span className="flex items-center gap-1">
-                                      <Calendar className="w-2.5 h-2.5 text-stone-400" />
-                                      Due: {deliv.due_date}
-                                    </span>
-                                  )}
-                                  <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 font-bold border border-amber-200/80">
-                                    Status: {deliv.status}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 border ${
-                                isSettled
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : deliv.agreed_amount === 0
-                                    ? 'bg-stone-100 text-stone-600 border-stone-200'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                              }`}>
-                                {isSettled ? '🟢 PAID' : deliv.agreed_amount === 0 ? '⚪ ₹0 RATE' : `🟡 DUE ₹${deliv.balance_amount.toLocaleString('en-IN')}`}
+                            <div className="flex items-center gap-2">
+                              {isCollapsed ? <ChevronRight className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-amber-600" />}
+                              <span className="text-xs sm:text-sm font-bold text-slate-900">{group.label}</span>
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-white text-slate-600 border border-slate-200/80">
+                                {group.items.length}
                               </span>
                             </div>
+                            <HoverIconTip label={isCollapsed ? 'Show Month' : 'Hide Month'}>
+                              <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center text-slate-500">
+                                {isCollapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                              </span>
+                            </HoverIconTip>
+                          </div>
 
-                            {/* Commercial numbers */}
-                            <div className="bg-stone-50 rounded-xl p-2 grid grid-cols-3 gap-1 text-center font-mono border border-stone-200/70">
-                              <div>
-                                <span className="text-[9px] font-bold text-stone-400 block uppercase">Agreed</span>
-                                <span className="text-xs font-black text-stone-800">₹{deliv.agreed_amount.toLocaleString('en-IN')}</span>
-                              </div>
-                              <div>
-                                <span className="text-[9px] font-bold text-stone-400 block uppercase">Paid</span>
-                                <span className="text-xs font-black text-emerald-600">₹{deliv.paid_amount.toLocaleString('en-IN')}</span>
-                              </div>
-                              <div>
-                                <span className="text-[9px] font-bold text-stone-400 block uppercase">Balance</span>
-                                <span className={`text-xs font-black ${deliv.balance_amount > 0 ? 'text-amber-600' : 'text-stone-400'}`}>
-                                  ₹{deliv.balance_amount.toLocaleString('en-IN')}
-                                </span>
-                              </div>
-                            </div>
+                          {!isCollapsed && (
+                            <div className="p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#FAF9F6]/50">
+                              {group.items.map((deliv) => {
+                                const amt = Number(deliv.agreed_amount) || 0;
+                                const pd = Number(deliv.paid_amount) || 0;
+                                const due = Math.max(0, amt - pd);
+                                const isSettled = due <= 0 && amt > 0;
+                                const db = parseDateBadge(deliv.due_date || deliv.created_at);
+                                const pct = amt > 0 ? Math.min(100, Math.round((pd / amt) * 100)) : 0;
 
-                            {/* Action Button */}
-                            {!isReadOnly && (
-                              <button
-                                type="button"
-                                onClick={() => {
+                                const openEdit = () => {
                                   setPaymentTarget({
                                     type: 'DELIVERABLE',
                                     id: deliv.id,
                                     title: deliv.title,
                                     clientName: deliv.client_name,
-                                    totalAmount: deliv.agreed_amount,
-                                    paidAmount: deliv.paid_amount,
-                                    balanceAmount: deliv.balance_amount,
+                                    totalAmount: amt,
+                                    paidAmount: pd,
+                                    balanceAmount: due,
                                     projectId: deliv.project_id,
                                     notes: deliv.notes,
                                   });
-                                  setPaymentAmount(deliv.balance_amount > 0 ? String(deliv.balance_amount) : '');
+                                  setPaymentAmount(due > 0 ? String(due) : String(pd));
                                   setIsPaymentModalOpen(true);
-                                }}
-                                className="w-full py-1.5 font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 transition bg-stone-900 hover:bg-black text-white"
-                              >
-                                <CreditCard className="w-3.5 h-3.5 text-amber-400" />
-                                <span>Record Payment / Edit Deliverable Fee</span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })
-                  )}
-                </div>
+                                };
+
+                                return (
+                                  <div
+                                    key={deliv.id}
+                                    className="p-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-amber-300/90 transition space-y-3 shadow-2xs"
+                                  >
+                                    <div className="flex items-start justify-between gap-2.5">
+                                      <div className="flex items-start gap-3 min-w-0">
+                                        <div className="w-12 h-12 rounded-2xl bg-amber-50/90 border border-amber-200/70 flex flex-col items-center justify-center shrink-0">
+                                          <span className="text-sm font-black text-amber-900 leading-none">{db.day}</span>
+                                          <span className="text-[9px] font-bold text-amber-700 uppercase mt-0.5">{db.mon}</span>
+                                        </div>
+                                        <div className="min-w-0">
+                                          <h4 className="text-sm font-bold text-slate-900 truncate">{deliv.client_name || 'Client Project'}</h4>
+                                          <p className="text-xs font-semibold text-amber-700 truncate">
+                                            {deliv.title} <span className="text-slate-400 font-medium">• {deliv.category || 'Editing'}</span>
+                                          </p>
+                                          <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500 flex-wrap">
+                                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold">{deliv.status}</span>
+                                            {deliv.specs && <span>{deliv.specs}</span>}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 border ${
+                                            isSettled
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : amt === 0
+                                              ? 'bg-slate-50 text-slate-500 border-slate-200'
+                                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                                          }`}
+                                        >
+                                          {isSettled ? <CheckCircle2 className="w-3 h-3" /> : amt === 0 ? <MinusCircle className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                                          <span>{isSettled ? 'Paid' : amt === 0 ? '₹0 Rate' : 'Due'}</span>
+                                        </span>
+                                        {!isReadOnly && (
+                                          <HoverIconTip label="Edit Amount / Record Payment">
+                                            <button
+                                              type="button"
+                                              onClick={openEdit}
+                                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
+                                            >
+                                              <Pencil className="w-3.5 h-3.5" />
+                                            </button>
+                                          </HoverIconTip>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100 space-y-2">
+                                      <div className="grid grid-cols-3 gap-2 text-center">
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Amount</span>
+                                          <span className="text-xs font-bold text-slate-900 font-mono">₹{amt.toLocaleString('en-IN')}</span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
+                                          <span className="text-xs font-bold text-emerald-600 font-mono">₹{pd.toLocaleString('en-IN')}</span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Due</span>
+                                          <span className={`text-xs font-bold font-mono ${due > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                                            ₹{due.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <div className="h-1 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                                        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                                      </div>
+                                    </div>
+
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={openEdit}
+                                        className={`w-full py-2 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition border ${
+                                          due > 0
+                                            ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500'
+                                            : 'bg-white hover:bg-amber-50 text-slate-600 border-slate-200/80'
+                                        }`}
+                                      >
+                                        <CreditCard className="w-3.5 h-3.5" />
+                                        <span>{due > 0 ? 'Record payment' : 'Edit amount / payment'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
             {/* ══════════════════════════════════════════════════════════════
-                TAB 2.5: ALBUM PRINTING & LAB (PARTNER COMMERCIALS & DISPATCH)
+                TAB 3: ALBUM DESIGNING & PRINTING LAB (CLEAN LIGHT UI)
                ══════════════════════════════════════════════════════════════ */}
             {activeTab === 'album_printing' && (
-              <div className="space-y-4">
-                {/* 1. Header Toolbar */}
+              <div className="space-y-3.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-amber-950 flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Album Designing &amp; Printing Lab Commercials</span>
-                    </h3>
-                    <p className="text-[10px] text-stone-500 font-medium">
-                      Manage designing &amp; printing deliverables, client jobs, production status, and payments.
-                    </p>
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="w-4 h-4 text-amber-600" />
+                    <span className="text-xs sm:text-sm font-bold text-slate-900">Album Designing &amp; Printing Orders</span>
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    {/* Status Filters */}
-                    <div className="flex items-center gap-1 p-0.5 bg-stone-100 rounded-lg">
+                    <div className="flex items-center gap-1 p-0.5 bg-white border border-slate-200/90 rounded-xl">
                       {[
                         { id: 'all', label: 'All' },
-                        { id: 'pending', label: 'Pending Due' },
-                        { id: 'printing', label: 'In Print' },
-                        { id: 'paid', label: 'Fully Paid' },
-                      ].map(f => (
+                        { id: 'pending', label: 'Due' },
+                        { id: 'printing', label: 'Active' },
+                        { id: 'paid', label: 'Settled' },
+                      ].map((f) => (
                         <button
                           key={f.id}
                           type="button"
                           onClick={() => setAlbumOrdersFilter(f.id as any)}
-                          className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition cursor-pointer ${
-                            albumOrdersFilter === f.id
-                              ? 'bg-white text-stone-900 shadow-2xs'
-                              : 'text-stone-500 hover:text-stone-800'
+                          className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                            albumOrdersFilter === f.id ? 'bg-amber-500 text-white shadow-2xs' : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
                           {f.label}
@@ -2040,76 +2493,55 @@ export default function TeamMemberFinanceDrawer({
                       ))}
                     </div>
 
-                    {/* Toggle Add Custom Order Form */}
-                    <button
-                      type="button"
-                      onClick={() => setShowAddAlbumForm(prev => !prev)}
-                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-black transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                    >
-                      <Plus className="w-3 h-3 stroke-[3]" />
-                      <span>{showAddAlbumForm ? 'Close' : '+ Add Album Order'}</span>
-                    </button>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddAlbumForm((prev) => !prev)}
+                        className="h-8 px-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{showAddAlbumForm ? 'Close' : 'Add Order'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Collapsible Add Custom Album Order Form */}
                 {showAddAlbumForm && (
-                  <div className="p-4 bg-amber-50/70 border border-amber-200/90 rounded-2xl space-y-3 shadow-2xs">
-                    <span className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Add New Album Printing Order for {member?.name}</span>
-                    </span>
-
+                  <div className="p-4 bg-white border border-amber-300 rounded-2xl space-y-3 shadow-xs">
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5">
-                      <div>
-                        <label className="text-[10px] font-bold text-stone-600 block mb-1">Client / Couple Name *</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Rahul &amp; Sneha"
-                          value={newAlbumClientName}
-                          onChange={(e) => setNewAlbumClientName(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white border border-stone-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-amber-500 shadow-2xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-bold text-stone-600 block mb-1">Album Title / Type</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Wedding Album 40P"
-                          value={newAlbumType}
-                          onChange={(e) => setNewAlbumType(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white border border-stone-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-amber-500 shadow-2xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-bold text-stone-600 block mb-1">Agreed Amount (₹) *</label>
-                        <input
-                          type="number"
-                          placeholder="e.g. 8500"
-                          value={newAlbumAgreed}
-                          onChange={(e) => setNewAlbumAgreed(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white border border-stone-200 rounded-xl text-xs font-bold text-stone-900 focus:outline-none focus:border-amber-500 shadow-2xs"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-bold text-stone-600 block mb-1">Due Date</label>
-                        <input
-                          type="date"
-                          value={newAlbumDueDate}
-                          onChange={(e) => setNewAlbumDueDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 bg-white border border-stone-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-amber-500 shadow-2xs"
-                        />
-                      </div>
+                      <input
+                        type="text"
+                        placeholder="Couple Name *"
+                        value={newAlbumClientName}
+                        onChange={(e) => setNewAlbumClientName(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Album Type (e.g. 40 Sheets Photobook)"
+                        value={newAlbumType}
+                        onChange={(e) => setNewAlbumType(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="Amount (₹) *"
+                        value={newAlbumAgreed}
+                        onChange={(e) => setNewAlbumAgreed(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono focus:bg-white focus:border-amber-400 outline-none"
+                      />
+                      <input
+                        type="date"
+                        value={newAlbumDueDate}
+                        onChange={(e) => setNewAlbumDueDate(e.target.value)}
+                        className="h-9 px-3 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:bg-white focus:border-amber-400 outline-none"
+                      />
                     </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-1">
+                    <div className="flex justify-end gap-2">
                       <button
                         type="button"
                         onClick={() => setShowAddAlbumForm(false)}
-                        className="px-3 py-1.5 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-100 text-xs font-bold cursor-pointer transition"
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -2133,561 +2565,444 @@ export default function TeamMemberFinanceDrawer({
                               delivery_date: newAlbumDueDate,
                               due_date: newAlbumDueDate,
                             });
-                            setAlbumOrders(prev => [created, ...prev]);
+                            const nextOrds = [created, ...albumOrders];
+                            setAlbumOrders(nextOrds);
+                            const nextSum = recomputeUnifiedSummary(payouts, salaryRecords, nextOrds, deliverables);
+                            setSummary(nextSum);
+                            onFinancialUpdate?.(member.id, nextSum);
                             setNewAlbumClientName('');
                             setNewAlbumAgreed('');
                             setShowAddAlbumForm(false);
-                            showToast('Album order added successfully!');
+                            showToast('Album order added!');
                           } catch (err) {
                             console.error('Error saving album order:', err);
                           } finally {
                             setIsSavingNewAlbum(false);
                           }
                         }}
-                        className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-50 shadow-2xs"
+                        className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
                       >
-                        {isSavingNewAlbum ? 'Saving...' : 'Save Album Order'}
+                        {isSavingNewAlbum ? 'Saving...' : 'Save Order'}
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* 3 Metric Pills for Album Printing */}
-                {(() => {
-                  const albumAgreedTotal = albumOrders.reduce((acc, o) => acc + (Number(o.total_amount) || 0), 0);
-                  const albumPaidTotal = albumOrders.reduce((acc, o) => acc + (Number(o.paid_amount) || 0), 0);
-                  const albumBalanceTotal = Math.max(0, albumAgreedTotal - albumPaidTotal);
-                  return (
-                    <div className="grid grid-cols-3 gap-2 sm:gap-3">
-                      <div className="p-3 bg-white rounded-2xl border border-stone-200/90 shadow-2xs">
-                        <span className="text-[10px] font-bold text-stone-500 uppercase tracking-wider block">Total Agreed</span>
-                        <span className="text-xs sm:text-sm font-black text-stone-900 font-mono">₹{albumAgreedTotal.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="p-3 bg-white rounded-2xl border border-emerald-200/90 shadow-2xs bg-emerald-50/20">
-                        <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider block">Total Paid</span>
-                        <span className="text-xs sm:text-sm font-black text-emerald-700 font-mono">₹{albumPaidTotal.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="p-3 bg-white rounded-2xl border border-amber-200/90 shadow-2xs bg-amber-50/20">
-                        <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider block">Remaining Balance</span>
-                        <span className="text-xs sm:text-sm font-black text-amber-700 font-mono">₹{albumBalanceTotal.toLocaleString('en-IN')}</span>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Album Orders List */}
-                <div className="space-y-2.5">
-                  {albumOrders.length === 0 ? (
-                    <div className="p-8 text-center bg-white rounded-2xl border border-stone-200 text-stone-400 space-y-1">
-                      <BookOpen className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                      <p className="text-xs font-bold text-stone-600">No Album Printing Orders Found</p>
-                      <p className="text-[11px] text-stone-400">
-                        When you assign this printing partner in Post-Production deliverables, or add custom orders, they will appear here with complete commercial tracking.
-                      </p>
-                    </div>
-                  ) : (
-                    albumOrders
-                      .filter(order => {
-                        const isSettled = order.balance_amount <= 0 && order.total_amount > 0;
-                        if (albumOrdersFilter === 'paid') return isSettled;
-                        if (albumOrdersFilter === 'pending') return !isSettled;
-                        if (albumOrdersFilter === 'printing') return order.order_status !== 'DELIVERED';
-                        return true;
-                      })
-                      .map((order) => {
-                        const isSettled = order.balance_amount <= 0 && order.total_amount > 0;
-                        const isDesigningOrder = order.category === 'album_design' || (order.role && /design/i.test(order.role));
-                        return (
-                          <div 
-                            key={order.id}
-                            className={`p-3.5 sm:p-4 rounded-2xl border transition-all space-y-3 bg-white ${
-                              isSettled 
-                                ? 'border-emerald-200/90 bg-emerald-50/5' 
-                                : order.balance_amount > 0 
-                                ? 'border-amber-200/90 bg-amber-50/10' 
-                                : 'border-stone-200/90'
-                            }`}
+                {albumMonthGroups.length === 0 ? (
+                  <div className="p-10 text-center bg-white rounded-2xl border border-slate-200/80 space-y-1.5">
+                    <BookOpen className="w-8 h-8 text-slate-300 mx-auto mb-1" />
+                    <p className="text-xs font-bold text-slate-700">No Album Orders Found</p>
+                    <p className="text-[11px] text-slate-400">Assigned album design or printing orders will appear here.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {albumMonthGroups.map((group) => {
+                      const gKey = `alb_${group.ym}`;
+                      const isCollapsed = Boolean(collapsedMonths[gKey]);
+                      return (
+                        <div key={gKey} className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-2xs">
+                          <div
+                            onClick={() => toggleMonthCollapse(gKey)}
+                            className="px-4 py-2.5 bg-slate-50/70 hover:bg-amber-50/40 border-b border-slate-100 flex items-center justify-between cursor-pointer select-none"
                           >
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-xs sm:text-sm font-black text-stone-900">
-                                    {order.client_name}
-                                  </span>
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                                    isDesigningOrder 
-                                      ? 'bg-amber-100 text-amber-900 border-amber-300' 
-                                      : 'bg-purple-100 text-purple-900 border-purple-300'
-                                  }`}>
-                                    {isDesigningOrder ? '🎨 Album Designing' : '🖨️ Album Printing'}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-800 border border-stone-200">
-                                    📖 {order.album_type || 'Wedding Album'}
-                                  </span>
-                                  {order.sheet_count > 0 && (
-                                    <span className="text-[10px] text-stone-500 font-semibold">
-                                      • {order.sheet_count} Sheets ({order.page_count || order.sheet_count * 2} Pages)
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-3 text-[11px] text-stone-500 flex-wrap">
-                                  {(order.due_date || order.delivery_date) && (
-                                    <span className="flex items-center gap-1 font-medium">
-                                      <Calendar className="w-3 h-3 text-stone-400" />
-                                      <span>Due: {order.due_date || order.delivery_date}</span>
-                                    </span>
-                                  )}
-                                  {order.notes && (
-                                    <span className="text-stone-400 italic truncate max-w-xs">
-                                      &quot;{order.notes}&quot;
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {/* Quick status dropdown */}
-                                <select
-                                  value={order.order_status || (isDesigningOrder ? 'In Progress' : 'PRINTING')}
-                                  onChange={async (e) => {
-                                    const newStatus = e.target.value as any;
-                                    setAlbumOrders(prev => prev.map(o => o.id === order.id ? { ...o, order_status: newStatus } : o));
-                                    await savePartnerAlbumOrder(workspaceId || '', {
-                                      ...order,
-                                      order_status: newStatus
-                                    });
-                                  }}
-                                  className="text-[10px] font-black px-2 py-1 rounded-lg border border-stone-200 bg-stone-50 text-stone-800 cursor-pointer shadow-2xs"
-                                >
-                                  {isDesigningOrder ? (
-                                    <>
-                                      <option value="Pending">⏳ Pending</option>
-                                      <option value="In Progress">🎨 In Designing</option>
-                                      <option value="Client Review">👁️ Client Review</option>
-                                      <option value="Changes Requested">⚡ Changes Requested</option>
-                                      <option value="Completed">✅ Design Completed</option>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <option value="Pending">⏳ Pending</option>
-                                      <option value="Sent for Printing">📤 Sent for Printing</option>
-                                      <option value="Printing In Progress">🖨️ In Printing</option>
-                                      <option value="Quality Check">📦 Quality Check / Binding</option>
-                                      <option value="Dispatched">🚚 Dispatched</option>
-                                      <option value="Delivered">✅ Delivered</option>
-                                    </>
-                                  )}
-                                </select>
-
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                  isSettled 
-                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
-                                    : order.paid_amount > 0 
-                                    ? 'bg-amber-100 text-amber-800 border border-amber-200' 
-                                    : 'bg-rose-100 text-rose-800 border border-rose-200'
-                                }`}>
-                                  {order.payment_status || (isSettled ? 'PAID' : order.paid_amount > 0 ? 'PARTIAL' : 'PENDING')}
-                                </span>
-                              </div>
+                            <div className="flex items-center gap-2">
+                              {isCollapsed ? <ChevronRight className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-amber-600" />}
+                              <span className="text-xs sm:text-sm font-bold text-slate-900">{group.label}</span>
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-white text-slate-600 border border-slate-200/80">
+                                {group.items.length}
+                              </span>
                             </div>
-
-                            {/* Commercials Grid */}
-                            <div className="grid grid-cols-3 gap-2 p-2.5 bg-stone-50 rounded-xl border border-stone-200/70 text-center">
-                              <div>
-                                <span className="text-[9px] font-bold text-stone-400 uppercase tracking-wider block">Agreed</span>
-                                <span className="text-xs font-black text-stone-800 font-mono">₹{Number(order.total_amount || 0).toLocaleString('en-IN')}</span>
-                              </div>
-                              <div>
-                                <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-wider block">Paid</span>
-                                <span className="text-xs font-black text-emerald-700 font-mono">₹{Number(order.paid_amount || 0).toLocaleString('en-IN')}</span>
-                              </div>
-                              <div>
-                                <span className="text-[9px] font-bold text-amber-600 uppercase tracking-wider block">Balance</span>
-                                <span className={`text-xs font-black font-mono ${order.balance_amount > 0 ? 'text-amber-700 font-bold' : 'text-emerald-700'}`}>
-                                  ₹{Number(order.balance_amount || 0).toLocaleString('en-IN')}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Record Payment Button */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPaymentTarget({
-                                  id: order.id,
-                                  title: `${isDesigningOrder ? 'Album Designing' : 'Album Printing'}: ${order.album_type || 'Wedding Album'}`,
-                                  clientName: order.client_name,
-                                  type: 'ALBUM',
-                                  balanceAmount: Number(order.balance_amount) || 0,
-                                  totalAmount: Number(order.total_amount) || 0,
-                                  paidAmount: Number(order.paid_amount) || 0,
-                                  role: isDesigningOrder ? 'Album Designer' : 'Printing Lab & Partner'
-                                });
-                                setIsPaymentModalOpen(true);
-                              }}
-                              className="w-full py-1.5 font-bold text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 transition bg-stone-900 hover:bg-black text-white"
-                            >
-                              <CreditCard className="w-3.5 h-3.5 text-amber-400" />
-                              <span>{isDesigningOrder ? 'Record Payment / Edit Designing Fee' : 'Record Payment / Edit Printing Fee'}</span>
-                            </button>
+                            <HoverIconTip label={isCollapsed ? 'Show Month' : 'Hide Month'}>
+                              <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center text-slate-500">
+                                {isCollapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                              </span>
+                            </HoverIconTip>
                           </div>
-                        );
-                      })
-                  )}
-                </div>
+
+                          {!isCollapsed && (
+                            <div className="p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#FAF9F6]/50">
+                              {group.items.map((order) => {
+                                const amt = Number(order.total_amount) || 0;
+                                const pd = Number(order.paid_amount) || 0;
+                                const due = Math.max(0, amt - pd);
+                                const isSettled = due <= 0 && amt > 0;
+                                const isDesigningOrder = order.category === 'album_design' || (order.role && /design/i.test(order.role));
+                                const db = parseDateBadge(order.due_date || order.delivery_date || order.order_date || order.created_at);
+                                const pct = amt > 0 ? Math.min(100, Math.round((pd / amt) * 100)) : 0;
+
+                                const openEdit = () => {
+                                  setPaymentTarget({
+                                    id: order.id,
+                                    title: `${isDesigningOrder ? 'Album Designing' : 'Album Printing'}: ${order.album_type || 'Wedding Album'}`,
+                                    clientName: order.client_name,
+                                    type: 'ALBUM',
+                                    balanceAmount: due,
+                                    totalAmount: amt,
+                                    paidAmount: pd,
+                                    role: isDesigningOrder ? 'Album Designer' : 'Printing Lab',
+                                  });
+                                  setIsPaymentModalOpen(true);
+                                };
+
+                                return (
+                                  <div
+                                    key={order.id}
+                                    className="p-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-amber-300/90 transition space-y-3 shadow-2xs"
+                                  >
+                                    <div className="flex items-start justify-between gap-2.5">
+                                      <div className="flex items-start gap-3 min-w-0">
+                                        <div className="w-12 h-12 rounded-2xl bg-amber-50/90 border border-amber-200/70 flex flex-col items-center justify-center shrink-0">
+                                          <span className="text-sm font-black text-amber-900 leading-none">{db.day}</span>
+                                          <span className="text-[9px] font-bold text-amber-700 uppercase mt-0.5">{db.mon}</span>
+                                        </div>
+                                        <div className="min-w-0">
+                                          <h4 className="text-sm font-bold text-slate-900 truncate">{order.client_name}</h4>
+                                          <p className="text-xs font-semibold text-amber-700 truncate flex items-center gap-1">
+                                            {isDesigningOrder ? <Sparkles className="w-3 h-3 shrink-0" /> : <Printer className="w-3 h-3 shrink-0" />}
+                                            <span>{order.album_type || 'Wedding Album'}</span>
+                                          </p>
+                                          {order.sheet_count > 0 && (
+                                            <span className="text-[10px] text-slate-400 font-medium block mt-0.5">
+                                              {order.sheet_count} Sheets
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <select
+                                          value={order.order_status || (isDesigningOrder ? 'In Progress' : 'PRINTING')}
+                                          onChange={async (e) => {
+                                            const newStatus = e.target.value;
+                                            setAlbumOrders((prev) =>
+                                              prev.map((o) => (o.id === order.id ? { ...o, order_status: newStatus } : o))
+                                            );
+                                            await savePartnerAlbumOrder(workspaceId || '', { ...order, order_status: newStatus });
+                                          }}
+                                          className="text-[10px] font-bold px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 cursor-pointer"
+                                        >
+                                          {isDesigningOrder ? (
+                                            <>
+                                              <option value="Pending">Pending</option>
+                                              <option value="In Progress">In Design</option>
+                                              <option value="Client Review">Client Review</option>
+                                              <option value="Changes Requested">Revisions</option>
+                                              <option value="Completed">Completed</option>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <option value="Pending">Pending</option>
+                                              <option value="Sent for Printing">Sent to Lab</option>
+                                              <option value="Printing In Progress">Printing</option>
+                                              <option value="Quality Check">Binding / QC</option>
+                                              <option value="Dispatched">Dispatched</option>
+                                              <option value="Delivered">Delivered</option>
+                                            </>
+                                          )}
+                                        </select>
+
+                                        {!isReadOnly && (
+                                          <HoverIconTip label="Edit Amount / Record Payment">
+                                            <button
+                                              type="button"
+                                              onClick={openEdit}
+                                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
+                                            >
+                                              <Pencil className="w-3.5 h-3.5" />
+                                            </button>
+                                          </HoverIconTip>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100 space-y-2">
+                                      <div className="grid grid-cols-3 gap-2 text-center">
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Amount</span>
+                                          <span className="text-xs font-bold text-slate-900 font-mono">₹{amt.toLocaleString('en-IN')}</span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
+                                          <span className="text-xs font-bold text-emerald-600 font-mono">₹{pd.toLocaleString('en-IN')}</span>
+                                        </div>
+                                        <div>
+                                          <span className="text-[10px] font-medium text-slate-400 block">Due</span>
+                                          <span className={`text-xs font-bold font-mono ${due > 0 ? 'text-amber-600' : 'text-slate-400'}`}>
+                                            ₹{due.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <div className="h-1 w-full rounded-full bg-slate-200/70 overflow-hidden">
+                                        <div className={`h-full rounded-full ${isSettled ? 'bg-emerald-500' : 'bg-amber-500'}`} style={{ width: `${pct}%` }} />
+                                      </div>
+                                    </div>
+
+                                    {!isReadOnly && (
+                                      <button
+                                        type="button"
+                                        onClick={openEdit}
+                                        className={`w-full py-2 font-bold text-xs rounded-xl cursor-pointer flex items-center justify-center gap-1.5 transition border ${
+                                          due > 0
+                                            ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-500'
+                                            : 'bg-white hover:bg-amber-50 text-slate-600 border-slate-200/80'
+                                        }`}
+                                      >
+                                        <CreditCard className="w-3.5 h-3.5" />
+                                        <span>{due > 0 ? 'Record payment' : 'Edit amount / payment'}</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
             {/* ══════════════════════════════════════════════════════════════
-                TAB 3: MONTHLY PAYROLL & SALARY (COLLAPSIBLE FORM + 3D SLIPS)
+                TAB 4: MONTHLY PAYROLL & SALARY (CLEAN LIGHT MINIMAL CARDS)
                ══════════════════════════════════════════════════════════════ */}
             {activeTab === 'payroll' && (
-              <div className="space-y-4">
-                {/* 1. Header Toolbar with Collapsible Toggle Button */}
+              <div className="space-y-3.5">
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div>
-                    <h3 className="text-xs sm:text-sm font-black text-amber-950 flex items-center gap-1.5">
-                      <IndianRupee className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Monthly Payroll &amp; Salary</span>
-                    </h3>
-                    <p className="text-[10px] text-stone-500 font-medium">
-                      Manage monthly remuneration cycles, performance incentives, and expense sync.
-                    </p>
+                  <div className="flex items-center gap-2">
+                    <Wallet className="w-4 h-4 text-amber-600" />
+                    <span className="text-xs sm:text-sm font-bold text-slate-900">Monthly Payroll &amp; Salary Slips</span>
                   </div>
 
-                  {!isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedSlipForEdit(null);
-                        setIsEditSlipModalOpen(true);
-                      }}
-                      className="h-8 px-3 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-xs flex items-center gap-1.5 transition cursor-pointer"
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <select
+                      value={payrollFilterYear}
+                      onChange={(e) => setPayrollFilterYear(e.target.value)}
+                      className="h-8 px-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>+ Add Salary Slip</span>
-                    </button>
-                  )}
+                      <option value="All">All Years</option>
+                      {[2024, 2025, 2026, 2027].map((y) => (
+                        <option key={y} value={String(y)}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={payrollFilterMonth}
+                      onChange={(e) => setPayrollFilterMonth(e.target.value)}
+                      className="h-8 px-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <option value="All">All Months</option>
+                      {MONTH_NAMES.map((name, idx) => (
+                        <option key={name} value={String(idx + 1).padStart(2, '0')}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlipForEdit(null);
+                          setIsEditSlipModalOpen(true);
+                        }}
+                        className="h-8 px-3 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-white rounded-xl shadow-2xs flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Salary Slip</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {/* 2. Collapsible Add Salary Slip Form */}
+                {/* Inline Form (if triggered) */}
                 <AnimatePresence>
                   {showAddSalary && (
                     <motion.form
-                      initial={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                      animate={{ opacity: 1, height: 'auto', overflow: 'visible' }}
-                      exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
-                      transition={{ duration: 0.2 }}
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
                       onSubmit={handleCreateSalarySlip}
-                      className="p-4 rounded-2xl bg-white border-2 border-amber-300 shadow-sm space-y-3.5"
+                      className="p-4 rounded-2xl bg-white border border-amber-300 shadow-xs space-y-3"
                     >
-                      <div className="flex items-center justify-between border-b border-stone-100 pb-2">
-                        <div className="flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-xs">
-                            <Receipt className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <h4 className="text-xs font-black text-stone-900">Create Salary Slip &amp; Payout</h4>
-                            <p className="text-[10px] text-amber-800 font-bold">
-                              Salary Cycle: {inlineSalaryMonth} {inlineSalaryYear}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowAddSalary(false)}
-                          className="text-stone-400 hover:text-stone-700"
-                        >
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          Create Salary Slip ({inlineSalaryMonth} {inlineSalaryYear})
+                        </span>
+                        <button type="button" onClick={() => setShowAddSalary(false)} className="text-slate-400 hover:text-slate-700">
                           <X className="w-4 h-4" />
                         </button>
                       </div>
-
-                      {/* Financial Inputs Grid */}
                       <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
-                        {/* A. Salary Month & Year Selector */}
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                            Salary Period *
-                          </label>
-                          <div className="grid grid-cols-2 gap-1">
-                            <select
-                              value={inlineSalaryMonth}
-                              onChange={(e) => setInlineSalaryMonth(e.target.value)}
-                              className="w-full h-8 px-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-900 focus:outline-none focus:border-amber-500 cursor-pointer"
-                            >
-                              {MONTH_NAMES.map((m) => (
-                                <option key={m} value={m}>
-                                  {m.slice(0, 3)}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              value={inlineSalaryYear}
-                              onChange={(e) => setInlineSalaryYear(parseInt(e.target.value, 10))}
-                              className="w-full h-8 px-1.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-900 focus:outline-none focus:border-amber-500 cursor-pointer"
-                            >
-                              {inlineYearOptions.map((y) => (
-                                <option key={y} value={y}>
-                                  {y}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        </div>
-
-                        {/* B. Payment Date */}
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                            Payment Date *
-                          </label>
-                          <input
-                            type="date"
-                            required
-                            value={salaryDate}
-                            onChange={(e) => setSalaryDate(e.target.value)}
-                            className="w-full h-8 px-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-900 focus:outline-none focus:border-amber-500"
-                          />
-                        </div>
-
-                        {/* B. Base Salary Amount */}
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                            Base Salary (₹) *
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            required
-                            placeholder="e.g. 20000"
-                            value={salaryBaseAmount}
-                            onChange={(e) => setSalaryBaseAmount(e.target.value)}
-                            className="w-full h-8 px-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-900 focus:outline-none focus:border-amber-500 font-mono"
-                          />
-                        </div>
-
-                        {/* C. Incentive / Bonus Amount */}
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-emerald-700 tracking-wider block">
-                            + Incentive / Bonus (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="e.g. 2000"
-                            value={salaryIncentive}
-                            onChange={(e) => setSalaryIncentive(e.target.value)}
-                            className="w-full h-8 px-2.5 bg-emerald-50/50 border border-emerald-300 rounded-lg text-xs font-bold text-emerald-950 focus:outline-none focus:border-emerald-500 font-mono"
-                          />
-                        </div>
-
-                        {/* D. Deductions / Advance */}
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-rose-600 tracking-wider block">
-                            - Deductions / Advance (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="0"
-                            value={salaryDeductions}
-                            onChange={(e) => setSalaryDeductions(e.target.value)}
-                            className="w-full h-8 px-2.5 bg-rose-50/50 border border-rose-300 rounded-lg text-xs font-bold text-rose-950 focus:outline-none focus:border-rose-500 font-mono"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Payment Mode & Reference */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                            Payment Mode
-                          </label>
+                        <div className="grid grid-cols-2 gap-1">
                           <select
-                            value={salaryPaymentMode}
-                            onChange={(e) => setSalaryPaymentMode(e.target.value as any)}
-                            className="w-full h-8 px-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-900 focus:outline-none cursor-pointer"
+                            value={inlineSalaryMonth}
+                            onChange={(e) => setInlineSalaryMonth(e.target.value)}
+                            className="h-8 px-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
                           >
-                            <option value="Bank Transfer">Bank Transfer (NEFT/IMPS)</option>
-                            <option value="UPI">UPI (Google Pay, PhonePe)</option>
-                            <option value="Cash">Cash</option>
-                            <option value="Cheque">Cheque</option>
+                            {MONTH_NAMES.map((m) => (
+                              <option key={m} value={m}>
+                                {m.slice(0, 3)}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={inlineSalaryYear}
+                            onChange={(e) => setInlineSalaryYear(parseInt(e.target.value, 10))}
+                            className="h-8 px-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                          >
+                            {inlineYearOptions.map((y) => (
+                              <option key={y} value={y}>
+                                {y}
+                              </option>
+                            ))}
                           </select>
                         </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                            Reference / UTR No.
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. UTR194829482"
-                            value={salaryRefNo}
-                            onChange={(e) => setSalaryRefNo(e.target.value)}
-                            className="w-full h-8 px-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold text-stone-900 focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                            Notes / Remarks
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. Cleared monthly retainer"
-                            value={salaryNotes}
-                            onChange={(e) => setSalaryNotes(e.target.value)}
-                            className="w-full h-8 px-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold text-stone-900 focus:outline-none"
-                          />
-                        </div>
+                        <input
+                          type="date"
+                          required
+                          value={salaryDate}
+                          onChange={(e) => setSalaryDate(e.target.value)}
+                          className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          placeholder="Base (₹)"
+                          value={salaryBaseAmount}
+                          onChange={(e) => setSalaryBaseAmount(e.target.value)}
+                          className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold font-mono"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="+ Incentive"
+                          value={salaryIncentive}
+                          onChange={(e) => setSalaryIncentive(e.target.value)}
+                          className="h-8 px-2.5 bg-emerald-50/50 border border-emerald-200 rounded-lg text-xs font-bold font-mono"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="- Deduction"
+                          value={salaryDeductions}
+                          onChange={(e) => setSalaryDeductions(e.target.value)}
+                          className="h-8 px-2.5 bg-rose-50/50 border border-rose-200 rounded-lg text-xs font-bold font-mono"
+                        />
                       </div>
-
-                      {/* Net Calculated Amount Strip & Expense Sync Checkbox */}
-                      <div className="flex items-center justify-between p-2.5 bg-stone-50 rounded-xl border border-stone-200/80 flex-wrap gap-2">
-                        <label className="flex items-center gap-2 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={salaryAutoSyncExpense}
-                            onChange={(e) => setSalaryAutoSyncExpense(e.target.checked)}
-                            className="rounded border-stone-300 text-amber-600 focus:ring-amber-500 w-4 h-4 cursor-pointer"
-                          />
-                          <span className="text-[11px] font-bold text-stone-700">
-                            Automatically record in Studio Expenses &amp; Ledger
-                          </span>
-                        </label>
-
-                        <div className="text-right">
-                          <span className="text-[9px] font-bold text-stone-400 uppercase tracking-wider block">Net Payable</span>
-                          <span className="text-sm font-black text-emerald-700 font-mono">
-                            ₹{Math.max(0, (Number(salaryBaseAmount) || 0) + (Number(salaryIncentive) || 0) - (Number(salaryDeductions) || 0)).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                      </div>
-
                       <button
                         type="submit"
                         disabled={isSubmittingSalary}
-                        className="w-full py-2 bg-gradient-to-r from-amber-500 via-amber-600 to-amber-700 hover:from-amber-600 hover:to-amber-800 text-white font-black text-xs rounded-xl shadow-xs cursor-pointer flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                        className="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-xl cursor-pointer"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-amber-100" />
-                        <span>{isSubmittingSalary ? 'Recording Salary...' : 'Add Salary Slip & Record Payment'}</span>
+                        Save Salary Slip
                       </button>
                     </motion.form>
                   )}
                 </AnimatePresence>
 
-                {/* 3. Salary Slips Roster & Filter Bar */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <h4 className="text-xs font-black text-stone-900 flex items-center gap-1.5">
-                      <History className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Monthly Salary &amp; Incentive Records</span>
-                    </h4>
-
-                    {/* Filter Dropdowns */}
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        value={payrollFilterYear}
-                        onChange={(e) => setPayrollFilterYear(e.target.value)}
-                        className="h-7 px-2 bg-white border border-stone-200 rounded-lg text-[11px] font-bold text-stone-800 cursor-pointer shadow-2xs"
-                      >
-                        <option value="All">All Years</option>
-                        {[2024, 2025, 2026, 2027].map(y => (
-                          <option key={y} value={String(y)}>{y}</option>
-                        ))}
-                      </select>
-
-                      <select
-                        value={payrollFilterMonth}
-                        onChange={(e) => setPayrollFilterMonth(e.target.value)}
-                        className="h-7 px-2 bg-white border border-stone-200 rounded-lg text-[11px] font-bold text-stone-800 cursor-pointer shadow-2xs"
-                      >
-                        <option value="All">All Months</option>
-                        {MONTH_NAMES.map((name, idx) => (
-                          <option key={name} value={String(idx + 1).padStart(2, '0')}>{name}</option>
-                        ))}
-                      </select>
-                    </div>
+                {/* Payroll Summary Strip */}
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 bg-white rounded-2xl border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Total Paid</span>
+                    <span className="text-sm font-black text-emerald-600 font-mono">₹{totalSalariesPaid.toLocaleString('en-IN')}</span>
                   </div>
-
-                  {/* Summary Metric Pills */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    <div className="p-2.5 bg-white rounded-xl border border-stone-200 shadow-2xs">
-                      <span className="text-[9px] font-bold text-stone-400 uppercase tracking-wider block">Total Salaries</span>
-                      <span className="text-xs font-black text-stone-900 font-mono">₹{totalSalariesPaid.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="p-2.5 bg-white rounded-xl border border-stone-200 shadow-2xs">
-                      <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-wider block">Total Incentives</span>
-                      <span className="text-xs font-black text-emerald-700 font-mono">₹{totalIncentivesPaid.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="p-2.5 bg-white rounded-xl border border-stone-200 shadow-2xs col-span-2 sm:col-span-1">
-                      <span className="text-[9px] font-bold text-purple-600 uppercase tracking-wider block">Total Slips</span>
-                      <span className="text-xs font-black text-purple-900 font-mono">{salaryRecords.length} Generated</span>
-                    </div>
+                  <div className="p-3 bg-white rounded-2xl border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Incentives</span>
+                    <span className="text-sm font-black text-amber-700 font-mono">₹{totalIncentivesPaid.toLocaleString('en-IN')}</span>
                   </div>
+                  <div className="p-3 bg-white rounded-2xl border border-slate-200/80">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Slips</span>
+                    <span className="text-sm font-black text-slate-900 font-mono">{salaryRecords.length}</span>
+                  </div>
+                </div>
 
-                  {/* Records List - Clean 3D Pill Cards Typography */}
-                  <div className="space-y-2.5">
-                    {filteredSalaries.length === 0 ? (
-                      <div className="p-8 text-center bg-white rounded-2xl border border-stone-200 text-stone-400 space-y-1">
-                        <IndianRupee className="w-8 h-8 text-stone-300 mx-auto mb-2" />
-                        <p className="text-xs font-bold text-stone-600">No Salary Slips Found</p>
-                        <p className="text-[11px] text-stone-400">Add the first salary slip using the button below or above.</p>
-                        {!isReadOnly && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedSlipForEdit(null);
-                              setIsEditSlipModalOpen(true);
-                            }}
-                            className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs shadow-xs transition cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                            <span>+ Add First Salary Slip</span>
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      filteredSalaries.map((slip) => {
-                        const title = `${formatSlipTitle(slip.month_year, slip.paid_date)} Salary Slip`;
-                        const subtext = `Paid on ${formatDisplayDate(slip.paid_date)} • ${slip.payment_mode || 'Bank Transfer'}${slip.reference_no ? ' • Ref: ' + slip.reference_no : ''}`;
+                {/* Salary Slips Grid */}
+                {filteredSalaries.length === 0 ? (
+                  <div className="p-10 text-center bg-white rounded-2xl border border-slate-200/80 space-y-2">
+                    <Receipt className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="text-xs font-bold text-slate-700">No Salary Slips Found</p>
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlipForEdit(null);
+                          setIsEditSlipModalOpen(true);
+                        }}
+                        className="mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add First Salary Slip</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {filteredSalaries.map((slip) => {
+                      const slipTitle = formatSlipTitle(slip.month_year, slip.paid_date);
+                      const normYm = normalizeMonthYearKey(slip.month_year, slip.paid_date);
+                      const mNum = normYm.includes('-') ? parseInt(normYm.split('-')[1], 10) - 1 : -1;
+                      const shortMon = mNum >= 0 && mNum < 12 ? SHORT_MONTHS[mNum] : 'PAY';
+                      const shortYr = normYm.includes('-') ? normYm.split('-')[0].slice(2) : '';
+                      const netAmt = Number(slip.net_payable ?? slip.paid_amount ?? slip.base_salary ?? 0);
+                      const paidAmt = Number(slip.paid_amount ?? slip.net_paid ?? netAmt);
+                      const dueAmt = Math.max(0, netAmt - paidAmt);
 
-                        return (
-                          <div
-                            key={slip.id}
-                            className="p-3.5 rounded-2xl bg-white border border-stone-200/90 shadow-2xs hover:shadow-xs transition space-y-2.5"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <span className="text-sm font-black text-stone-900 block tracking-tight">
-                                  {title}
-                                </span>
-                                <span className="text-[10px] text-stone-500 font-medium">
-                                  {subtext}
-                                </span>
+                      return (
+                        <div
+                          key={slip.id}
+                          className="p-3.5 rounded-2xl bg-white border border-slate-200/85 hover:border-amber-300/90 transition space-y-3 shadow-2xs"
+                        >
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200/70 flex flex-col items-center justify-center shrink-0">
+                                <span className="text-xs font-black text-emerald-800 leading-none">{shortMon}</span>
+                                {shortYr && <span className="text-[9px] font-bold text-emerald-600 mt-0.5">&apos;{shortYr}</span>}
                               </div>
+                              <div className="min-w-0">
+                                <h4 className="text-sm font-bold text-slate-900 truncate">{slipTitle}</h4>
+                                <p className="text-[11px] text-slate-500 font-medium">
+                                  Paid {formatDisplayDate(slip.paid_date)} • {slip.payment_mode || 'Bank Transfer'}
+                                </p>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-500 mt-1 flex-wrap font-mono">
+                                  <span>Base ₹{Number(slip.base_salary || 0).toLocaleString('en-IN')}</span>
+                                  {Number(slip.incentive_amount || 0) > 0 && (
+                                    <span className="text-emerald-600 font-bold">+₹{Number(slip.incentive_amount).toLocaleString('en-IN')}</span>
+                                  )}
+                                  {Number(slip.deductions || 0) > 0 && (
+                                    <span className="text-rose-500 font-bold">-₹{Number(slip.deductions).toLocaleString('en-IN')}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-300 shadow-2xs flex items-center gap-1">
-                                  ✓ Paid
-                                </span>
+                            {/* Status + Icon-Only Actions with Hover Tooltips */}
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                                <CheckCircle2 className="w-3 h-3" />
+                                <span>Paid</span>
+                              </span>
 
-                                {/* Download / Print Slip Voucher Button */}
+                              <HoverIconTip label="Download Salary Slip PDF">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSlipForPdf(slip);
                                     setIsPdfModalOpen(true);
                                   }}
-                                  className="p-1.5 rounded-lg text-stone-500 hover:text-indigo-600 hover:bg-indigo-50 border border-stone-200/80 hover:border-indigo-300 transition cursor-pointer shadow-2xs"
-                                  title="Print / Download Salary Slip Voucher"
+                                  className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-slate-800 flex items-center justify-center cursor-pointer"
                                 >
                                   <Download className="w-3.5 h-3.5" />
                                 </button>
+                              </HoverIconTip>
 
-                                {!isReadOnly && (
-                                  <>
-                                    {/* Edit Slip Button */}
+                              {!isReadOnly && (
+                                <>
+                                  <HoverIconTip label="Edit Salary Slip">
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -2697,156 +3012,162 @@ export default function TeamMemberFinanceDrawer({
                                           incentive_amount: Number(slip.incentive_amount) || 0,
                                           deduction_amount: Number(slip.deductions ?? (slip as any).deduction_amount) || 0,
                                           deductions: Number(slip.deductions ?? (slip as any).deduction_amount) || 0,
-                                          payout_date: slip.paid_date || (slip as any).payout_date
+                                          payout_date: slip.paid_date || (slip as any).payout_date,
                                         });
                                         setIsEditSlipModalOpen(true);
                                       }}
-                                      className="p-1.5 rounded-lg text-stone-500 hover:text-amber-600 hover:bg-amber-50 border border-stone-200/80 hover:border-amber-300 transition cursor-pointer shadow-2xs"
-                                      title="Edit Salary Slip"
+                                      className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
                                     >
-                                      <Edit3 className="w-3.5 h-3.5" />
+                                      <Pencil className="w-3.5 h-3.5" />
                                     </button>
+                                  </HoverIconTip>
 
-                                    {/* Delete Slip Button */}
+                                  <HoverIconTip label="Delete Salary Slip">
                                     <button
                                       type="button"
                                       onClick={() => {
                                         setSlipToDelete(slip);
                                         setIsDeleteSlipModalOpen(true);
                                       }}
-                                      className="p-1.5 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 border border-stone-200/80 hover:border-rose-300 transition cursor-pointer shadow-2xs"
-                                      title="Delete Salary Slip"
+                                      className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
                                     </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Inset 3D Financial Breakdown Pill */}
-                            <div className="bg-stone-50/90 rounded-xl p-2.5 border border-stone-200/80 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-                              <span className="text-stone-600 font-semibold">
-                                Base: <strong className="text-stone-900 font-black">₹{Number(slip.base_salary || 0).toLocaleString('en-IN')}</strong>
-                              </span>
-                              <span className="text-stone-300 hidden sm:inline">|</span>
-                              <span className="text-emerald-700 font-semibold">
-                                Incentive: <strong className="font-black">+₹{Number(slip.incentive_amount || 0).toLocaleString('en-IN')}</strong>
-                              </span>
-                              <span className="text-stone-300 hidden sm:inline">|</span>
-                              <span className="text-rose-600 font-semibold">
-                                Deduction: <strong className="font-black">-₹{Number(slip.deductions || 0).toLocaleString('en-IN')}</strong>
-                              </span>
-                              <span className="text-stone-300 hidden sm:inline">|</span>
-                              <span className="text-emerald-900 font-extrabold bg-emerald-100/70 px-2 py-0.5 rounded-lg">
-                                Net Paid: ₹{Number(slip.paid_amount || slip.net_payable || slip.net_paid || 0).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-
-                            {slip.notes && (
-                              <p className="text-[10px] text-stone-500 italic bg-amber-50/50 p-1.5 rounded-lg border border-amber-200/50">
-                                💬 {slip.notes}
-                              </p>
-                            )}
-
-                            <div className="flex items-center justify-between text-[10px] text-emerald-700 pt-0.5">
-                              <span className="flex items-center gap-1 font-bold">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                Synced with Studio Expenses &amp; Accounting
-                              </span>
+                                  </HoverIconTip>
+                                </>
+                              )}
                             </div>
                           </div>
-                        );
-                      })
-                    )}
+
+                          <div className="bg-slate-50/80 rounded-xl p-2.5 border border-slate-100 grid grid-cols-3 gap-2 text-center">
+                            <div>
+                              <span className="text-[10px] font-medium text-slate-400 block">Amount</span>
+                              <span className="text-xs font-bold text-slate-900 font-mono">₹{netAmt.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
+                              <span className="text-xs font-bold text-emerald-600 font-mono">₹{paidAmt.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-medium text-slate-400 block">Due</span>
+                              <span className="text-xs font-bold text-slate-400 font-mono">₹{dueAmt.toLocaleString('en-IN')}</span>
+                            </div>
+                          </div>
+
+                          {slip.notes && (
+                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-amber-50/40 px-2.5 py-1.5 rounded-lg border border-amber-100">
+                              <MessageSquare className="w-3 h-3 text-amber-600 shrink-0" />
+                              <span className="truncate">{slip.notes}</span>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
+                )}
               </div>
             )}
 
             {/* ══════════════════════════════════════════════════════════════
-                TAB 4: ANALYTICS DASHBOARD
+                TAB 5: ANALYTICS DASHBOARD (100% LIGHT TONE + EXACT PARITY)
                ══════════════════════════════════════════════════════════════ */}
-            {activeTab === 'analytics' && (() => {
-              // Dynamic filtered computation
-              const yScope = analyticsYearScope;
-              const cScope = analyticsCategoryScope;
-              const sScope = analyticsStatusScope;
+            {activeTab === 'analytics' &&
+              (() => {
+                const yScope = analyticsYearScope;
+                const cScope = analyticsCategoryScope;
+                const sScope = analyticsStatusScope;
 
-              // Filter shoots
-              const matchShoot = (s: TeamEventPayout) => {
-                const sDate = s.event_date || s.created_at || '';
-                if (yScope !== 'All' && !sDate.startsWith(yScope)) return false;
-                const isPaid = s.payment_status === 'PAID' || (s.agreed_amount > 0 && s.balance_amount === 0);
-                if (sScope === 'completed' && !isPaid) return false;
-                if (sScope === 'pending' && isPaid) return false;
-                return true;
-              };
-              const anShoots = studioShoots.filter(matchShoot);
-              const shootsCompleted = anShoots.filter(s => s.payment_status === 'PAID' || (s.agreed_amount > 0 && s.balance_amount === 0)).length;
-              const shootsUpcoming = Math.max(0, anShoots.length - shootsCompleted);
+                const anShoots = studioShoots.filter((s) => {
+                  const sDate = s.event_date || s.created_at || '';
+                  if (yScope !== 'All' && !sDate.startsWith(yScope)) return false;
+                  const pd = Number(s.paid_amount) || 0;
+                  const amt = isDefaultInHouseShootFee(Number(s.agreed_amount) || 0, pd) ? 0 : Number(s.agreed_amount) || 0;
+                  const isPaid = s.status === 'PAID' || (amt > 0 && amt - pd <= 0);
+                  if (sScope === 'completed' && !isPaid) return false;
+                  if (sScope === 'pending' && isPaid) return false;
+                  return true;
+                });
+                const shootsCompleted = anShoots.filter((s) => {
+                  const pd = Number(s.paid_amount) || 0;
+                  const amt = isDefaultInHouseShootFee(Number(s.agreed_amount) || 0, pd) ? 0 : Number(s.agreed_amount) || 0;
+                  return s.status === 'PAID' || (amt > 0 && amt - pd <= 0);
+                }).length;
+                const shootsUpcoming = Math.max(0, anShoots.length - shootsCompleted);
 
-              // Filter deliverables
-              const matchDeliv = (d: TeamDeliverableAssignment) => {
-                const dDate = d.due_date || '';
-                if (yScope !== 'All' && dDate && !dDate.startsWith(yScope)) return false;
-                const isPaid = d.payment_status === 'FULL_PAID' || (d.agreed_amount > 0 && d.balance_amount === 0);
-                if (sScope === 'completed' && !isPaid) return false;
-                if (sScope === 'pending' && isPaid) return false;
-                return true;
-              };
-              const anDelivs = deliverables.filter(matchDeliv);
-              const delivDelivered = anDelivs.filter(d => (d.status || '').toLowerCase().includes('complet') || (d.status || '').toLowerCase().includes('deliver')).length;
-              const delivInProgress = anDelivs.filter(d => (d.status || '').toLowerCase().includes('progress')).length;
-              const delivUpcoming = Math.max(0, anDelivs.length - delivDelivered - delivInProgress);
+                const anDelivs = deliverables.filter((d) => {
+                  const dDate = d.due_date || '';
+                  if (yScope !== 'All' && dDate && !dDate.startsWith(yScope)) return false;
+                  const isPaid = d.payment_status === 'FULL_PAID' || (d.agreed_amount > 0 && d.balance_amount === 0);
+                  if (sScope === 'completed' && !isPaid) return false;
+                  if (sScope === 'pending' && isPaid) return false;
+                  return true;
+                });
 
-              // Filter salaries
-              const matchSalary = (sl: TeamSalaryRecord) => {
-                const slDate = sl.payout_date || sl.month_year || '';
-                if (yScope !== 'All' && !slDate.includes(yScope)) return false;
-                const isPaid = (sl.status || '').toUpperCase() === 'PAID' || sl.payment_status === 'PAID';
-                if (sScope === 'completed' && !isPaid) return false;
-                if (sScope === 'pending' && isPaid) return false;
-                return true;
-              };
-              const anSalaries = salaryRecords.filter(matchSalary);
+                const anOrders = albumOrders.filter((o) => {
+                  const oDate = o.order_date || o.due_date || '';
+                  if (yScope !== 'All' && oDate && !oDate.startsWith(yScope)) return false;
+                  const isPaid = o.payment_status === 'PAID' || (o.total_amount > 0 && o.balance_amount === 0);
+                  if (sScope === 'completed' && !isPaid) return false;
+                  if (sScope === 'pending' && isPaid) return false;
+                  return true;
+                });
 
-              // Commercial aggregates based on Category Scope
-              const includeShoots = cScope === 'all' || cScope === 'shoots';
-              const includeDelivs = cScope === 'all' || cScope === 'deliverables';
-              const includeSalaries = cScope === 'all' || cScope === 'salaries';
+                const anSalaries = salaryRecords.filter((sl) => {
+                  const slDate = sl.payout_date || sl.month_year || '';
+                  if (yScope !== 'All' && !slDate.includes(yScope)) return false;
+                  const isPaid = (sl.status || '').toUpperCase() === 'PAID' || sl.payment_status === 'PAID';
+                  if (sScope === 'completed' && !isPaid) return false;
+                  if (sScope === 'pending' && isPaid) return false;
+                  return true;
+                });
 
-              const shootsAgreed = includeShoots ? anShoots.reduce((a, s) => a + (Number(s.agreed_amount) || 0), 0) : 0;
-              const shootsPaid = includeShoots ? anShoots.reduce((a, s) => a + (Number(s.paid_amount) || 0), 0) : 0;
+                const includeShoots = cScope === 'all' || cScope === 'shoots';
+                const includeDelivs = cScope === 'all' || cScope === 'deliverables';
+                const includeSalaries = cScope === 'all' || cScope === 'salaries';
 
-              const delivAgreed = includeDelivs ? anDelivs.reduce((a, d) => a + (Number(d.agreed_amount) || 0), 0) : 0;
-              const delivPaid = includeDelivs ? anDelivs.reduce((a, d) => a + (Number(d.paid_amount) || 0), 0) : 0;
+                const shootsAgreed = includeShoots
+                  ? anShoots.reduce((a, s) => {
+                      const pd = Number(s.paid_amount) || 0;
+                      const raw = Number(s.agreed_amount) || 0;
+                      return a + (isDefaultInHouseShootFee(raw, pd) ? 0 : raw);
+                    }, 0)
+                  : 0;
+                const shootsPaid = includeShoots ? anShoots.reduce((a, s) => a + (Number(s.paid_amount) || 0), 0) : 0;
 
-              const salaryAgreed = includeSalaries ? anSalaries.reduce((a, s) => a + (Number(s.net_payable ?? s.base_salary) || 0), 0) : 0;
-              const salaryPaid = includeSalaries ? anSalaries.reduce((a, s) => a + (Number(s.net_paid ?? s.paid_amount ?? s.net_payable ?? s.base_salary) || 0), 0) : 0;
+                const delivAgreed = includeDelivs
+                  ? anDelivs.reduce((a, d) => a + (Number(d.agreed_amount) || 0), 0) +
+                    anOrders.reduce((a, o) => a + (Number(o.total_amount) || 0), 0)
+                  : 0;
+                const delivPaid = includeDelivs
+                  ? anDelivs.reduce((a, d) => a + (Number(d.paid_amount) || 0), 0) +
+                    anOrders.reduce((a, o) => a + (Number(o.paid_amount) || 0), 0)
+                  : 0;
 
-              const totalAgreedAll = shootsAgreed + delivAgreed + salaryAgreed;
-              const totalPaidAll = shootsPaid + delivPaid + salaryPaid;
-              const totalBalanceAll = Math.max(0, totalAgreedAll - totalPaidAll);
-              const realizationPct = totalAgreedAll > 0 ? Math.min(100, Math.round((totalPaidAll / totalAgreedAll) * 100)) : 100;
+                const salaryAgreed = includeSalaries
+                  ? anSalaries.reduce((a, s) => a + (Number(s.net_payable ?? s.base_salary) || 0), 0)
+                  : 0;
+                const salaryPaid = includeSalaries
+                  ? anSalaries.reduce((a, s) => a + (Number(s.net_paid ?? s.paid_amount ?? s.net_payable ?? s.base_salary) || 0), 0)
+                  : 0;
 
-              return (
-                <div className="space-y-4">
-                  {/* Multi-Filter Controls Bar */}
-                  <div className="bg-white p-3 rounded-2xl border border-stone-200 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
-                    <span className="text-xs font-black text-stone-800 flex items-center gap-1.5">
-                      <Filter className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Analytics Filters</span>
-                    </span>
+                const totalAmountAll = shootsAgreed + delivAgreed + salaryAgreed;
+                const totalPaidAll = shootsPaid + delivPaid + salaryPaid;
+                const totalDueAll = Math.max(0, totalAmountAll - totalPaidAll);
+                const realizationPct = totalAmountAll > 0 ? Math.min(100, Math.round((totalPaidAll / totalAmountAll) * 100)) : 100;
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      {/* Year Filter */}
-                      <div className="flex items-center gap-1">
-                        <span className="text-[10px] font-bold text-stone-400">Year:</span>
+                return (
+                  <div className="space-y-4">
+                    {/* Clean Light Filter Bar */}
+                    <div className="bg-white p-3 rounded-2xl border border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <Filter className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Analytics Scope</span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
                         <select
                           value={analyticsYearScope}
                           onChange={(e) => setAnalyticsYearScope(e.target.value)}
-                          className="h-7 px-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-800 cursor-pointer"
+                          className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
                         >
                           <option value="All">All Years</option>
                           <option value="2024">2024</option>
@@ -2854,200 +3175,143 @@ export default function TeamMemberFinanceDrawer({
                           <option value="2026">2026</option>
                           <option value="2027">2027</option>
                         </select>
-                      </div>
-
-                      {/* Workstream Filter */}
-                      <div className="flex items-center gap-1">
-                        <span className="text-[10px] font-bold text-stone-400">Stream:</span>
                         <select
                           value={analyticsCategoryScope}
                           onChange={(e) => setAnalyticsCategoryScope(e.target.value as any)}
-                          className="h-7 px-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-800 cursor-pointer"
+                          className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
                         >
-                          <option value="all">All Workstreams</option>
-                          <option value="shoots">📸 Shoots Only</option>
-                          <option value="deliverables">🎨 Deliverables Only</option>
-                          <option value="salaries">💼 Salary Only</option>
+                          <option value="all">All Streams</option>
+                          <option value="shoots">Shoots Only</option>
+                          <option value="deliverables">Post-Prod &amp; Albums</option>
+                          <option value="salaries">Payroll Only</option>
                         </select>
-                      </div>
-
-                      {/* Status Filter */}
-                      <div className="flex items-center gap-1">
-                        <span className="text-[10px] font-bold text-stone-400">Status:</span>
                         <select
                           value={analyticsStatusScope}
                           onChange={(e) => setAnalyticsStatusScope(e.target.value as any)}
-                          className="h-7 px-2 bg-stone-50 border border-stone-200 rounded-lg text-xs font-bold text-stone-800 cursor-pointer"
+                          className="h-8 px-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-pointer"
                         >
                           <option value="all">All Statuses</option>
-                          <option value="completed">✓ Completed &amp; Paid</option>
-                          <option value="pending">⏳ Pending / Upcoming</option>
+                          <option value="completed">Settled / Paid</option>
+                          <option value="pending">Due / Upcoming</option>
                         </select>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Responsive KPI Grid: 2 on mobile, 3 on tablet, 4 on desktop */}
-                  <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                    {/* 1. Shoots KPI */}
-                    <div className="p-3.5 rounded-2xl bg-gradient-to-br from-stone-900 via-stone-800 to-amber-950 text-white shadow-sm space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-amber-200 uppercase tracking-wider block">
-                          Total Shoots
+                    {/* 4 Clean Light KPI Cards */}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="p-4 rounded-2xl bg-white border border-slate-200/80 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Shoots</span>
+                          <Camera className="w-4 h-4 text-amber-600" />
+                        </div>
+                        <div className="text-2xl font-black text-slate-900">{anShoots.length}</div>
+                        <span className="text-[11px] text-slate-500 block">
+                          {shootsCompleted} Settled • {shootsUpcoming} Active
                         </span>
-                        <Calendar className="w-3.5 h-3.5 text-amber-400" />
                       </div>
-                      <div className="text-2xl font-black text-white">{anShoots.length}</div>
-                      <span className="text-[10px] text-amber-300 font-medium block">
-                        {shootsCompleted} Completed • {shootsUpcoming} Upcoming
-                      </span>
+
+                      <div className="p-4 rounded-2xl bg-white border border-slate-200/80 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Amount</span>
+                          <Briefcase className="w-4 h-4 text-amber-600" />
+                        </div>
+                        <div className="text-2xl font-black text-slate-900 font-mono">₹{totalAmountAll.toLocaleString('en-IN')}</div>
+                        <span className="text-[11px] text-slate-500 block">{anDelivs.length + anOrders.length} Deliverables/Orders</span>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200/70 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Paid</span>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        </div>
+                        <div className="text-2xl font-black text-emerald-600 font-mono">₹{totalPaidAll.toLocaleString('en-IN')}</div>
+                        <span className="text-[11px] text-emerald-700 font-semibold block">{realizationPct}% Settled</span>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Due</span>
+                          <Clock className="w-4 h-4 text-amber-600" />
+                        </div>
+                        <div className="text-2xl font-black text-amber-700 font-mono">₹{totalDueAll.toLocaleString('en-IN')}</div>
+                        <span className="text-[11px] text-amber-800/80 block">{totalDueAll === 0 ? 'All settled' : 'Pending payout'}</span>
+                      </div>
                     </div>
 
-                    {/* 2. Deliverables KPI */}
-                    <div className="p-3.5 rounded-2xl bg-gradient-to-br from-zinc-900 via-zinc-800 to-indigo-950 text-white shadow-sm space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-indigo-200 uppercase tracking-wider block">
-                          Deliverables
+                    {/* Workstream Distribution */}
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-2.5">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <BarChart3 className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Earnings Distribution</span>
                         </span>
-                        <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                        <div className="flex items-center gap-3 text-[11px] font-semibold">
+                          <span className="flex items-center gap-1 text-amber-700">
+                            <span className="w-2 h-2 rounded-full bg-amber-500" />
+                            Shoots ₹{shootsPaid.toLocaleString('en-IN')}
+                          </span>
+                          <span className="flex items-center gap-1 text-sky-700">
+                            <span className="w-2 h-2 rounded-full bg-sky-500" />
+                            Tasks ₹{delivPaid.toLocaleString('en-IN')}
+                          </span>
+                          <span className="flex items-center gap-1 text-emerald-700">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                            Payroll ₹{salaryPaid.toLocaleString('en-IN')}
+                          </span>
+                        </div>
                       </div>
-                      <div className="text-2xl font-black text-white">{anDelivs.length}</div>
-                      <span className="text-[10px] text-indigo-300 font-medium block">
-                        {delivDelivered} Delivered • {delivInProgress} Active • {delivUpcoming} Due
-                      </span>
+                      <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                        {totalPaidAll > 0 && (
+                          <>
+                            <div style={{ width: `${Math.round((shootsPaid / totalPaidAll) * 100)}%` }} className="bg-amber-500 h-full" />
+                            <div style={{ width: `${Math.round((delivPaid / totalPaidAll) * 100)}%` }} className="bg-sky-500 h-full" />
+                            <div style={{ width: `${Math.round((salaryPaid / totalPaidAll) * 100)}%` }} className="bg-emerald-500 h-full" />
+                          </>
+                        )}
+                      </div>
                     </div>
 
-                    {/* 3. Total Earned & Paid */}
-                    <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">
-                          Total Paid
-                        </span>
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      </div>
-                      <div className="text-2xl font-black text-emerald-700 font-mono">
-                        ₹{totalPaidAll.toLocaleString('en-IN')}
-                      </div>
-                      <span className="text-[10px] text-emerald-600 font-bold block">
-                        {realizationPct}% Settled • ₹{totalAgreedAll.toLocaleString('en-IN')} Contracted
-                      </span>
-                    </div>
-
-                    {/* 4. Remaining Balance Due */}
-                    <div className="p-3.5 rounded-2xl bg-white border border-stone-200 shadow-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">
-                          Balance Due
-                        </span>
-                        <Clock className="w-3.5 h-3.5 text-amber-600" />
-                      </div>
-                      <div className="text-2xl font-black text-amber-700 font-mono">
-                        ₹{totalBalanceAll.toLocaleString('en-IN')}
-                      </div>
-                      <span className="text-[10px] text-stone-500 font-medium block">
-                        {totalBalanceAll === 0 ? '✓ Zero dues outstanding' : 'Pending studio clearance'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Workstream Distribution Progress Bar */}
-                  <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-xs space-y-2.5">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
-                        <BarChart3 className="w-3.5 h-3.5 text-indigo-600" />
-                        <span>Workstream Earnings Share</span>
+                    {/* Monthly Breakdown */}
+                    <div className="bg-white p-4 rounded-2xl border border-slate-200/80 space-y-3">
+                      <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <TrendingUp className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Month-Wise Summary</span>
                       </h4>
-                      <div className="flex items-center gap-3 text-[11px] font-bold">
-                        <span className="flex items-center gap-1 text-amber-700">
-                          <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
-                          Shoots: ₹{shootsPaid.toLocaleString('en-IN')}
-                        </span>
-                        <span className="flex items-center gap-1 text-indigo-700">
-                          <span className="w-2 h-2 rounded-full bg-indigo-500 inline-block" />
-                          Deliverables: ₹{delivPaid.toLocaleString('en-IN')}
-                        </span>
-                        <span className="flex items-center gap-1 text-emerald-700">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-                          Salaries: ₹{salaryPaid.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div className="h-3 w-full bg-stone-100 rounded-full overflow-hidden flex shadow-inner">
-                      {totalPaidAll > 0 ? (
-                        <>
-                          <div
-                            style={{ width: `${Math.round((shootsPaid / totalPaidAll) * 100)}%` }}
-                            className="bg-amber-500 h-full transition-all duration-500"
-                            title={`Shoots: ₹${shootsPaid.toLocaleString('en-IN')}`}
-                          />
-                          <div
-                            style={{ width: `${Math.round((delivPaid / totalPaidAll) * 100)}%` }}
-                            className="bg-indigo-500 h-full transition-all duration-500"
-                            title={`Deliverables: ₹${delivPaid.toLocaleString('en-IN')}`}
-                          />
-                          <div
-                            style={{ width: `${Math.round((salaryPaid / totalPaidAll) * 100)}%` }}
-                            className="bg-emerald-500 h-full transition-all duration-500"
-                            title={`Salary: ₹${salaryPaid.toLocaleString('en-IN')}`}
-                          />
-                        </>
+                      {!summary.monthly_breakdown || summary.monthly_breakdown.length === 0 ? (
+                        <p className="text-xs text-slate-400 py-4 text-center">No monthly financial entries yet.</p>
                       ) : (
-                        <div className="w-full bg-stone-200 h-full" />
+                        <div className="space-y-2">
+                          {summary.monthly_breakdown.map((m) => {
+                            const mAmount = Number(m?.agreed) || 0;
+                            const mPaid = Number(m?.paid) || 0;
+                            const mDue = Number(m?.balance) || 0;
+                            const pct = mAmount > 0 ? Math.min(100, Math.round((mPaid / mAmount) * 100)) : 0;
+                            return (
+                              <div key={m.month} className="p-3 rounded-xl bg-slate-50/70 border border-slate-100 space-y-1.5">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-bold text-slate-800">{formatMonthLabel(m.month)}</span>
+                                  <div className="flex items-center gap-3 text-[11px] font-mono">
+                                    <span className="text-slate-600">Amt: ₹{mAmount.toLocaleString('en-IN')}</span>
+                                    <span className="text-emerald-600 font-bold">Paid: ₹{mPaid.toLocaleString('en-IN')}</span>
+                                    {mDue > 0 && <span className="text-amber-700 font-bold">Due: ₹{mDue.toLocaleString('en-IN')}</span>}
+                                  </div>
+                                </div>
+                                <div className="h-1.5 w-full bg-slate-200/70 rounded-full overflow-hidden">
+                                  <div style={{ width: `${pct}%` }} className="bg-emerald-500 h-full rounded-full" />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </div>
-
-                  {/* Monthly Financial Breakdown */}
-                  <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-xs space-y-3">
-                    <h4 className="text-xs font-black text-stone-900 uppercase tracking-wider flex items-center gap-1.5">
-                      <TrendingUp className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Monthly Earnings &amp; Settlements</span>
-                    </h4>
-
-                    {(!summary.monthly_breakdown || summary.monthly_breakdown.length === 0) ? (
-                      <p className="text-xs text-stone-400 py-6 text-center">No monthly payout records to display yet.</p>
-                    ) : (
-                      <div className="space-y-2.5 pt-1">
-                        {(summary.monthly_breakdown || []).map((m) => {
-                          const mAgreed = Number(m?.agreed) || 0;
-                          const mPaid = Number(m?.paid) || 0;
-                          const mBal = Number(m?.balance) || 0;
-                          const maxVal = Math.max(...(summary.monthly_breakdown || []).map(x => Number(x?.agreed) || 1), 1);
-                          const agreedPct = Math.min(100, Math.round((mAgreed / maxVal) * 100));
-                          const paidPct = Math.min(100, Math.round((mPaid / maxVal) * 100));
-
-                          return (
-                            <div key={m.month} className="space-y-1 p-2.5 rounded-xl bg-stone-50/80 border border-stone-200">
-                              <div className="flex items-center justify-between text-xs font-bold">
-                                <span className="text-stone-900 font-black">{m.month}</span>
-                                <div className="flex items-center gap-2 text-[11px]">
-                                  <span className="text-stone-500 font-mono">Agreed: ₹{mAgreed.toLocaleString('en-IN')}</span>
-                                  <span className="text-emerald-700 font-black font-mono">Paid: ₹{mPaid.toLocaleString('en-IN')}</span>
-                                  {mBal > 0 && (
-                                    <span className="text-rose-700 font-black font-mono">Due: ₹{mBal.toLocaleString('en-IN')}</span>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="h-2 w-full bg-stone-200 rounded-full overflow-hidden flex">
-                                <div style={{ width: `${paidPct}%` }} className="bg-emerald-500 h-full" />
-                                <div style={{ width: `${Math.max(0, agreedPct - paidPct)}%` }} className="bg-amber-400 h-full" />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
-
+                );
+              })()}
           </div>
         </motion.div>
 
-        {/* ── MODAL: RECORD PAYMENT FOR EVENT / ALBUM (ZERO-AMOUNT SETTLEMENT FIX) ── */}
+        {/* Sub-Modals */}
         <RecordPaymentModal
           isOpen={isPaymentModalOpen}
           onClose={() => {
@@ -3061,7 +3325,6 @@ export default function TeamMemberFinanceDrawer({
           isSubmitting={submittingPayment}
         />
 
-        {/* ── MODAL: EDIT / ADD SALARY SLIP (MULTI-TENANT USER_ID ISOLATION) ── */}
         <SalarySlipModal
           isOpen={isEditSlipModalOpen}
           onClose={() => {
@@ -3075,7 +3338,6 @@ export default function TeamMemberFinanceDrawer({
           isSaving={isSubmittingSalary}
         />
 
-        {/* ── MODAL: LUXURY DELETE SALARY SLIP CONFIRMATION ── */}
         <DeleteSlipConfirmModal
           isOpen={isDeleteSlipModalOpen}
           onClose={() => {
@@ -3088,7 +3350,6 @@ export default function TeamMemberFinanceDrawer({
           isDeleting={isDeletingSlip}
         />
 
-        {/* ── MODAL: PROFESSIONAL STUDIO SALARY SLIP VOUCHER (PRINTABLE A4 / PDF) ── */}
         <SalarySlipPdfTemplate
           isOpen={isPdfModalOpen}
           onClose={() => {
@@ -3100,7 +3361,6 @@ export default function TeamMemberFinanceDrawer({
           studioName={workspaceName || 'Filmify Weddings'}
         />
 
-        {/* ── MODAL: PROFESSIONAL SHOOT & EVENT VOUCHER (PRINTABLE A4 / PDF) ── */}
         <EventPayoutPdfTemplate
           isOpen={isEventPdfModalOpen}
           onClose={() => {
@@ -3111,7 +3371,6 @@ export default function TeamMemberFinanceDrawer({
           member={member}
           studioName={workspaceName || 'Filmify Weddings'}
         />
-
       </div>
     </AnimatePresence>
   );
