@@ -865,7 +865,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
         suppressHydrationWarning
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
-        className={`fixed top-0 bottom-0 left-0 z-[9999] hidden lg:flex flex-col bg-white border-r border-[#EBE7DF] transition-all duration-300 ease-in-out ${
+        className={`fixed top-0 bottom-0 left-0 ${isHovered ? 'z-40' : 'z-30'} hidden lg:flex flex-col bg-white border-r border-[#EBE7DF] transition-[width,box-shadow] duration-150 ease-out will-change-[width] ${
           isHovered ? 'w-64 shadow-2xl' : (collapsed ? 'w-20 shadow-xs' : 'w-64 shadow-xs')
         }`}
       >
@@ -1226,7 +1226,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
           2. MAIN CONTENT WRAPPER
       ───────────────────────────────────────────────────────────── */}
       <div
-        className={`flex-1 flex flex-col transition-all duration-300 ease-in-out ${
+        className={`flex-1 flex flex-col transition-[padding-left] duration-150 ease-out ${
           collapsed ? 'lg:pl-20' : 'lg:pl-64'
         }`}
       >
@@ -1323,11 +1323,12 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
       ───────────────────────────────────────────────────────────── */}
       <AnimatePresence>
         {mobileDrawerOpen && (
-          <div className="lg:hidden fixed inset-0 z-[9999] flex">
+          <div className="lg:hidden fixed inset-0 z-40 flex">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
               onClick={() => setMobileDrawerOpen(false)}
               className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             />
@@ -1336,7 +1337,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 260 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               className="relative w-4/5 max-w-xs bg-white h-full shadow-2xl flex flex-col justify-between z-10"
             >
               <div className="h-16 px-4 border-b border-zinc-100 flex items-center justify-between">
