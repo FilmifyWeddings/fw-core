@@ -225,7 +225,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
     }
 
-    if (finalIsBooked) {
+    if (finalIsBooked && body.skipBookingSync !== true) {
       try {
         await syncBookedLeadOrFinalQuotation({
           leadId,

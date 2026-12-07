@@ -411,6 +411,10 @@ export function LeadDrawerQuotationsTab({
             localStorage.removeItem('sc_cached_finance_records');
             localStorage.removeItem('sc_cached_finance_clients');
             localStorage.removeItem('sc_cached_clients');
+            localStorage.removeItem('sc_cached_tm_projects');
+            localStorage.removeItem('sc_cached_pp_projects');
+            localStorage.removeItem('sc_cached_team_events');
+            localStorage.removeItem('sc_cached_bookings');
             localStorage.setItem('post_production_updated', Date.now().toString());
           } catch (_) {}
           window.dispatchEvent(new CustomEvent('quotation_finalized', {
@@ -420,6 +424,18 @@ export function LeadDrawerQuotationsTab({
             detail: { leadId: lead.id, quotationId: q.template_id }
           }));
           window.dispatchEvent(new CustomEvent('client_created', {
+            detail: { leadId: lead.id }
+          }));
+          window.dispatchEvent(new CustomEvent('client_updated', {
+            detail: { leadId: lead.id }
+          }));
+          window.dispatchEvent(new CustomEvent('team_events_updated', {
+            detail: { leadId: lead.id, quotationId: q.template_id }
+          }));
+          window.dispatchEvent(new CustomEvent('post_production_updated', {
+            detail: { leadId: lead.id, quotationId: q.template_id }
+          }));
+          window.dispatchEvent(new CustomEvent('project_created', {
             detail: { leadId: lead.id }
           }));
         }
@@ -848,13 +864,16 @@ export function LeadDrawerQuotationsTab({
             const prevFinal = quotations.find(
               (v) => v.is_final && v.template_id !== confirmFinalTarget.template_id
             );
+            const hasExistingCards = Boolean(prevFinal || lead?.client_id);
             return (
               <div className="bg-white dark:bg-[#1C1A18] border border-[#E8E5DF] dark:border-zinc-800 p-5 rounded-3xl max-w-md w-full shadow-2xl space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {prevFinal
                       ? `Replace Final Quotation (V${prevFinal.version} → V${confirmFinalTarget.version})?`
-                      : `Set Version ${confirmFinalTarget.version} as Final?`}
+                      : hasExistingCards
+                        ? `Update Synced Cards to Version ${confirmFinalTarget.version}?`
+                        : `Set Version ${confirmFinalTarget.version} as Final?`}
                   </h4>
                   <button
                     type="button"
@@ -866,9 +885,9 @@ export function LeadDrawerQuotationsTab({
                 </div>
 
                 <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
-                  {prevFinal
-                    ? `Version ${prevFinal.version} is currently marked as Final. Switching Final to Version ${confirmFinalTarget.version} will remove V${prevFinal.version}'s extra events & crew slots and rebuild Finance, Team & Events, and Client Directory cards from Version ${confirmFinalTarget.version}.`
-                    : `This will mark Version ${confirmFinalTarget.version} as Final Quotation and sync Finance, Team & Events, and Client Directory cards.`}
+                  {hasExistingCards
+                    ? `${prevFinal ? `Version ${prevFinal.version} is currently marked as Final. ` : ''}Switching Final to Version ${confirmFinalTarget.version} will remove previous extra events, crew slots & deliverables and rebuild Finance, Team & Events, Post-Production, Storage, and Client Directory cards from Version ${confirmFinalTarget.version}.`
+                    : `This will mark Version ${confirmFinalTarget.version} as Final Quotation and sync Finance, Team & Events, Post-Production, Storage, and Client Directory cards.`}
                 </p>
 
                 <div className="flex items-center justify-end gap-2 pt-1">
@@ -885,7 +904,7 @@ export function LeadDrawerQuotationsTab({
                     onClick={() => handleSetFinalQuotation(confirmFinalTarget, false)}
                     className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                   >
-                    {settingFinalId ? 'Syncing...' : prevFinal ? 'Yes, Replace & Sync' : 'Confirm & Sync'}
+                    {settingFinalId ? 'Syncing...' : hasExistingCards ? 'Yes, Replace & Sync' : 'Confirm & Sync'}
                   </button>
                 </div>
               </div>

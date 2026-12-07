@@ -1217,9 +1217,10 @@ export default function LeadsPage() {
           previous_budget: currentLead?.budget || currentLead?.raw_payload?.budget || null,
           previous_stage_id: currentLead?.stage_id || null,
           actor_name: actorName,
+          ...(skipClientSync ? { skipBookingSync: true } : {}),
         };
 
-        fetch(`/api/leads/${leadId}`, {
+        await fetch(`/api/leads/${leadId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patchPayload)
@@ -1333,7 +1334,7 @@ export default function LeadsPage() {
   };
 
   const handleConfirmBooking = async () => {
-    if (!pendingBookingAction) return;
+    if (!pendingBookingAction || isProcessingStageAction) return;
     const { leadId, updatedFields, quotationTitle, hasFinalQuotation } = pendingBookingAction;
     setPendingBookingAction(null); // Instant modal dismiss (0ms)
     setIsProcessingStageAction(true);

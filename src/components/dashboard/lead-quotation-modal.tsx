@@ -560,6 +560,10 @@ export function LeadQuotationModal({
             localStorage.removeItem('sc_cached_finance_records');
             localStorage.removeItem('sc_cached_finance_clients');
             localStorage.removeItem('sc_cached_clients');
+            localStorage.removeItem('sc_cached_tm_projects');
+            localStorage.removeItem('sc_cached_pp_projects');
+            localStorage.removeItem('sc_cached_team_events');
+            localStorage.removeItem('sc_cached_bookings');
             localStorage.setItem('post_production_updated', Date.now().toString());
           } catch (_) {}
           window.dispatchEvent(new CustomEvent('quotation_finalized', { 
@@ -569,6 +573,18 @@ export function LeadQuotationModal({
             detail: { leadId: lead.id, quotationId: q.template_id || q.id }
           }));
           window.dispatchEvent(new CustomEvent('client_created', {
+            detail: { leadId: lead.id }
+          }));
+          window.dispatchEvent(new CustomEvent('client_updated', {
+            detail: { leadId: lead.id }
+          }));
+          window.dispatchEvent(new CustomEvent('team_events_updated', {
+            detail: { leadId: lead.id, quotationId: q.template_id || q.id }
+          }));
+          window.dispatchEvent(new CustomEvent('post_production_updated', {
+            detail: { leadId: lead.id, quotationId: q.template_id || q.id }
+          }));
+          window.dispatchEvent(new CustomEvent('project_created', {
             detail: { leadId: lead.id }
           }));
 
@@ -1536,19 +1552,25 @@ export function LeadQuotationModal({
               const previousFinal = quotations.find(
                 (v) => v.is_final && v.template_id !== confirmingFinalQuotation.template_id
               );
+              const hasExistingCards = Boolean(previousFinal || lead?.client_id);
               return (
                 <div>
                   <h3 className="text-lg font-black text-amber-950">
                     {previousFinal
                       ? `Replace Final Quotation (V${previousFinal.version} → V${confirmingFinalQuotation.version})?`
-                      : 'Set as Final Quotation'}
+                      : hasExistingCards
+                        ? `Update Synced Cards to Version ${confirmingFinalQuotation.version}?`
+                        : 'Set as Final Quotation'}
                   </h3>
                   <p className="text-xs font-semibold text-zinc-600 mt-1.5 leading-relaxed">
-                    {previousFinal ? (
+                    {hasExistingCards ? (
                       <>
-                        <span className="font-bold text-rose-700">Version {previousFinal.version}</span> is currently marked as Final. Setting{' '}
-                        <span className="font-bold text-amber-900">Version {confirmingFinalQuotation.version}</span> as Final will remove{' '}
-                        <span className="font-bold text-zinc-900">V{previousFinal.version}&apos;s</span> extra events &amp; crew slots and rebuild all synced cards from{' '}
+                        {previousFinal ? (
+                          <><span className="font-bold text-rose-700">Version {previousFinal.version}</span> is currently marked as Final. </>
+                        ) : (
+                          <>Existing synced cards already exist for this client. </>
+                        )}
+                        Setting <span className="font-bold text-amber-900">Version {confirmingFinalQuotation.version}</span> as Final will remove previous extra events, crew slots &amp; deliverables and rebuild all cards from{' '}
                         <span className="font-bold text-amber-900">V{confirmingFinalQuotation.version}</span>.
                       </>
                     ) : (

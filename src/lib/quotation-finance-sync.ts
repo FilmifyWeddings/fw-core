@@ -1671,11 +1671,14 @@ export async function syncBookedLeadOrFinalQuotation({
         total_package_amount: financials.final_total_amount,
         paid_amount: financials.received_amount,
         status: 'active',
+        is_deleted: false,
+        deleted_at: null,
         notes: extendedNotesPayload,
         updated_at: now
       };
 
-      // Serialize workspace_clients upsert per leadId + fresh race re-check to prevent "(2)" duplicates!
+      // Serialize workspace_clients upsert per leadId + fresh race re-check (including soft-deleted rows for same leadId)
+      // so moving the same lead into Booked multiple times NEVER creates duplicate "(2)" cards!
       await withLeadBookingLock(leadId, async () => {
         if (!existingWsClient?.id && leadId) {
           const { data: raceRecheck } = await supabaseClient
@@ -1683,7 +1686,6 @@ export async function syncBookedLeadOrFinalQuotation({
             .select('id, name')
             .eq('lead_id', leadId)
             .or(`workspace_id.eq.${workspaceId},user_id.eq.${workspaceId}`)
-            .is('deleted_at', null)
             .order('created_at', { ascending: true })
             .limit(1);
           if (raceRecheck && raceRecheck.length > 0) {
@@ -2134,12 +2136,17 @@ export async function syncBookedLeadOrFinalQuotation({
               // Studio Storage Hub Sync
               (async () => {
                 try {
-                  const { data: existingAsset } = await supabaseClient
+                  const { data: existingAssets } = await supabaseClient
                     .from('storage_project_assets')
                     .select('id, sub_events, assigned_disks, google_drive_backup, overall_storage_status')
                     .eq('workspace_id', effectiveWs)
-                    .eq('lead_id', leadId)
-                    .maybeSingle();
+                    .or(`lead_id.eq.${leadId}${workspaceClientId ? `,client_id.eq.${workspaceClientId}` : ''}`)
+                    .order('created_at', { ascending: true });
+                  const existingAsset = existingAssets?.[0] || null;
+                  const dupAssetIds = (existingAssets || []).slice(1).map((a: any) => a.id);
+                  if (dupAssetIds.length > 0) {
+                    await supabaseClient.from('storage_project_assets').delete().in('id', dupAssetIds);
+                  }
 
                   const rawEvents = replacePreviousSync ? [] : ((rawPayload && (rawPayload.events || rawPayload.sub_events)) || []);
                   const normalizedSubEvents = rawEvents.length > 0 ? rawEvents.map((ev: any, idx: number) => ({

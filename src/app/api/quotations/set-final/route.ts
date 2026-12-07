@@ -327,7 +327,7 @@ export async function POST(req: NextRequest) {
           workspaceId: currentLead?.workspace_id || userId,
           forceBookedStatus: false,
           allowCreateCards: true,
-          replacePreviousSync: Boolean(replacePreviousFinal || currentLead?.raw_payload?.final_quotation_id),
+          replacePreviousSync: true,
           supabaseClient: supabaseAdmin
         });
         clearLeadSummaryCache();

@@ -301,7 +301,8 @@ export async function POST(
     }
 
     let finalClientName = coupleName.trim();
-    // Serialize insert/upsert per leadId + fresh re-check to prevent concurrent double-booking "(2)" duplicates!
+    // Serialize insert/upsert per leadId + fresh re-check (including soft-deleted rows for same leadId)
+    // so re-booking the same lead NEVER creates duplicate "(2)" cards!
     await withLeadBookingLock(leadId, async () => {
       if (!workspaceClientId) {
         const { data: raceRecheck } = await supabaseAdmin
@@ -309,7 +310,6 @@ export async function POST(
           .select('id, name')
           .eq('lead_id', leadId)
           .or(`workspace_id.eq.${workspaceId},user_id.eq.${workspaceId}`)
-          .is('deleted_at', null)
           .order('created_at', { ascending: true })
           .limit(1);
         if (raceRecheck && raceRecheck.length > 0) {
@@ -557,14 +557,14 @@ export async function POST(
               ? workspaceId
               : (isValidUUID(lead.workspace_id) ? lead.workspace_id : (isValidUUID(lead.tenant_id) ? lead.tenant_id : '00000000-0000-0000-0000-000000000000'));
 
-            const { data: existingAsset } = await supabaseAdmin
+            const { data: existingAssets } = await supabaseAdmin
               .from('storage_project_assets')
               .select('id')
               .eq('workspace_id', safeStorageWs)
-              .eq('lead_id', leadId)
-              .maybeSingle();
+              .or(`lead_id.eq.${leadId}${workspaceClientId ? `,client_id.eq.${workspaceClientId}` : ''}`)
+              .limit(1);
 
-            if (!existingAsset) {
+            if (!existingAssets || existingAssets.length === 0) {
               const { error: insErr } = await supabaseAdmin
                 .from('storage_project_assets')
                 .insert({
