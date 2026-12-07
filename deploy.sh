@@ -1,4 +1,9 @@
 #!/bin/bash
+exec 200>/tmp/fw-core-deploy.lock
+if ! flock -n 200; then
+  echo "Another deployment is already in progress. Exiting cleanly."
+  exit 0
+fi
 mkdir -p /var/www/fw-core/public 2>/dev/null || true
 exec > >(tee /var/www/fw-core/public/deploy-log.txt) 2>&1
 echo "=== Starting deployment at $(date) ==="
