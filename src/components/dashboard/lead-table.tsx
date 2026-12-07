@@ -3946,7 +3946,7 @@ export function LeadTable({
 
     {/* DESKTOP GRID TABLE VIEW (MD AND UP) */}
     <div className="hidden md:block w-full relative transition-all">
-      <table className="w-full text-left border-collapse text-slate-700 dark:text-zinc-350 table-fixed min-w-[1000px]">
+      <table className="w-max min-w-full text-left border-collapse text-slate-700 dark:text-zinc-350 table-fixed">
         
         <colgroup>
           <col className="w-[50px]" />
