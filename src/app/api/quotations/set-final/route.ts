@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
       resolveRequestUser(req),
       req.json().catch(() => ({}))
     ]);
-    const { quotationId, leadId, unmark = false, isFinal } = body;
+    const { quotationId, leadId, unmark = false, isFinal, replacePreviousFinal = false } = body;
 
     const shouldUnmark = unmark === true || isFinal === false;
 
@@ -93,7 +93,8 @@ export async function POST(req: NextRequest) {
         const updatePayload: any = {
           content_json: updatedContent,
           lead_id: leadId,
-          updated_at: now
+          // Preserve original updated_at on untouched versions so V1's date/time never mutates when V2 is finalized
+          ...(isTarget || shouldUnmark ? { updated_at: now } : {})
         };
 
         docUpdateTasks.push(
@@ -147,19 +148,19 @@ export async function POST(req: NextRequest) {
           if (shouldUnmark) {
             await supabaseAdmin
               .from('quotations')
-              .update({ status: 'draft', is_final: false, updated_at: now })
-              .eq('client_id', leadId);
+              .update({ status: 'draft', is_final: false })
+              .or(`client_id.eq.${leadId},quotation_number.ilike.%${leadShortId}%`);
           } else {
             const matchFilter = isQuotationUUID
               ? `id.eq.${quotationId},quotation_number.eq.${quotationId}`
               : `quotation_number.eq.${quotationId}`;
 
-            // Run draft reset and existing row lookup concurrently
+            // Run draft reset (by client_id OR leadShortId prefix) and existing row lookup concurrently
             const [, existingRowsRes] = await Promise.all([
               supabaseAdmin
                 .from('quotations')
-                .update({ status: 'draft', is_final: false, updated_at: now })
-                .eq('client_id', leadId),
+                .update({ status: 'draft', is_final: false })
+                .or(`client_id.eq.${leadId},quotation_number.ilike.%${leadShortId}%`),
               supabaseAdmin
                 .from('quotations')
                 .select('id, quotation_number')
@@ -216,10 +217,29 @@ export async function POST(req: NextRequest) {
       (async () => {
         try {
           const currentPayload = currentLead?.raw_payload || {};
+          const prevVersions: any[] = Array.isArray(currentPayload.quotation_versions)
+            ? currentPayload.quotation_versions
+            : [];
+          const cleanedVersions = prevVersions.map((rv: any) => {
+            const rvTid = String(rv?.template_id || rv?.id || '');
+            const matchesTarget =
+              !shouldUnmark &&
+              (rvTid === quotationId || (isQuotationUUID && String(rv?.id || '') === quotationId));
+            const baseTitle = String(rv?.title || '').replace(/\s*-\s*Final Quotation/gi, ' - Wedding Quotation');
+            return {
+              ...rv,
+              is_final: matchesTarget,
+              title: matchesTarget
+                ? `${clientName || rv?.couple_name || 'Client'} - Final Quotation`
+                : baseTitle,
+            };
+          });
+
           const updatedPayload = {
             ...currentPayload,
             final_quotation_id: shouldUnmark ? null : quotationId,
             quotation_id: shouldUnmark ? null : quotationId,
+            quotation_versions: cleanedVersions,
             ...(clientName ? { couple_name: clientName } : {})
           };
 
@@ -307,6 +327,7 @@ export async function POST(req: NextRequest) {
           workspaceId: currentLead?.workspace_id || userId,
           forceBookedStatus: false,
           allowCreateCards: true,
+          replacePreviousSync: Boolean(replacePreviousFinal || currentLead?.raw_payload?.final_quotation_id),
           supabaseClient: supabaseAdmin
         });
         clearLeadSummaryCache();

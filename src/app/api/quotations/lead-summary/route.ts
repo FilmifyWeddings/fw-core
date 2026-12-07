@@ -261,16 +261,18 @@ export async function GET(req: NextRequest) {
         const matchedQ = quoteByNum.get(d.template_id) || quoteByNum.get(d.id);
         const rawVer = leadInfo?.rawVersionByTid.get(tidUpper);
 
-        const isFinal = Boolean(
-          matchedQ?.is_final === true ||
-          matchedQ?.status === 'accepted' ||
-          rawVer?.is_final === true ||
-          (leadInfo?.finalId && (
-            leadInfo.finalId === d.template_id || 
-            leadInfo.finalId === d.id || 
-            (d.template_id && (leadInfo.finalId.includes(d.template_id) || d.template_id.includes(leadInfo.finalId)))
-          ))
-        );
+        // Single-Final Invariant: when leadInfo.finalId is set, ONLY that exact version is Final!
+        const isFinal = leadInfo?.finalId
+          ? Boolean(
+              leadInfo.finalId === d.template_id ||
+              leadInfo.finalId === d.id ||
+              (matchedQ && (matchedQ.id === leadInfo.finalId || matchedQ.quotation_number === leadInfo.finalId))
+            )
+          : Boolean(
+              matchedQ?.is_final === true ||
+              matchedQ?.status === 'accepted' ||
+              rawVer?.is_final === true
+            );
 
         const tidVerMatch = tidRaw.match(/-V(\d+)-/i);
         const tidVer = tidVerMatch ? parseInt(tidVerMatch[1], 10) : 0;
@@ -337,10 +339,9 @@ export async function GET(req: NextRequest) {
         if (explicitVerNums.has(verNum) && isBadOrEmptyTitle(rv.title)) return;
         seenTids.add(tidUpper);
 
-        const isFinal = Boolean(
-          rv.is_final === true ||
-          (leadInfo?.finalId && (leadInfo.finalId === tidRaw || tidRaw.includes(leadInfo.finalId)))
-        );
+        const isFinal = leadInfo?.finalId
+          ? Boolean(leadInfo.finalId === tidRaw || leadInfo.finalId === rv.id)
+          : Boolean(rv.is_final === true);
         if (isFinal) summary[leadId].hasFinal = true;
 
         const coupleFromRaw = rv.title && !isBadOrEmptyTitle(rv.title) ? rv.title.split(/\s*-\s*/)[0]?.trim() : null;
@@ -407,11 +408,9 @@ export async function GET(req: NextRequest) {
       }
 
       const leadInfo = leadMap.get(leadId);
-      const isFinal = Boolean(
-        q.is_final === true || 
-        q.status === 'accepted' ||
-        (leadInfo?.finalId && (leadInfo.finalId === q.id || leadInfo.finalId === q.quotation_number))
-      );
+      const isFinal = leadInfo?.finalId
+        ? Boolean(leadInfo.finalId === q.id || leadInfo.finalId === q.quotation_number)
+        : Boolean(q.is_final === true || q.status === 'accepted');
 
       if (isFinal) {
         summary[leadId].hasFinal = true;
@@ -462,42 +461,35 @@ export async function GET(req: NextRequest) {
       item.count = item.versions.length;
       item.versions.sort((a, b) => b.version - a.version);
 
+      // Enforce single-final invariant in summary versions list
       const leadInfo = leadMap.get(lid);
       const leadFinalId = leadInfo?.finalId;
-      const finalVerItem = item.versions.find((v: any) => v.is_final);
-      if (finalVerItem) {
-        item.hasFinal = true;
-        item.finalVersion = finalVerItem.version;
-      } else if (leadFinalId) {
-        const leadShort = leadFinalId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8);
-        const matched = item.versions.find((v: any) => 
-          v.template_id === leadFinalId || 
-          v.id === leadFinalId ||
-          (leadShort && v.template_id && v.template_id.includes(leadShort))
-        );
-        if (matched) {
-          matched.is_final = true;
-          item.hasFinal = true;
-          item.finalVersion = matched.version;
-          if (!matched.title.toLowerCase().includes('final')) {
-            matched.title = `${matched.couple_name || 'Client'} - Final Quotation`;
+      let winnerIdx = -1;
+      if (leadFinalId) {
+        winnerIdx = item.versions.findIndex((v: any) => v.template_id === leadFinalId || v.id === leadFinalId);
+      }
+      if (winnerIdx === -1) {
+        winnerIdx = item.versions.findIndex((v: any) => v.is_final);
+      }
+      if (winnerIdx === -1 && leadInfo?.isBooked && item.versions.length > 0) {
+        winnerIdx = 0;
+      }
+
+      if (winnerIdx !== -1) {
+        item.versions.forEach((v: any, idx: number) => {
+          const isWinner = idx === winnerIdx;
+          v.is_final = isWinner;
+          if (isWinner && !String(v.title || '').toLowerCase().includes('final')) {
+            v.title = `${v.couple_name || 'Client'} - Final Quotation`;
+          } else if (!isWinner && String(v.title || '').toLowerCase().includes('final quotation')) {
+            v.title = `${v.couple_name || 'Client'} - Wedding Quotation`;
           }
-        } else {
-          item.hasFinal = true;
-          if (item.versions[0]) {
-            item.versions[0].is_final = true;
-            item.finalVersion = item.versions[0].version;
-          }
-        }
-      } else if (leadInfo?.isBooked && item.versions.length > 0) {
+        });
         item.hasFinal = true;
-        item.finalVersion = item.versions[0]?.version || 1;
-        if (item.versions[0] && !item.versions[0].title.toLowerCase().includes('final')) {
-          item.versions[0].is_final = true;
-          item.versions[0].title = `${item.versions[0].couple_name || 'Client'} - Final Quotation`;
-        }
+        item.finalVersion = item.versions[winnerIdx].version;
       } else {
         item.hasFinal = false;
+        item.finalVersion = undefined;
       }
     });
 

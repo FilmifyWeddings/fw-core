@@ -600,19 +600,20 @@ export async function GET(
 
       const responseBadge = versionResponses[0] || null;
 
-      const isFinal = Boolean(
-        (finalTargetId && (
-          finalTargetId === doc.template_id ||
-          finalTargetId === doc.id ||
-          (matchingQuote && (matchingQuote.id === finalTargetId || matchingQuote.quotation_number === finalTargetId)) ||
-          (doc.template_id && (finalTargetId.includes(doc.template_id) || doc.template_id.includes(finalTargetId)))
-        )) ||
-        content.is_final === true ||
-        extractedMeta?.doc_is_final === 'true' ||
-        rawVer?.is_final === true ||
-        (matchingQuote as any)?.is_final === true ||
-        matchingQuote?.status === 'accepted'
-      );
+      // Single-Final Invariant: if lead.final_quotation_id is explicitly set, ONLY that exact version is Final!
+      const isFinal = finalTargetId
+        ? Boolean(
+            finalTargetId === doc.template_id ||
+            finalTargetId === doc.id ||
+            (matchingQuote && (matchingQuote.id === finalTargetId || matchingQuote.quotation_number === finalTargetId))
+          )
+        : Boolean(
+            content.is_final === true ||
+            extractedMeta?.doc_is_final === 'true' ||
+            rawVer?.is_final === true ||
+            (matchingQuote as any)?.is_final === true ||
+            matchingQuote?.status === 'accepted'
+          );
 
       const displayTitle = isFinal
         ? `${coupleName || 'Client'} - Final Quotation`

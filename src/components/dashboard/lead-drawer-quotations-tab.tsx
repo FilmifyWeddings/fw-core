@@ -76,6 +76,7 @@ export function LeadDrawerQuotationsTab({
   // Share link modal state
   const [shareModal, setShareModal] = useState<{ quotationId: string; url: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [confirmFinalTarget, setConfirmFinalTarget] = useState<QuotationVersionItem | null>(null);
 
   // 1. Instant 0ms hydration from props or session cache
   useEffect(() => {
@@ -309,7 +310,12 @@ export function LeadDrawerQuotationsTab({
   const handleSetFinalQuotation = async (q: QuotationVersionItem, unmark: boolean = false) => {
     if (!lead?.id || settingFinalId) return;
     setSettingFinalId(q.template_id);
+    setConfirmFinalTarget(null);
     setErrorMsg(null);
+
+    const hadPreviousFinal = quotations.some(
+      (item) => item.is_final && item.template_id !== q.template_id && item.id !== q.id
+    );
 
     // ⚡ INSTANT 0ms OPTIMISTIC UPDATE
     const previousQuotations = [...quotations];
@@ -381,6 +387,7 @@ export function LeadDrawerQuotationsTab({
           leadId: lead.id,
           unmark,
           reSyncCards: !unmark,
+          replacePreviousFinal: !unmark && hadPreviousFinal,
           version: q.version,
           actor_name: session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || 'Studio Admin'
         })
@@ -408,6 +415,12 @@ export function LeadDrawerQuotationsTab({
           } catch (_) {}
           window.dispatchEvent(new CustomEvent('quotation_finalized', {
             detail: { leadId: lead.id, quotationId: q.template_id, unmark }
+          }));
+          window.dispatchEvent(new CustomEvent('finance_updated', {
+            detail: { leadId: lead.id, quotationId: q.template_id }
+          }));
+          window.dispatchEvent(new CustomEvent('client_created', {
+            detail: { leadId: lead.id }
           }));
         }
       } else {
@@ -709,7 +722,7 @@ export function LeadDrawerQuotationsTab({
         <div className="space-y-3">
           {quotations.map((q) => {
             const isTargetSetting = settingFinalId === q.template_id;
-            const updatedDateStr = formatDateTime(q.updated_at || q.created_at);
+            const updatedDateStr = formatDateTime(q.created_at || q.updated_at);
 
             return (
               <div
@@ -812,7 +825,7 @@ export function LeadDrawerQuotationsTab({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => handleSetFinalQuotation(q, false)}
+                        onClick={() => setConfirmFinalTarget(q)}
                         disabled={isTargetSetting}
                         className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
                         title="Set this version as the client final quotation"
@@ -825,6 +838,59 @@ export function LeadDrawerQuotationsTab({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Set / Replace Final Quotation Confirmation Modal */}
+      {confirmFinalTarget && (
+        <div className="fixed inset-0 z-[999999] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          {(() => {
+            const prevFinal = quotations.find(
+              (v) => v.is_final && v.template_id !== confirmFinalTarget.template_id
+            );
+            return (
+              <div className="bg-white dark:bg-[#1C1A18] border border-[#E8E5DF] dark:border-zinc-800 p-5 rounded-3xl max-w-md w-full shadow-2xl space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {prevFinal
+                      ? `Replace Final Quotation (V${prevFinal.version} → V${confirmFinalTarget.version})?`
+                      : `Set Version ${confirmFinalTarget.version} as Final?`}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmFinalTarget(null)}
+                    className="text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">
+                  {prevFinal
+                    ? `Version ${prevFinal.version} is currently marked as Final. Switching Final to Version ${confirmFinalTarget.version} will remove V${prevFinal.version}'s extra events & crew slots and rebuild Finance, Team & Events, and Client Directory cards from Version ${confirmFinalTarget.version}.`
+                    : `This will mark Version ${confirmFinalTarget.version} as Final Quotation and sync Finance, Team & Events, and Client Directory cards.`}
+                </p>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmFinalTarget(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(settingFinalId)}
+                    onClick={() => handleSetFinalQuotation(confirmFinalTarget, false)}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {settingFinalId ? 'Syncing...' : prevFinal ? 'Yes, Replace & Sync' : 'Confirm & Sync'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

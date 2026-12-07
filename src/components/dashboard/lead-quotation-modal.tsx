@@ -473,6 +473,9 @@ export function LeadQuotationModal({
       return false;
     };
 
+    const hadPreviousFinal = quotations.some(
+      (item) => item.is_final && !isTargetItem(item)
+    );
     const updated = quotations.map(item => ({
       ...item,
       is_final: unmark ? false : isTargetItem(item)
@@ -537,6 +540,7 @@ export function LeadQuotationModal({
           leadId: lead.id,
           unmark,
           reSyncCards: !unmark ? true : false,
+          replacePreviousFinal: !unmark && hadPreviousFinal,
           version: q.version,
           actor_name: session?.user?.email?.split('@')[0] || 'Studio Admin'
         })
@@ -1153,7 +1157,7 @@ export function LeadQuotationModal({
                         return `${datePart} • ${timePart}`;
                       };
 
-                      const updatedDateStr = formatDateTime(q.updated_at || q.created_at);
+                      const updatedDateStr = formatDateTime(q.created_at || q.updated_at);
                       const itemKey = q.template_id || q.id || `quote_ver_${q.version || idx}_${idx}`;
 
                       return (
@@ -1528,22 +1532,52 @@ export function LeadQuotationModal({
               <Crown className="w-7 h-7" />
             </div>
 
-            <div>
-              <h3 className="text-lg font-black text-amber-950">Set as Final Quotation</h3>
-              <p className="text-xs font-semibold text-zinc-600 mt-1.5 leading-relaxed">
-                Do you want to set <span className="font-bold text-amber-900">Version {confirmingFinalQuotation.version}</span> as the Final Quotation and re-sync all workspace cards for <span className="font-bold text-zinc-900">{lead?.name || 'this client'}</span>?
-              </p>
-              <div className="p-3 bg-amber-50/70 border border-amber-200/90 rounded-2xl text-[11px] font-medium text-amber-950 mt-3 text-left space-y-1.5">
-                <div className="flex items-start gap-1.5 font-bold text-amber-900">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>Syncs Client Directory, Finance & Payments, Bookings, Post-Production, and Storage.</span>
+            {(() => {
+              const previousFinal = quotations.find(
+                (v) => v.is_final && v.template_id !== confirmingFinalQuotation.template_id
+              );
+              return (
+                <div>
+                  <h3 className="text-lg font-black text-amber-950">
+                    {previousFinal
+                      ? `Replace Final Quotation (V${previousFinal.version} → V${confirmingFinalQuotation.version})?`
+                      : 'Set as Final Quotation'}
+                  </h3>
+                  <p className="text-xs font-semibold text-zinc-600 mt-1.5 leading-relaxed">
+                    {previousFinal ? (
+                      <>
+                        <span className="font-bold text-rose-700">Version {previousFinal.version}</span> is currently marked as Final. Setting{' '}
+                        <span className="font-bold text-amber-900">Version {confirmingFinalQuotation.version}</span> as Final will remove{' '}
+                        <span className="font-bold text-zinc-900">V{previousFinal.version}&apos;s</span> extra events &amp; crew slots and rebuild all synced cards from{' '}
+                        <span className="font-bold text-amber-900">V{confirmingFinalQuotation.version}</span>.
+                      </>
+                    ) : (
+                      <>
+                        Do you want to set <span className="font-bold text-amber-900">Version {confirmingFinalQuotation.version}</span> as the Final Quotation and sync all workspace cards for <span className="font-bold text-zinc-900">{lead?.name || 'this client'}</span>?
+                      </>
+                    )}
+                  </p>
+                  <div className="p-3 bg-amber-50/70 border border-amber-200/90 rounded-2xl text-[11px] font-medium text-amber-950 mt-3 text-left space-y-1.5">
+                    <div className="flex items-start gap-1.5 font-bold text-amber-900">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>
+                        {previousFinal
+                          ? `Replaces V${previousFinal.version} data across Client Directory, Finance, Team & Events, Post-Production & Storage.`
+                          : 'Syncs Client Directory, Finance & Payments, Team & Events, Post-Production, and Storage.'}
+                      </span>
+                    </div>
+                    <div className="flex items-start gap-1.5 font-bold text-emerald-800">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>
+                        {previousFinal
+                          ? 'Only V' + confirmingFinalQuotation.version + ' will keep the Final Quotation tag; recorded payments & retained crew are preserved.'
+                          : 'Existing assigned crew members in Team Manager/Bookings are safely preserved!'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-start gap-1.5 font-bold text-emerald-800">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>Existing assigned crew members in Team Manager/Bookings are safely preserved!</span>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
 
             <div className="flex items-center justify-center gap-3 pt-2">
               <button

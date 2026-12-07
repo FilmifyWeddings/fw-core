@@ -908,7 +908,8 @@ export async function syncQuotationToTeamManagerEvents(
   fallbackEventDate?: string | null,
   fallbackVenue?: string | null,
   clientId?: string | null,
-  allowCreateNewProject: boolean = true
+  allowCreateNewProject: boolean = true,
+  replacePreviousSync: boolean = false
 ) {
   if (!clientName || !contentJson) return null;
 
@@ -1135,16 +1136,20 @@ export async function syncQuotationToTeamManagerEvents(
           }
         });
 
-        // Preserve union of canonical roles (NEVER allow synonym duplicate bloating like 'CV' + 'Cinematographer'!)
-        const allCanonicalKeys = new Set([...existingRolesMap.keys(), ...evRolesCount.keys()]);
+        // When replacing a previous Final Quotation, strictly use V2's roles & timings (removing deleted crew/slots);
+        // otherwise preserve the union of existing & quotation roles non-destructively.
+        const allCanonicalKeys = replacePreviousSync
+          ? new Set([...evRolesCount.keys()])
+          : new Set([...existingRolesMap.keys(), ...evRolesCount.keys()]);
         const mergedRoles: string[] = [];
 
         allCanonicalKeys.forEach(cKey => {
           const ex = existingRolesMap.get(cKey);
           const evItem = evRolesCount.get(cKey);
-          const count = Math.max(ex?.maxSlot || 0, evItem?.count || 0);
-          // Prefer existing project title over quotation alias (e.g. 'Cinematic Videographer' over 'Cinematographer')
-          const preferredName = ex?.preferredName || evItem?.preferredName || cKey;
+          const count = replacePreviousSync
+            ? (evItem?.count || 0)
+            : Math.max(ex?.maxSlot || 0, evItem?.count || 0);
+          const preferredName = evItem?.preferredName || ex?.preferredName || cKey;
           for (let slotIdx = 1; slotIdx <= count; slotIdx++) {
             mergedRoles.push(formatRoleWithNumber(preferredName, slotIdx));
           }
@@ -1153,20 +1158,61 @@ export async function syncQuotationToTeamManagerEvents(
         // Check assignments for this sub-event:
         const currentSubAssignments = existingAssignmentsList.filter((a: any) => a.sub_event_id === matchedSe.id);
 
-        // Count existing assignments by canonical key to prevent duplicate alias inserts!
+        // If replacing a previous Final Quotation, remove extra/deleted role slots & update timings/dates on kept slots
+        const assignmentsToDelete: string[] = [];
+        const assignmentsToUpdate: Array<{ id: string; required_role?: string }> = [];
+
+        if (replacePreviousSync) {
+          const byCanonical = new Map<string, any[]>();
+          for (const a of currentSubAssignments) {
+            const cKey = getCanonicalRoleKey(a.required_role || '');
+            if (!cKey) {
+              assignmentsToDelete.push(a.id);
+              continue;
+            }
+            const arr = byCanonical.get(cKey) || [];
+            arr.push(a);
+            byCanonical.set(cKey, arr);
+          }
+
+          for (const [cKey, rows] of byCanonical.entries()) {
+            const targetItem = evRolesCount.get(cKey);
+            const targetCount = targetItem?.count || 0;
+            // Prioritize keeping slots that already have an assigned team member
+            const sorted = [...rows].sort((a, b) => {
+              const aHas = a.assigned_member_id || a.assigned_member_name ? 1 : 0;
+              const bHas = b.assigned_member_id || b.assigned_member_name ? 1 : 0;
+              return bHas - aHas;
+            });
+            const kept = sorted.slice(0, targetCount);
+            const removed = sorted.slice(targetCount);
+            kept.forEach((row, idx) => {
+              const baseName = targetItem?.preferredName || parseRoleAndNumber(row.required_role || '').baseRole || cKey;
+              assignmentsToUpdate.push({
+                id: row.id,
+                required_role: formatRoleWithNumber(baseName, idx + 1),
+              });
+            });
+            removed.forEach((row) => assignmentsToDelete.push(row.id));
+          }
+        }
+
+        // Count kept assignments by canonical key
         const existingRolesCount: Record<string, number> = {};
         const existingRolesPreferredName: Record<string, string> = {};
 
-        currentSubAssignments.forEach((a: any) => {
-          const cKey = getCanonicalRoleKey(a.required_role || '');
-          if (cKey) {
-            existingRolesCount[cKey] = (existingRolesCount[cKey] || 0) + 1;
-            if (!existingRolesPreferredName[cKey] && (a.required_role || '').length > 3) {
-              const { baseRole } = parseRoleAndNumber(a.required_role);
-              existingRolesPreferredName[cKey] = baseRole;
+        currentSubAssignments
+          .filter((a: any) => !assignmentsToDelete.includes(a.id))
+          .forEach((a: any) => {
+            const cKey = getCanonicalRoleKey(a.required_role || '');
+            if (cKey) {
+              existingRolesCount[cKey] = (existingRolesCount[cKey] || 0) + 1;
+              if (!existingRolesPreferredName[cKey] && (a.required_role || '').length > 3) {
+                const { baseRole } = parseRoleAndNumber(a.required_role);
+                existingRolesPreferredName[cKey] = baseRole;
+              }
             }
-          }
-        });
+          });
 
         // For each role in ev.roles, ensure a slot exists; ONLY insert missing new slots!
         const newSlotsToInsert: any[] = [];
@@ -1203,7 +1249,7 @@ export async function syncQuotationToTeamManagerEvents(
           }
         }
 
-        // Update sub-event and insert missing assignments concurrently
+        // Update sub-event and sync assignments concurrently
         eventWriteTasks.push(
           supabaseClient
             .from('fw_sub_events')
@@ -1211,8 +1257,8 @@ export async function syncQuotationToTeamManagerEvents(
               event_title: ev.event_title,
               event_date: evDate,
               is_date_tbd: isDateTbd,
-              venue_name: ev.venue_name || matchedSe.venue_name || null,
-              venue_map_link: ev.venue_map_link || matchedSe.venue_map_link || null,
+              venue_name: ev.venue_name ?? matchedSe.venue_name ?? null,
+              venue_map_link: ev.venue_map_link ?? matchedSe.venue_map_link ?? null,
               roll_call_time: ev.roll_call_time || matchedSe.roll_call_time || '10:00 AM',
               dismissal_estimate_time: ev.dismissal_estimate_time || matchedSe.dismissal_estimate_time || '06:00 PM',
               shift_hours_slot: ev.shift_hours_slot || matchedSe.shift_hours_slot || 'Full Day',
@@ -1222,6 +1268,24 @@ export async function syncQuotationToTeamManagerEvents(
             })
             .eq('id', matchedSe.id)
         );
+        if (assignmentsToDelete.length > 0) {
+          eventWriteTasks.push(supabaseClient.from('fw_assignments').delete().in('id', assignmentsToDelete));
+        }
+        for (const upd of assignmentsToUpdate) {
+          eventWriteTasks.push(
+            supabaseClient
+              .from('fw_assignments')
+              .update({
+                sub_event_name: ev.event_title,
+                sub_event_date: evDate || fallbackEventDate || new Date().toISOString().split('T')[0],
+                start_time: ev.roll_call_time || '10:00 AM',
+                end_time: ev.dismissal_estimate_time || '06:00 PM',
+                client_name: clientName.trim(),
+                ...(upd.required_role ? { required_role: upd.required_role } : {}),
+              })
+              .eq('id', upd.id)
+          );
+        }
         if (newSlotsToInsert.length > 0) {
           eventWriteTasks.push(supabaseClient.from('fw_assignments').insert(newSlotsToInsert));
         }
@@ -1283,6 +1347,20 @@ export async function syncQuotationToTeamManagerEvents(
       }
     }
 
+    if (replacePreviousSync) {
+      const orphanedSubIds = existingSubEventsList
+        .filter((se: any) => !usedExistingSubEventIds.has(se.id))
+        .map((se: any) => se.id);
+      if (orphanedSubIds.length > 0) {
+        eventWriteTasks.push(
+          (async () => {
+            await supabaseClient.from('fw_assignments').delete().in('sub_event_id', orphanedSubIds);
+            await supabaseClient.from('fw_sub_events').delete().in('id', orphanedSubIds);
+          })()
+        );
+      }
+    }
+
     if (eventWriteTasks.length > 0) {
       await Promise.all(eventWriteTasks);
     }
@@ -1314,6 +1392,7 @@ export async function syncBookedLeadOrFinalQuotation({
   workspaceId: explicitWorkspaceId,
   forceBookedStatus = false,
   allowCreateCards = false,
+  replacePreviousSync = false,
   supabaseClient = supabaseAdmin
 }: {
   leadId: string;
@@ -1321,6 +1400,7 @@ export async function syncBookedLeadOrFinalQuotation({
   workspaceId?: string | null;
   forceBookedStatus?: boolean;
   allowCreateCards?: boolean;
+  replacePreviousSync?: boolean;
   supabaseClient?: any;
 }): Promise<{
   success: boolean;
@@ -1520,9 +1600,12 @@ export async function syncBookedLeadOrFinalQuotation({
         );
 
         let finalAssignedCrew = (se.roles && se.roles.length > 0) ? se.roles.join(', ') : '';
-        if (matchedExistingEv?.assigned_crew && matchedExistingEv.assigned_crew.trim() !== '') {
-          // Strictly preserve existing assigned team members / crew!
+        const hasAssignedCrewMembers = Array.isArray(matchedExistingEv?.crew_members) && matchedExistingEv.crew_members.length > 0;
+        if (!replacePreviousSync && matchedExistingEv?.assigned_crew && matchedExistingEv.assigned_crew.trim() !== '') {
+          // Strictly preserve existing assigned team members / crew when not replacing Final version
           finalAssignedCrew = matchedExistingEv.assigned_crew;
+        } else if (replacePreviousSync && hasAssignedCrewMembers && (!finalAssignedCrew || finalAssignedCrew.trim() === '')) {
+          finalAssignedCrew = matchedExistingEv.assigned_crew || '';
         }
 
         return {
@@ -1726,12 +1809,12 @@ export async function syncBookedLeadOrFinalQuotation({
             const [finRowsRes, legacyFinRes] = await Promise.all([
               supabaseClient
                 .from('client_finance_records')
-                .select('id, client_id')
+                .select('id, client_id, received_amount')
                 .or(`client_id.eq.${targetFinanceClientId},client_id.eq.${leadId}${workspaceClientId ? `,client_id.eq.${workspaceClientId}` : ''}`),
               workspaceId
                 ? supabaseClient
                     .from('finance_records')
-                    .select('id')
+                    .select('id, received_amount')
                     .eq('workspace_id', workspaceId)
                     .or(`client_name.ilike.${coupleName.trim()},lead_id.eq.${leadId}`)
                     .maybeSingle()
@@ -1740,6 +1823,22 @@ export async function syncBookedLeadOrFinalQuotation({
 
             const existingFinRows = finRowsRes.data;
             const existingLegacyFin = legacyFinRes.data;
+            const existingReceived = Math.max(
+              Number(existingFinRows?.[0]?.received_amount || 0),
+              Number((existingLegacyFin as any)?.received_amount || 0),
+              Number(financials.received_amount || 0)
+            );
+            const effectivePending = Math.max(0, Number(financials.final_total_amount || 0) - existingReceived);
+            const effectivePayStatus =
+              effectivePending <= 0 && financials.final_total_amount > 0
+                ? 'paid'
+                : existingReceived > 0
+                  ? 'partially_paid'
+                  : financials.payment_status;
+
+            clientFinPayload.received_amount = existingReceived;
+            clientFinPayload.pending_amount = effectivePending;
+            clientFinPayload.payment_status = effectivePayStatus;
 
             const finWriteTasks: Promise<any>[] = [];
 
@@ -1789,9 +1888,9 @@ export async function syncBookedLeadOrFinalQuotation({
                 gst_rate: financials.gst_rate || 0,
                 gst_amount: financials.gst_amount || 0,
                 final_total_amount: financials.final_total_amount,
-                received_amount: financials.received_amount,
-                pending_amount: financials.pending_amount,
-                payment_status: financials.payment_status,
+                received_amount: existingReceived,
+                pending_amount: effectivePending,
+                payment_status: effectivePayStatus,
                 payment_type: 'custom',
                 notes: `Auto-generated from Quotation (${coupleName}).`,
                 updated_at: now
@@ -1832,7 +1931,8 @@ export async function syncBookedLeadOrFinalQuotation({
                 eventDate,
                 mainVenue,
                 workspaceClientId,
-                canCreateCards
+                canCreateCards,
+                replacePreviousSync
               );
             }
 
@@ -2041,7 +2141,7 @@ export async function syncBookedLeadOrFinalQuotation({
                     .eq('lead_id', leadId)
                     .maybeSingle();
 
-                  const rawEvents = (rawPayload && (rawPayload.events || rawPayload.sub_events)) || [];
+                  const rawEvents = replacePreviousSync ? [] : ((rawPayload && (rawPayload.events || rawPayload.sub_events)) || []);
                   const normalizedSubEvents = rawEvents.length > 0 ? rawEvents.map((ev: any, idx: number) => ({
                     id: ev.id || `ev_${idx + 1}_${leadId}`,
                     name: ev.name || ev.title || `Event ${idx + 1}`,
