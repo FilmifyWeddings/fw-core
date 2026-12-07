@@ -110,7 +110,7 @@ function PremiumTooltip({ content, children }: { content: string; children: Reac
   const [hovered, setHovered] = useState(false);
   return (
     <div 
-      className="relative inline-block"
+      className="relative inline-flex shrink-0"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -3983,7 +3983,7 @@ export function LeadTable({
               quickActionsConfig.mail !== false,
               quickActionsConfig.comments !== false,
               true
-            ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`
+            ].filter(Boolean).length * 34 + 28)}px`
           }} />
         </colgroup>
 
@@ -4110,7 +4110,7 @@ export function LeadTable({
                   quickActionsConfig.mail !== false,
                   quickActionsConfig.comments !== false,
                   true
-                ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`,
+                ].filter(Boolean).length * 34 + 28)}px`,
                 minWidth: `${Math.max(160, [
                   quickActionsConfig.quotation !== false,
                   quickActionsConfig.whatsapp !== false,
@@ -4121,7 +4121,7 @@ export function LeadTable({
                   quickActionsConfig.mail !== false,
                   quickActionsConfig.comments !== false,
                   true
-                ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`
+                ].filter(Boolean).length * 34 + 28)}px`
               }}
             >
               Actions
@@ -4831,7 +4831,7 @@ export function LeadTable({
                               quickActionsConfig.mail !== false,
                               quickActionsConfig.comments !== false,
                               true
-                            ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`,
+                            ].filter(Boolean).length * 34 + 28)}px`,
                             minWidth: `${Math.max(160, [
                               quickActionsConfig.quotation !== false,
                               quickActionsConfig.whatsapp !== false,
@@ -4842,7 +4842,7 @@ export function LeadTable({
                               quickActionsConfig.mail !== false,
                               quickActionsConfig.comments !== false,
                               true
-                            ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`
+                            ].filter(Boolean).length * 34 + 28)}px`
                           }}
                           onClick={(e) => e.stopPropagation()}
                         >
@@ -4882,9 +4882,9 @@ export function LeadTable({
                                       e.stopPropagation();
                                       setQuotationModalLead(lead);
                                     }}
-                                    className={`p-1.5 rounded-lg border transition-all cursor-pointer ${btnClass}`}
+                                    className={`w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all cursor-pointer ${btnClass}`}
                                   >
-                                    <FileText className="w-3.5 h-3.5" />
+                                    <FileText className="w-3.5 h-3.5 shrink-0" />
                                   </MotionButton>
                                 </PremiumTooltip>
                               );
@@ -4927,7 +4927,7 @@ export function LeadTable({
                                 <PremiumTooltip content={tooltipText}>
                                   <button
                                     onClick={() => handleOpenWelcomeTimeline(lead)}
-                                    className={`relative p-1.5 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
+                                    className={`relative w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
                                     title={tooltipText}
                                   >
                                     <div className="relative flex items-center justify-center w-4 h-4">
@@ -4953,13 +4953,13 @@ export function LeadTable({
                                   <PremiumTooltip content={isGoogleSynced ? "Already Synced to Google Contacts (Click to view)" : "Sync Lead to Google Contacts"}>
                                     <button
                                       onClick={() => handleOpenGoogleContactsModal(lead)}
-                                      className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                                      className={`w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all cursor-pointer ${
                                         isGoogleSynced 
                                           ? 'bg-blue-500/10 hover:bg-blue-500/20 dark:bg-blue-950/80 border-blue-200 dark:border-blue-700 text-blue-600 dark:text-blue-400 ring-1 ring-blue-400/40 shadow-2xs' 
                                           : 'bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                                       }`}
                                     >
-                                      <UserCheck className={`w-3.5 h-3.5 ${isGoogleSynced ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-500 dark:text-zinc-400'}`} />
+                                      <UserCheck className={`w-3.5 h-3.5 shrink-0 ${isGoogleSynced ? 'text-blue-600 dark:text-blue-400' : 'text-slate-700 dark:text-zinc-400'}`} />
                                     </button>
                                   </PremiumTooltip>
                                 );
@@ -4971,13 +4971,13 @@ export function LeadTable({
                               <PremiumTooltip content={(lead as any).wgl_dispatched ? "WGL Alert Active" : "Dispatch WGL Alert"}>
                                 <button
                                   onClick={() => handleWglDispatch(lead)}
-                                  className={`p-1.5 rounded-lg border transition-all ${
+                                  className={`w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all ${
                                     (lead as any).wgl_dispatched 
                                       ? 'bg-amber-100 dark:bg-amber-950 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-400' 
                                       : 'bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:text-amber-600'
                                   }`}
                                 >
-                                  <AlertCircle className="w-3.5 h-3.5" />
+                                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                                 </button>
                               </PremiumTooltip>
                             )}
@@ -5021,11 +5021,11 @@ export function LeadTable({
                                 <PremiumTooltip content={tooltipText}>
                                   <button
                                     onClick={() => handleOpenFollowupTimeline(lead)}
-                                    className={`inline-flex items-center gap-1 p-1.5 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
+                                    className={`relative w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all cursor-pointer ${statusColorClass}`}
                                     title={tooltipText}
                                   >
                                     <div className="relative flex items-center justify-center w-4 h-4">
-                                      <Clock className="w-3.5 h-3.5" />
+                                      <Clock className="w-3.5 h-3.5 shrink-0" />
                                       <div className="absolute -bottom-1 -right-1 bg-white dark:bg-zinc-900 rounded-full p-[0.5px] shadow-2xs leading-none">
                                         {isStopped ? (
                                           <span className="block w-2.5 h-2.5 rounded-full bg-rose-600 text-[7px] text-white font-black flex items-center justify-center leading-none">✕</span>
@@ -5034,11 +5034,6 @@ export function LeadTable({
                                         )}
                                       </div>
                                     </div>
-                                    {isStopped && (
-                                      <span className="text-[9px] font-black uppercase tracking-tight leading-none pr-0.5">
-                                        Stopped
-                                      </span>
-                                    )}
                                   </button>
                                 </PremiumTooltip>
                               );
@@ -5048,20 +5043,20 @@ export function LeadTable({
 
                             {/* PhoneCall Selector */}
                             {quickActionsConfig.call !== false && (
-                              <div className="relative">
+                              <div className="relative shrink-0">
                                 <PremiumTooltip content="Call / WhatsApp Options">
                                   <button 
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       togglePhoneActionMenu(lead, e.currentTarget);
                                     }}
-                                    className={`p-1.5 rounded-lg border transition-all ${
+                                    className={`w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all ${
                                       phoneActionMenu?.lead.id === lead.id
                                         ? 'bg-emerald-100 dark:bg-emerald-950 border-emerald-400 text-emerald-600 ring-2 ring-emerald-500/20'
                                         : 'border-slate-200 dark:border-zinc-700 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 hover:text-emerald-600'
                                     }`}
                                   >
-                                    <PhoneCall className="w-3.5 h-3.5" />
+                                    <PhoneCall className="w-3.5 h-3.5 shrink-0" />
                                   </button>
                                 </PremiumTooltip>
                               </div>
@@ -5073,16 +5068,16 @@ export function LeadTable({
                                 {lead.email ? (
                                   <a 
                                     href={`mailto:${lead.email}`}
-                                    className="inline-flex items-center justify-center p-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 hover:text-blue-500 transition-all"
+                                    className="w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 hover:text-blue-500 transition-all"
                                   >
-                                    <Mail className="w-3.5 h-3.5" />
+                                    <Mail className="w-3.5 h-3.5 shrink-0" />
                                   </a>
                                 ) : (
                                   <button 
                                     disabled
-                                    className="p-1.5 rounded-lg border border-slate-200/50 dark:border-zinc-800 bg-slate-100/50 dark:bg-zinc-900 text-zinc-400 dark:text-zinc-600 cursor-not-allowed"
+                                    className="w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border border-slate-200/50 dark:border-zinc-800 bg-slate-100/50 dark:bg-zinc-900 text-zinc-400 dark:text-zinc-600 cursor-not-allowed"
                                   >
-                                    <Mail className="w-3.5 h-3.5" />
+                                    <Mail className="w-3.5 h-3.5 shrink-0" />
                                   </button>
                                 )}
                               </PremiumTooltip>
@@ -5098,15 +5093,15 @@ export function LeadTable({
                                     setSelectedLead(lead);
                                     setDrawerMode('comments');
                                   }}
-                                  className="p-1.5 rounded-lg border border-[#E8E5DF] dark:border-[#2C2926] bg-white hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[#1A1A1A] dark:text-zinc-200 hover:text-[#D4AF37] dark:hover:text-[#C5A059] transition-all"
+                                  className="w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border border-[#E8E5DF] dark:border-[#2C2926] bg-white hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[#1A1A1A] dark:text-zinc-200 hover:text-[#D4AF37] dark:hover:text-[#C5A059] transition-all"
                                 >
-                                  <MessageSquare className="w-3.5 h-3.5" />
+                                  <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                                 </MotionButton>
                               </PremiumTooltip>
                             )}
 
                             {/* Proper 3-Dots Dropdown Context Menu */}
-                            <div className="relative">
+                            <div className="relative shrink-0">
                               <PremiumTooltip content="More Actions">
                                 <MotionButton 
                                   whileHover={{ scale: 1.1 }}
@@ -5114,13 +5109,13 @@ export function LeadTable({
                                     e.stopPropagation();
                                     toggleRowActionMenu(lead, e.currentTarget);
                                   }}
-                                  className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                                  className={`w-7 h-7 inline-flex items-center justify-center shrink-0 rounded-lg border transition-all cursor-pointer ${
                                     rowActionMenu?.lead.id === lead.id
                                       ? 'border-[#D4AF37] dark:border-[#C5A059] bg-amber-50 dark:bg-amber-950/40 text-[#D4AF37] dark:text-[#C5A059] ring-2 ring-[#D4AF37]/30'
                                       : 'border-[#E8E5DF] dark:border-[#2C2926] bg-white hover:bg-slate-50 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[#1A1A1A] dark:text-zinc-200 hover:text-[#D4AF37] dark:hover:text-[#C5A059]'
                                   }`}
                                 >
-                                  <MoreHorizontal className="w-3.5 h-3.5" />
+                                  <MoreHorizontal className="w-3.5 h-3.5 shrink-0" />
                                 </MotionButton>
                               </PremiumTooltip>
                             </div>
