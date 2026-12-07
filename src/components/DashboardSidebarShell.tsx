@@ -1226,7 +1226,7 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
           2. MAIN CONTENT WRAPPER
       ───────────────────────────────────────────────────────────── */}
       <div
-        className={`flex-1 flex flex-col transition-[padding-left] duration-150 ease-out ${
+        className={`flex-1 min-w-0 flex flex-col transition-[padding-left] duration-150 ease-out ${
           collapsed ? 'lg:pl-20' : 'lg:pl-64'
         }`}
       >

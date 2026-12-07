@@ -3973,24 +3973,24 @@ export function LeadTable({
             return <col key={col.id} className="w-[210px]" />;
           })}
           <col style={{
-            width: `${Math.max(140, Math.min(340, [
+            width: `${Math.max(160, [
               quickActionsConfig.quotation !== false,
-              quickActionsConfig.whatsapp === true,
-              quickActionsConfig.google_contact === true,
+              quickActionsConfig.whatsapp !== false,
+              quickActionsConfig.google_contact !== false,
               quickActionsConfig.wgl_alert === true,
-              quickActionsConfig.followup === true,
+              quickActionsConfig.followup !== false,
               quickActionsConfig.call !== false,
               quickActionsConfig.mail !== false,
               quickActionsConfig.comments !== false,
               true
-            ].filter(Boolean).length * 36 + 24))}px`
+            ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`
           }} />
         </colgroup>
 
         <thead>
           <tr className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-zinc-200 bg-[#EAE6DF] dark:bg-[#1C1A18] border-b border-[#E8E5DF] dark:border-[#2C2926]">
             <th 
-              className="py-4 pl-6 pr-4 text-center sticky top-0 left-0 bg-[#EAE6DF] dark:bg-[#1C1A18] z-40"
+              className="py-4 pl-6 pr-4 text-center sticky top-0 left-0 bg-[#EAE6DF] dark:bg-[#1C1A18] z-20"
             >
               <button onClick={handleSelectAll} className="text-[#706E6A] dark:text-[#A09E9A] hover:text-[#D4AF37] dark:hover:text-[#C5A059] transition-colors">
                 {selectedLeadIds.length === paginatedLeads.length && paginatedLeads.length > 0 ? (
@@ -4003,7 +4003,7 @@ export function LeadTable({
             
             {/* Frozen Column Name (Sticky Top & Left) */}
             <th 
-              className="py-4 pl-6 pr-4 text-xs font-black sticky top-0 left-[50px] bg-[#EAE6DF] dark:bg-[#1C1A18] z-40 border-r border-[#E8E5DF] dark:border-[#2C2926] text-slate-800 dark:text-zinc-200 relative group/header select-none"
+              className="py-4 pl-6 pr-4 text-xs font-black sticky top-0 left-[50px] bg-[#EAE6DF] dark:bg-[#1C1A18] z-20 border-r border-[#E8E5DF] dark:border-[#2C2926] text-slate-800 dark:text-zinc-200 relative group/header select-none"
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span>Lead Name</span>
@@ -4027,7 +4027,7 @@ export function LeadTable({
               return (
                 <th
                 key={col.id}
-                className={`py-4 px-4 text-xs font-black sticky top-0 bg-[#EAE6DF] dark:bg-[#1C1A18] z-30 relative group/header cursor-grab active:cursor-grabbing transition-all select-none text-slate-800 dark:text-zinc-200 ${
+                className={`py-4 px-4 text-xs font-black sticky top-0 bg-[#EAE6DF] dark:bg-[#1C1A18] z-10 relative group/header cursor-grab active:cursor-grabbing transition-all select-none text-slate-800 dark:text-zinc-200 ${
                   draggedColIdx === idx ? 'opacity-40 bg-[#EAE6DF]/80 dark:bg-[#1C1A18]/80 border-dashed border border-[#D4AF37]' : ''
                 } ${
                   dragOverColIdx === idx ? 'border-l-2 border-l-[#D4AF37]' : ''
@@ -4098,41 +4098,30 @@ export function LeadTable({
 
             {/* Frozen Column Actions (Sticky Top & Right Dynamic Width) */}
             <th 
-              className="py-4 px-4 text-center sticky top-0 right-0 bg-[#EAE6DF] dark:bg-[#1C1A18] z-40 border-l border-[#E8E5DF] dark:border-[#2C2926] text-slate-800 dark:text-zinc-200 shadow-[-8px_0_15px_rgba(0,0,0,0.06)] dark:shadow-[-8px_0_15px_rgba(0,0,0,0.4)]"
+              className="py-4 px-4 text-center sticky top-0 right-0 bg-[#EAE6DF] dark:bg-[#1C1A18] z-20 border-l border-[#E8E5DF] dark:border-[#2C2926] text-slate-800 dark:text-zinc-200 shadow-[-8px_0_15px_rgba(0,0,0,0.06)] dark:shadow-[-8px_0_15px_rgba(0,0,0,0.4)]"
               style={{
-                width: `${Math.max(140, Math.min(340, [
+                width: `${Math.max(160, [
                   quickActionsConfig.quotation !== false,
-                  quickActionsConfig.whatsapp === true,
-                  quickActionsConfig.google_contact === true,
+                  quickActionsConfig.whatsapp !== false,
+                  quickActionsConfig.google_contact !== false,
                   quickActionsConfig.wgl_alert === true,
-                  quickActionsConfig.followup === true,
+                  quickActionsConfig.followup !== false,
                   quickActionsConfig.call !== false,
                   quickActionsConfig.mail !== false,
                   quickActionsConfig.comments !== false,
                   true
-                ].filter(Boolean).length * 36 + 24))}px`,
-                minWidth: `${Math.max(140, Math.min(340, [
+                ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`,
+                minWidth: `${Math.max(160, [
                   quickActionsConfig.quotation !== false,
-                  quickActionsConfig.whatsapp === true,
-                  quickActionsConfig.google_contact === true,
+                  quickActionsConfig.whatsapp !== false,
+                  quickActionsConfig.google_contact !== false,
                   quickActionsConfig.wgl_alert === true,
-                  quickActionsConfig.followup === true,
+                  quickActionsConfig.followup !== false,
                   quickActionsConfig.call !== false,
                   quickActionsConfig.mail !== false,
                   quickActionsConfig.comments !== false,
                   true
-                ].filter(Boolean).length * 36 + 24))}px`,
-                maxWidth: `${Math.max(140, Math.min(340, [
-                  quickActionsConfig.quotation !== false,
-                  quickActionsConfig.whatsapp === true,
-                  quickActionsConfig.google_contact === true,
-                  quickActionsConfig.wgl_alert === true,
-                  quickActionsConfig.followup === true,
-                  quickActionsConfig.call !== false,
-                  quickActionsConfig.mail !== false,
-                  quickActionsConfig.comments !== false,
-                  true
-                ].filter(Boolean).length * 36 + 24))}px`
+                ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`
               }}
             >
               Actions
@@ -4171,7 +4160,7 @@ export function LeadTable({
                       >
                         {/* Checkbox Selector */}
                         <td 
-                          className={`py-2 pl-6 pr-4 text-center sticky left-0 z-20 transition-colors ${
+                          className={`py-2 pl-6 pr-4 text-center sticky left-0 z-10 transition-colors ${
                             isSelected 
                               ? 'bg-[#E8E4DA] dark:bg-[#1F1C1A]' 
                               : 'bg-white dark:bg-[#0c0c0e] group-hover/row:bg-slate-50 dark:group-hover/row:bg-zinc-900/20'
@@ -4186,7 +4175,7 @@ export function LeadTable({
                         </td>
 
                         {/* Sticky Left: Lead Name Column */}
-                        <td className={`py-2 pl-6 pr-4 sticky left-[50px] z-20 border-r border-slate-200 dark:border-zinc-900/60 shadow-[5px_0_10px_rgba(0,0,0,0.02)] dark:shadow-[5px_0_10px_rgba(0,0,0,0.3)] text-slate-800 dark:text-zinc-300 transition-colors overflow-hidden ${
+                        <td className={`py-2 pl-6 pr-4 sticky left-[50px] z-10 border-r border-slate-200 dark:border-zinc-900/60 shadow-[5px_0_10px_rgba(0,0,0,0.02)] dark:shadow-[5px_0_10px_rgba(0,0,0,0.3)] text-slate-800 dark:text-zinc-300 transition-colors overflow-hidden ${
                           isSelected 
                             ? 'bg-[#EAE8E3] dark:bg-[#1F1C1A]' 
                             : 'bg-[#F6F5F2] dark:bg-[#141211] group-hover/row:bg-[#EDEBE7] dark:group-hover/row:bg-[#1C1A18]'
@@ -4826,49 +4815,38 @@ export function LeadTable({
 
                         {/* Sticky Right: Column Actions (Dynamic Width) */}
                         <td 
-                          className={`py-2 px-3 text-right sticky right-0 z-20 border-l border-[#E8E5DF] dark:border-[#2C2926] shadow-[-8px_0_15px_rgba(0,0,0,0.06)] dark:shadow-[-8px_0_15px_rgba(0,0,0,0.4)] transition-colors ${
+                          className={`py-2 px-3 text-right sticky right-0 z-10 border-l border-[#E8E5DF] dark:border-[#2C2926] shadow-[-8px_0_15px_rgba(0,0,0,0.06)] dark:shadow-[-8px_0_15px_rgba(0,0,0,0.4)] transition-colors whitespace-nowrap ${
                             isSelected 
                               ? 'bg-[#EAE8E3] dark:bg-[#1F1C1A]' 
                               : 'bg-[#FAF8F5] dark:bg-[#121110] group-hover/row:bg-[#EAE6DF] dark:group-hover/row:bg-[#1C1A18]'
                           }`}
                           style={{
-                            width: `${Math.max(140, Math.min(340, [
+                            width: `${Math.max(160, [
                               quickActionsConfig.quotation !== false,
-                              quickActionsConfig.whatsapp === true,
-                              quickActionsConfig.google_contact === true,
+                              quickActionsConfig.whatsapp !== false,
+                              quickActionsConfig.google_contact !== false,
                               quickActionsConfig.wgl_alert === true,
-                              quickActionsConfig.followup === true,
+                              quickActionsConfig.followup !== false,
                               quickActionsConfig.call !== false,
                               quickActionsConfig.mail !== false,
                               quickActionsConfig.comments !== false,
                               true
-                            ].filter(Boolean).length * 36 + 24))}px`,
-                            minWidth: `${Math.max(140, Math.min(340, [
+                            ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`,
+                            minWidth: `${Math.max(160, [
                               quickActionsConfig.quotation !== false,
-                              quickActionsConfig.whatsapp === true,
-                              quickActionsConfig.google_contact === true,
+                              quickActionsConfig.whatsapp !== false,
+                              quickActionsConfig.google_contact !== false,
                               quickActionsConfig.wgl_alert === true,
-                              quickActionsConfig.followup === true,
+                              quickActionsConfig.followup !== false,
                               quickActionsConfig.call !== false,
                               quickActionsConfig.mail !== false,
                               quickActionsConfig.comments !== false,
                               true
-                            ].filter(Boolean).length * 36 + 24))}px`,
-                            maxWidth: `${Math.max(140, Math.min(340, [
-                              quickActionsConfig.quotation !== false,
-                              quickActionsConfig.whatsapp === true,
-                              quickActionsConfig.google_contact === true,
-                              quickActionsConfig.wgl_alert === true,
-                              quickActionsConfig.followup === true,
-                              quickActionsConfig.call !== false,
-                              quickActionsConfig.mail !== false,
-                              quickActionsConfig.comments !== false,
-                              true
-                            ].filter(Boolean).length * 36 + 24))}px`
+                            ].filter(Boolean).length * 36 + (quickActionsConfig.followup !== false ? 64 : 24))}px`
                           }}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="flex items-center justify-end gap-1 w-full">
+                          <div className="flex items-center justify-end gap-1 w-full flex-nowrap">
                             
                             {/* Lead Quotations Management Action (3-State: Default dark gray, Draft orange, Final green) */}
                             {quickActionsConfig.quotation !== false && (() => {
@@ -5161,7 +5139,7 @@ export function LeadTable({
 
           {/* Infinite Scroll Loading & Status Indicator */}
           {loadingMore && (
-            <div className="py-3 px-4 flex items-center justify-center gap-2.5 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/60 border-t border-amber-200 dark:border-amber-900/50 sticky bottom-0 z-40 backdrop-blur-md shadow-lg">
+            <div className="py-3 px-4 flex items-center justify-center gap-2.5 text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-50/90 dark:bg-amber-950/60 border-t border-amber-200 dark:border-amber-900/50 sticky bottom-0 z-20 backdrop-blur-md shadow-lg">
               <RefreshCw className="w-4 h-4 animate-spin text-amber-500" />
               <span>Loading 100 more leads...</span>
             </div>
