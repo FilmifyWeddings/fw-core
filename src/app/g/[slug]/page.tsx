@@ -202,6 +202,7 @@ function GuestSlugGalleryContent() {
   const [isVerified, setIsVerified] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [isAlreadyRegistered, setIsAlreadyRegistered] = useState(false);
+  const [studioWaPhone, setStudioWaPhone] = useState<string | null>(null);
   const [isResolvingGuest, setIsResolvingGuest] = useState(false);
   const [matchedPhotos, setMatchedPhotos] = useState<PhotoItem[]>([]);
   const [guestName, setGuestName] = useState('');
@@ -661,6 +662,9 @@ function GuestSlugGalleryContent() {
       })
         .then((r) => r.json())
         .then((regJson) => {
+          if (regJson?.studio_whatsapp_phone) {
+            setStudioWaPhone(String(regJson.studio_whatsapp_phone));
+          }
           const savedId = regJson?.guest_id || regJson?.guest?.id;
           const savedTok = regJson?.access_token || regJson?.guest?.access_token;
           if (savedId) {
@@ -1781,6 +1785,24 @@ function GuestSlugGalleryContent() {
                 <span>Click here to new registration</span>
               </button>
             </div>
+
+            {studioWaPhone && (
+              <div className="pt-2">
+                <a
+                  href={`https://wa.me/${studioWaPhone}?text=${encodeURIComponent(
+                    `Hi! I just registered my selfie for "${gallery.title}" (${guestName || 'Guest'}). Please send my photo link when live!`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-6 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition shadow-md shadow-emerald-600/20"
+                >
+                  <span>💬 Message &quot;Hi&quot; on WhatsApp to Receive Photos Instantly</span>
+                </a>
+                <p className="text-[11px] text-zinc-400 mt-1.5">
+                  Recommended: Sending a quick &quot;Hi&quot; ensures instant WhatsApp delivery when photos go live.
+                </p>
+              </div>
+            )}
           </div>
         </main>
 

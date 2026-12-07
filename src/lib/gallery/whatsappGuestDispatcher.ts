@@ -30,6 +30,29 @@ function normalizeWhatsAppDigits(rawPhone?: string | null): string {
   return stripped;
 }
 
+const KNOWN_TEST_NUMBERS = new Set([
+  '1234567890',
+  '0123456789',
+  '9876543210',
+  '1111122222',
+  '1234512345',
+  '9999988888',
+  '9999900000',
+]);
+
+function isLikelyFakePhone(cleanDigits: string): boolean {
+  if (!cleanDigits || cleanDigits.length < 10 || cleanDigits.length > 15) return true;
+  const last10 = cleanDigits.slice(-10);
+  if (/^(.)\1{9}$/.test(last10)) return true; // e.g. 9999999999, 0000000000
+  if (KNOWN_TEST_NUMBERS.has(last10)) return true;
+  if (new Set(last10.split('')).size < 4) return true; // e.g. 9999999998
+  // Indian 12-digit (91XXXXXXXXXX) must start with 6-9
+  if (cleanDigits.length === 12 && cleanDigits.startsWith('91') && !/^[6-9]/.test(cleanDigits.slice(2))) {
+    return true;
+  }
+  return false;
+}
+
 function formatStudioPromoFooter(
   variantIdx: number,
   studioBrandName: string,
@@ -124,6 +147,55 @@ export function buildPersonalizedMessage(
         promoFooter
       );
   }
+}
+
+function buildCombinedPersonalizedMessage(
+  variantIdx: number,
+  groupGuests: GuestDispatchInput[],
+  eventTitle: string,
+  studioBrandName: string,
+  studioPhone?: string,
+  studioInstagram?: string,
+  studioWebsite?: string
+): string {
+  if (groupGuests.length === 1) {
+    const g = groupGuests[0];
+    return buildPersonalizedMessage(
+      variantIdx,
+      g.guestName,
+      eventTitle,
+      studioBrandName,
+      g.matchedCount,
+      g.portalUrl,
+      studioPhone,
+      studioInstagram,
+      studioWebsite
+    );
+  }
+
+  const safeBrand = (studioBrandName || 'StudioCore').trim();
+  const namesList = groupGuests.map((g) => (g.guestName || 'Guest').trim()).join(' & ');
+  const linksBlock = groupGuests
+    .map((g) => {
+      const n = (g.guestName || 'Guest').trim();
+      const countText = g.matchedCount > 0 ? ` (${g.matchedCount} photos)` : '';
+      return `👤 *${n}*${countText}:\n${g.portalUrl}`;
+    })
+    .join('\n\n');
+  const promoFooter = formatStudioPromoFooter(
+    variantIdx,
+    safeBrand,
+    studioPhone,
+    studioInstagram,
+    studioWebsite
+  );
+
+  return (
+    `Hello ${namesList}! 🎉\n\n` +
+    `Your memories from *${eventTitle}* by *${safeBrand}* are ready! ✨\n\n` +
+    `🔗 *Personal Photo Links:*\n${linksBlock}` +
+    promoFooter
+  );
 }
 
 /**
@@ -238,9 +310,16 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
     } catch (_) {}
   }
 
-  // Cumulative anti-ban schedule clock
-  let cumulativeDelayMs = 1500; // Start first message in ~1.5s
+  // Ultra-Safe Anti-Ban Schedule Clock:
+  // - 45–90s random stagger delay between every unique phone number
+  // - +3–5 min cooldown break after every 8 messages
+  // - +15–20 min hourly wave break after every 20 messages (~20 cold messages/hr cap)
+  let cumulativeDelayMs = 4_000; // Start first message in ~4s
   let queuePosition = 0;
+
+  // Group valid guests by normalized phone number so duplicate registrations (#2, #3)
+  // on the same phone receive ONE merged message instead of multiple back-to-back hits.
+  const phoneGroups = new Map<string, GuestDispatchInput[]>();
 
   for (let i = 0; i < guests.length; i++) {
     const g = guests[i];
@@ -252,7 +331,7 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
       continue;
     }
 
-    const messageText = buildPersonalizedMessage(
+    const previewMsg = buildPersonalizedMessage(
       i,
       g.guestName,
       eventTitle,
@@ -264,8 +343,8 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
       studioWebsite
     );
 
-    // Validation failures -> record honest FAILED audit entry immediately
-    if (!cleanDigits || cleanDigits.length < 10 || cleanDigits.length > 15) {
+    // Block missing/invalid/fake test phone numbers before touching WhatsApp socket
+    if (!cleanDigits || cleanDigits.length < 10 || cleanDigits.length > 15 || isLikelyFakePhone(cleanDigits)) {
       failedCount++;
       await supabaseAdmin.from('guest_delivery_logs').insert({
         workspace_id: workspaceId,
@@ -275,8 +354,10 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
         status: 'FAILED',
         recipient: displayRecipient,
         matched_count: g.matchedCount,
-        error_message: 'Invalid phone number (fewer than 10 valid digits)',
-        payload: { message: messageText, link: g.portalUrl, is_resend: !!g.isResend },
+        error_message: isLikelyFakePhone(cleanDigits)
+          ? 'Blocked invalid or test phone number (Anti-Ban Guard)'
+          : 'Invalid phone number (fewer than 10 valid digits)',
+        payload: { message: previewMsg, link: g.portalUrl, is_resend: !!g.isResend },
       });
       await supabaseAdmin
         .from('event_guest_registrations')
@@ -296,7 +377,7 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
         recipient: displayRecipient,
         matched_count: g.matchedCount,
         error_message: session.reason || 'Studio WhatsApp account is disconnected',
-        payload: { message: messageText, link: g.portalUrl, is_resend: !!g.isResend },
+        payload: { message: previewMsg, link: g.portalUrl, is_resend: !!g.isResend },
       });
       await supabaseAdmin
         .from('event_guest_registrations')
@@ -305,48 +386,78 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
       continue;
     }
 
-    // Anti-ban human-like stagger delay calculation
+    const arr = phoneGroups.get(cleanDigits) || [];
+    arr.push(g);
+    phoneGroups.set(cleanDigits, arr);
+  }
+
+  let groupIdx = 0;
+  for (const [cleanDigits, groupGuests] of phoneGroups.entries()) {
+    const displayRecipient = `+${cleanDigits}`;
+    const primaryGuest = groupGuests[0];
+    const messageText = buildCombinedPersonalizedMessage(
+      groupIdx,
+      groupGuests,
+      eventTitle,
+      studioBrandName,
+      studioPhone || (session.phoneNumber ? `+${session.phoneNumber}` : undefined),
+      studioInstagram,
+      studioWebsite
+    );
+    groupIdx++;
+
+    // Ultra-Safe Anti-Ban human-like stagger delay calculation
     if (queuePosition > 0) {
-      const jitterMs = 12_000 + Math.floor(Math.random() * 14_000); // 12s – 26s
+      const jitterMs = 45_000 + Math.floor(Math.random() * 45_000); // 45s – 90s
       cumulativeDelayMs += jitterMs;
-      // Micro-batch cooldown break every 10 messages (+45s to +75s)
-      if (queuePosition % 10 === 0) {
-        cumulativeDelayMs += 45_000 + Math.floor(Math.random() * 30_000);
+      // 3–5 min cooldown break after every 8 messages
+      if (queuePosition % 8 === 0) {
+        cumulativeDelayMs += 180_000 + Math.floor(Math.random() * 120_000);
+      }
+      // 15–20 min hourly wave break after every 20 messages (~20 cold messages/hr cap)
+      if (queuePosition % 20 === 0) {
+        cumulativeDelayMs += 900_000 + Math.floor(Math.random() * 300_000);
       }
     }
     const scheduledAtIso = new Date(Date.now() + cumulativeDelayMs).toISOString();
-    const batchNumber = Math.floor(queuePosition / 10) + 1;
+    const batchNumber = Math.floor(queuePosition / 8) + 1;
     queuePosition++;
 
-    // 1. Create tracking row in guest_delivery_logs as QUEUED
-    const { data: logRow, error: logErr } = await supabaseAdmin
-      .from('guest_delivery_logs')
-      .insert({
-        workspace_id: workspaceId,
-        gallery_id: galleryId,
-        guest_id: g.guestId,
-        channel: 'WHATSAPP',
-        status: 'QUEUED',
-        recipient: displayRecipient,
-        matched_count: g.matchedCount,
-        error_message: null,
-        payload: {
-          message: messageText,
-          link: g.portalUrl,
-          is_resend: !!g.isResend,
-          anti_ban_batch: batchNumber,
-          anti_ban_delay_sec: Math.round(cumulativeDelayMs / 1000),
-          scheduled_for: scheduledAtIso,
-        },
-      })
-      .select('id')
-      .maybeSingle();
+    // Create tracking rows for each guest in the merged phone group
+    let primaryLogId: string | null = null;
+    for (let gi = 0; gi < groupGuests.length; gi++) {
+      const g = groupGuests[gi];
+      const { data: logRow, error: logErr } = await supabaseAdmin
+        .from('guest_delivery_logs')
+        .insert({
+          workspace_id: workspaceId,
+          gallery_id: galleryId,
+          guest_id: g.guestId,
+          channel: 'WHATSAPP',
+          status: 'QUEUED',
+          recipient: displayRecipient,
+          matched_count: g.matchedCount,
+          error_message: null,
+          payload: {
+            message: messageText,
+            link: g.portalUrl,
+            is_resend: !!g.isResend,
+            merged_with_count: groupGuests.length > 1 ? groupGuests.length : undefined,
+            anti_ban_batch: batchNumber,
+            anti_ban_delay_sec: Math.round(cumulativeDelayMs / 1000),
+            scheduled_for: scheduledAtIso,
+          },
+        })
+        .select('id')
+        .maybeSingle();
 
-    if (logErr) {
-      console.warn('[GalleryWA] Failed inserting guest_delivery_logs row:', logErr.message);
+      if (logErr) {
+        console.warn('[GalleryWA] Failed inserting guest_delivery_logs row:', logErr.message);
+      }
+      if (gi === 0) primaryLogId = logRow?.id || null;
     }
 
-    // 2. Enqueue staggered action into baileys_action_queue (picked up automatically by baileys-worker)
+    // Enqueue ONE staggered action per unique phone number into baileys_action_queue
     const { error: qErr } = await supabaseAdmin
       .from('baileys_action_queue')
       .insert({
@@ -358,27 +469,29 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
         payload: {
           to: `${cleanDigits}@s.whatsapp.net`,
           text: messageText,
-          _guestDeliveryLogId: logRow?.id || null,
-          _guestId: g.guestId,
+          _guestDeliveryLogId: primaryLogId,
+          _guestId: primaryGuest.guestId,
           _galleryId: galleryId,
           _antiBanBatch: batchNumber,
         },
       });
 
     if (qErr) {
-      failedCount++;
-      if (logRow?.id) {
+      failedCount += groupGuests.length;
+      if (primaryLogId) {
         await supabaseAdmin
           .from('guest_delivery_logs')
           .update({ status: 'FAILED', error_message: `Queue error: ${qErr.message}` })
-          .eq('id', logRow.id);
+          .eq('id', primaryLogId);
       }
     } else {
-      queuedCount++;
-      await supabaseAdmin
-        .from('event_guest_registrations')
-        .update({ notification_status: 'QUEUED', updated_at: new Date().toISOString() })
-        .eq('id', g.guestId);
+      queuedCount += groupGuests.length;
+      for (const g of groupGuests) {
+        await supabaseAdmin
+          .from('event_guest_registrations')
+          .update({ notification_status: 'QUEUED', updated_at: new Date().toISOString() })
+          .eq('id', g.guestId);
+      }
     }
   }
 

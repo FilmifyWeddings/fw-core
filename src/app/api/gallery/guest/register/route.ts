@@ -245,22 +245,40 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: regErr.message }, { status: 500 });
     }
 
-    // 6. Update aggregate count on event_galleries asynchronously (fire-and-forget)
-    (async () => {
-      try {
-        const { count } = await supabaseAdmin
-          .from('event_guest_registrations')
-          .select('*', { count: 'exact', head: true })
-          .eq('gallery_id', gallery.id);
+    const [, waSessRes] = await Promise.all([
+      (async () => {
+        try {
+          const { count } = await supabaseAdmin
+            .from('event_guest_registrations')
+            .select('*', { count: 'exact', head: true })
+            .eq('gallery_id', gallery.id);
 
-        if (typeof count === 'number') {
-          await supabaseAdmin
-            .from('event_galleries')
-            .update({ total_registered_guests: count })
-            .eq('id', gallery.id);
-        }
-      } catch (_) {}
-    })();
+          if (typeof count === 'number') {
+            await supabaseAdmin
+              .from('event_galleries')
+              .update({ total_registered_guests: count })
+              .eq('id', gallery.id);
+          }
+        } catch (_) {}
+      })(),
+      workspaceId && workspaceId !== '00000000-0000-0000-0000-000000000000'
+        ? supabaseAdmin
+            .from('baileys_sessions')
+            .select('phone_number, conn_state, status')
+            .or(`workspace_id.eq.${workspaceId},user_id.eq.${workspaceId}`)
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        : Promise.resolve({ data: null as any }),
+    ]);
+
+    const waSess = (waSessRes as any)?.data;
+    const studioWaPhone =
+      waSess &&
+      (waSess.conn_state === 'open' || waSess.status === 'open' || waSess.status === 'CONNECTED') &&
+      waSess.phone_number
+        ? String(waSess.phone_number).replace(/\D/g, '')
+        : null;
 
     let matchedPhotos: any[] = [];
     if (matchedPhotoIds.length > 0) {
@@ -290,6 +308,7 @@ export async function POST(req: NextRequest) {
       gallery_title: gallery.title,
       gallery_slug: gallery.slug,
       status: gallery.status,
+      studio_whatsapp_phone: studioWaPhone,
       matched_photos: matchedPhotos,
       photos: matchedPhotos,
       matched_photos_count: matchedPhotos.length,

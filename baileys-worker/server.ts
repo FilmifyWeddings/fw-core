@@ -257,6 +257,14 @@ async function verifyWhatsAppRecipient(
   if (targetDigits.length < 10 || targetDigits.length > 15) {
     throw new Error('Invalid phone number (must be 10-15 digits)');
   }
+  const last10 = targetDigits.slice(-10);
+  if (
+    /^(.)\1{9}$/.test(last10) ||
+    ['1234567890', '0123456789', '9876543210', '1111122222', '1234512345'].includes(last10) ||
+    new Set(last10.split('')).size < 4
+  ) {
+    throw new Error('Invalid or test phone number (blocked by Anti-Ban Guard)');
+  }
 
   try {
     const usync = new USyncQuery().withContext('message').withDeviceProtocol().withLIDProtocol();
@@ -959,9 +967,21 @@ async function extractVideoMetadata(videoBuffer: Buffer): Promise<{ jpegThumbnai
   }
 }
 
+async function simulateHumanTyping(sock: ReturnType<typeof makeWASocket>, to: string): Promise<void> {
+  if (!to || to.endsWith('@g.us')) return;
+  try {
+    await (sock as any).presenceSubscribe?.(to).catch(() => {});
+    await (sock as any).sendPresenceUpdate?.('composing', to).catch(() => {});
+    const typingMs = 2200 + Math.floor(Math.random() * 1800); // 2.2s - 4.0s human typing
+    await new Promise(r => setTimeout(r, typingMs));
+    await (sock as any).sendPresenceUpdate?.('paused', to).catch(() => {});
+  } catch {}
+}
+
 // ─── Message Sending Helpers ──────────────────────────────────────────────────
 async function sendTextMessage(to: string, text: string, wsId = WORKSPACE_ID): Promise<string | null> {
   const targetSock = await getWorkspaceSocket(wsId);
+  await simulateHumanTyping(targetSock, to);
   const result = await targetSock.sendMessage(to, { text });
   return result?.key?.id ?? null;
 }
@@ -2258,7 +2278,7 @@ async function startBaileysSocket(forceFresh = false, targetWorkspaceId?: string
     connectTimeoutMs: 60_000,
     defaultQueryTimeoutMs: 60_000,
     retryRequestDelayMs: 2500,
-    markOnlineOnConnect: true,
+    markOnlineOnConnect: false,
     browser: ['Studio Core', 'Chrome', '1.0.0'] as [string, string, string],
     syncFullHistory: false,
   });

@@ -3452,7 +3452,7 @@ function AlbumStudioContent() {
                           </div>
                           <div>
                             <div className="text-xs font-black text-zinc-900">WhatsApp Delivery</div>
-                            <div className="text-[11px] text-zinc-500">Anti-Ban 12–26s staggered</div>
+                            <div className="text-[11px] text-zinc-500">Ultra-Safe Anti-Ban (45–90s + 20/hr cap)</div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 flex-wrap justify-end text-[11px] font-bold">
@@ -4822,7 +4822,7 @@ function AlbumStudioContent() {
                     </span>
                   </div>
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    <strong className="text-emerald-700">Anti-Ban Protected:</strong> Sends via studio WhatsApp with 12–26s random stagger delays &amp; batch cooldowns. Logs saved in Analytics &amp; WhatsApp Integrations.
+                    <strong className="text-emerald-700">Ultra-Safe Anti-Ban:</strong> 45–90s human stagger, 3–5m break every 8 msgs, 20/hr cap, duplicate-phone merge &amp; fake-number guard. Logs saved in Analytics &amp; WhatsApp Integrations.
                   </p>
                 </div>
               </label>

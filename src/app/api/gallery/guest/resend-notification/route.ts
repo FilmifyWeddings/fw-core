@@ -74,8 +74,12 @@ export async function POST(req: NextRequest) {
     let resentCount = 0;
     let failedCount = 0;
 
-    await Promise.allSettled(
-      guests.map(async (guest) => {
+    // Process guests in batches of 3 to avoid SMTP / Resend concurrency rate limits
+    const RESEND_CONCURRENCY = 3;
+    for (let idx = 0; idx < guests.length; idx += RESEND_CONCURRENCY) {
+      const batch = guests.slice(idx, idx + RESEND_CONCURRENCY);
+      await Promise.allSettled(
+        batch.map(async (guest) => {
         const guestName = guest.guest_name || guest.name || 'Guest';
         const guestEmail = guest.guest_email || guest.email;
         const guestPhone = guest.guest_phone || guest.phone;
@@ -179,8 +183,12 @@ export async function POST(req: NextRequest) {
             })
             .eq('id', guest.id);
         }
-      })
-    );
+        })
+      );
+      if (idx + RESEND_CONCURRENCY < guests.length) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
 
     return NextResponse.json({
       success: true,

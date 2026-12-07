@@ -108,9 +108,10 @@ export async function POST(req: NextRequest) {
           }
 
           const waDispatchInputs: GuestDispatchInput[] = [];
+          const emailTasks: Array<() => Promise<void>> = [];
           let totalNotified = 0;
 
-          // Match each guest using fast paginated Float32 cache and send emails concurrently
+          // Match each guest using fast paginated Float32 cache (face matching runs in parallel; emails throttle below)
           await Promise.allSettled(
             guestsList.map(async (guest) => {
               const existingMatched = new Set<string>(
@@ -151,75 +152,89 @@ export async function POST(req: NextRequest) {
               }
 
               if (wantEmail && guest.guest_email && !alreadyEmailedGuestIds.has(guest.id)) {
-                try {
-                  const emailRes = await sendGuestGalleryPublishedEmail({
-                    toEmail: guest.guest_email,
-                    guestName: guest.guest_name,
-                    eventTitle: gallery.title,
-                    gallerySlug: gallery.slug,
-                    matchedCount: matchedPhotoIds.length,
-                    portalUrl: guestPortalUrl,
-                    studioName,
-                    studioLogoUrl,
-                    studioPhone,
-                  });
+                emailTasks.push(async () => {
+                  try {
+                    const emailRes = await sendGuestGalleryPublishedEmail({
+                      toEmail: guest.guest_email,
+                      guestName: guest.guest_name,
+                      eventTitle: gallery.title,
+                      gallerySlug: gallery.slug,
+                      matchedCount: matchedPhotoIds.length,
+                      portalUrl: guestPortalUrl,
+                      studioName,
+                      studioLogoUrl,
+                      studioPhone,
+                    });
 
-                  await supabaseAdmin.from('guest_delivery_logs').insert({
-                    workspace_id: workspaceId,
-                    gallery_id: targetId,
-                    guest_id: guest.id,
-                    channel: 'EMAIL',
-                    status: emailRes.success ? 'DELIVERED' : 'FAILED',
-                    recipient: guest.guest_email,
-                    matched_count: matchedPhotoIds.length,
-                    error_message: emailRes.success ? null : String((emailRes as any).error || 'Email delivery failed'),
-                    payload: {
-                      subject: `📸 ${guest.guest_name}, your photos from ${gallery.title} are ready!`,
-                      link: guestPortalUrl,
-                      error: (emailRes as any).error,
-                    },
-                  });
+                    await supabaseAdmin.from('guest_delivery_logs').insert({
+                      workspace_id: workspaceId,
+                      gallery_id: targetId,
+                      guest_id: guest.id,
+                      channel: 'EMAIL',
+                      status: emailRes.success ? 'DELIVERED' : 'FAILED',
+                      recipient: guest.guest_email,
+                      matched_count: matchedPhotoIds.length,
+                      error_message: emailRes.success ? null : String((emailRes as any).error || 'Email delivery failed'),
+                      payload: {
+                        subject: `📸 ${guest.guest_name}, your photos from ${gallery.title} are ready!`,
+                        link: guestPortalUrl,
+                        error: (emailRes as any).error,
+                      },
+                    });
 
-                  if (emailRes.success) {
-                    totalNotified++;
-                    await supabaseAdmin
-                      .from('event_guest_registrations')
-                      .update({
-                        notification_status: 'SENT',
-                        email_sent_at: new Date().toISOString(),
-                        updated_at: new Date().toISOString(),
-                      })
-                      .eq('id', guest.id);
-                  } else if (!wantWhatsApp) {
-                    await supabaseAdmin
-                      .from('event_guest_registrations')
-                      .update({
-                        notification_status: 'FAILED',
-                        updated_at: new Date().toISOString(),
-                      })
-                      .eq('id', guest.id);
+                    if (emailRes.success) {
+                      totalNotified++;
+                      await supabaseAdmin
+                        .from('event_guest_registrations')
+                        .update({
+                          notification_status: 'SENT',
+                          email_sent_at: new Date().toISOString(),
+                          updated_at: new Date().toISOString(),
+                        })
+                        .eq('id', guest.id);
+                    } else if (!wantWhatsApp) {
+                      await supabaseAdmin
+                        .from('event_guest_registrations')
+                        .update({
+                          notification_status: 'FAILED',
+                          updated_at: new Date().toISOString(),
+                        })
+                        .eq('id', guest.id);
+                    }
+                  } catch (mailErr: any) {
+                    console.warn('[PublishEmail] Background email error:', mailErr?.message);
+                    await supabaseAdmin.from('guest_delivery_logs').insert({
+                      workspace_id: workspaceId,
+                      gallery_id: targetId,
+                      guest_id: guest.id,
+                      channel: 'EMAIL',
+                      status: 'FAILED',
+                      recipient: guest.guest_email,
+                      matched_count: matchedPhotoIds.length,
+                      error_message: mailErr?.message || 'Email dispatch exception',
+                      payload: {
+                        subject: `📸 ${guest.guest_name}, your photos from ${gallery.title} are ready!`,
+                        link: guestPortalUrl,
+                        error: mailErr?.message || 'Email dispatch exception',
+                      },
+                    });
                   }
-                } catch (mailErr: any) {
-                  console.warn('[PublishEmail] Background email error:', mailErr?.message);
-                  await supabaseAdmin.from('guest_delivery_logs').insert({
-                    workspace_id: workspaceId,
-                    gallery_id: targetId,
-                    guest_id: guest.id,
-                    channel: 'EMAIL',
-                    status: 'FAILED',
-                    recipient: guest.guest_email,
-                    matched_count: matchedPhotoIds.length,
-                    error_message: mailErr?.message || 'Email dispatch exception',
-                    payload: {
-                      subject: `📸 ${guest.guest_name}, your photos from ${gallery.title} are ready!`,
-                      link: guestPortalUrl,
-                      error: mailErr?.message || 'Email dispatch exception',
-                    },
-                  });
-                }
+                });
               }
             })
           );
+
+          // Throttled email pool (max 3 concurrent, 250ms spacing) to prevent SMTP / Resend 429 & connection-limit failures
+          if (emailTasks.length > 0) {
+            const EMAIL_CONCURRENCY = 3;
+            for (let idx = 0; idx < emailTasks.length; idx += EMAIL_CONCURRENCY) {
+              const slice = emailTasks.slice(idx, idx + EMAIL_CONCURRENCY);
+              await Promise.allSettled(slice.map((fn) => fn()));
+              if (idx + EMAIL_CONCURRENCY < emailTasks.length) {
+                await new Promise((r) => setTimeout(r, 350));
+              }
+            }
+          }
 
           // Queue WhatsApp batch with Anti-Ban staggered jitter delays
           if (wantWhatsApp && waDispatchInputs.length > 0) {

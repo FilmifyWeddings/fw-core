@@ -79,36 +79,48 @@ async function sendMailWithFallback(mailOptions: {
 }) {
   const cleanFromObj = parseCleanFrom(mailOptions.from);
   const cleanFromHeader = `${cleanFromObj.name} <${cleanFromObj.address}>`;
+  let lastError = 'All email providers failed or sender address rejected by mail server.';
 
-  // ── Provider 1: Resend HTTP API (Port 443) ──
+  // ── Provider 1: Resend HTTP API (Port 443, with 429/5xx backoff retry) ──
   const resendApiKey = process.env.RESEND_API_KEY;
   if (resendApiKey) {
-    try {
-      const fromAddr = cleanFromHeader;
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${resendApiKey.trim()}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddr,
-          to: [mailOptions.to],
-          subject: mailOptions.subject,
-          text: mailOptions.text,
-          html: mailOptions.html,
-        }),
-      });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${resendApiKey.trim()}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: cleanFromHeader,
+            to: [mailOptions.to],
+            subject: mailOptions.subject,
+            text: mailOptions.text,
+            html: mailOptions.html,
+          }),
+        });
 
-      const resData = await res.json().catch(() => ({}));
-      if (res.ok && resData.id) {
-        console.log(`[Resend API Success] Email ID: ${resData.id} delivered to ${mailOptions.to}`);
-        return { success: true, messageId: resData.id, provider: 'resend' };
-      } else {
-        console.warn('[Resend API Notice]:', resData);
+        const resData = await res.json().catch(() => ({}));
+        if (res.ok && resData.id) {
+          console.log(`[Resend API Success] Email ID: ${resData.id} delivered to ${mailOptions.to}`);
+          return { success: true, messageId: resData.id, provider: 'resend' };
+        }
+        lastError = resData?.message || `Resend HTTP ${res.status}`;
+        console.warn('[Resend API Notice]:', res.status, resData);
+        if ((res.status === 429 || res.status >= 500) && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+          continue;
+        }
+        break;
+      } catch (resendErr: any) {
+        lastError = resendErr?.message || 'Resend network error';
+        console.warn('[Resend API Dispatch Error]:', lastError);
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+          continue;
+        }
       }
-    } catch (resendErr: any) {
-      console.warn('[Resend API Dispatch Error]:', resendErr?.message);
     }
   }
 
@@ -138,7 +150,9 @@ async function sendMailWithFallback(mailOptions: {
         console.log(`[Brevo API Success] MessageID: ${brevoData.messageId}`);
         return { success: true, messageId: brevoData.messageId, provider: 'brevo' };
       }
+      if (brevoData?.message) lastError = brevoData.message;
     } catch (brevoErr: any) {
+      lastError = brevoErr?.message || lastError;
       console.warn('[Brevo API Dispatch Error]:', brevoErr?.message);
     }
   }
@@ -167,39 +181,35 @@ async function sendMailWithFallback(mailOptions: {
       console.log(`[Gmail SMTP Success] MessageID: ${info.messageId}`);
       return { success: true, messageId: info.messageId, provider: 'gmail' };
     } catch (gmailErr: any) {
+      lastError = gmailErr?.message || lastError;
       console.warn('[Gmail SMTP Dispatch Notice]:', gmailErr?.message);
     }
   }
 
-  // ── Provider 4: Hostinger SMTP (Port 465 SSL -> Port 587 STARTTLS) ──
+  // ── Provider 4: Hostinger SMTP (Port 465 SSL -> Port 587 STARTTLS, with transient retry) ──
   const defaultPort = parseInt(process.env.SMTP_PORT || '465', 10);
-  try {
-    const isSecure = defaultPort === 465;
-    const transporter = createTransporter(defaultPort, isSecure);
-    const info = await transporter.sendMail({
-      ...mailOptions,
-      from: cleanFromObj,
-    });
-    console.log(`[Hostinger SMTP Port ${defaultPort} Success] MessageID: ${info.messageId}`);
-    return { success: true, messageId: info.messageId, provider: 'hostinger' };
-  } catch (err1: any) {
-    console.warn(`[Hostinger SMTP Port ${defaultPort} Notice]: ${err1.message}. Attempting fallback port 587...`);
+  const smtpPorts = [defaultPort, defaultPort === 465 ? 587 : 465];
+  for (const port of smtpPorts) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const transporter = createTransporter(port, port === 465);
+        const info = await transporter.sendMail({
+          ...mailOptions,
+          from: cleanFromObj,
+        });
+        console.log(`[Hostinger SMTP Port ${port} Success] MessageID: ${info.messageId}`);
+        return { success: true, messageId: info.messageId, provider: 'hostinger' };
+      } catch (smtpErr: any) {
+        lastError = smtpErr?.message || lastError;
+        console.warn(`[Hostinger SMTP Port ${port} Notice (attempt ${attempt + 1})]: ${lastError}`);
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      }
+    }
   }
 
-  try {
-    const fallbackPort = defaultPort === 465 ? 587 : 465;
-    const transporterFallback = createTransporter(fallbackPort, fallbackPort === 465);
-    const info = await transporterFallback.sendMail({
-      ...mailOptions,
-      from: cleanFromObj,
-    });
-    console.log(`[Hostinger SMTP Fallback Port ${fallbackPort} Success] MessageID: ${info.messageId}`);
-    return { success: true, messageId: info.messageId, provider: 'hostinger' };
-  } catch (err2: any) {
-    console.error(`[Hostinger SMTP Fallback Error]:`, err2.message);
-  }
-
-  return { success: false, error: 'All email providers failed or sender address rejected by mail server.' };
+  return { success: false, error: lastError };
 }
 
 /**

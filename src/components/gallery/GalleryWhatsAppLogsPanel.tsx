@@ -298,7 +298,7 @@ export default function GalleryWhatsAppLogsPanel({
       <div className="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-center gap-2.5">
         <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
         <p className="text-[11px] text-emerald-900 leading-relaxed">
-          <strong className="font-black">Anti-Ban Protection Active:</strong> Messages dispatch with <strong>12–26s random stagger delays</strong>, <strong>10-message batch cooldowns</strong>, and rotating personalized brand messages.
+          <strong className="font-black">Ultra-Safe Anti-Ban Active:</strong> 45–90s random stagger, 3–5 min break every 8 messages, max 20/hr wave cap, duplicate-phone merge, fake-number blocker &amp; human typing simulation.
         </p>
       </div>
 
