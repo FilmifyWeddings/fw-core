@@ -24,6 +24,8 @@ import makeWASocket, {
   prepareWAMessageMedia,
   generateWAMessageFromContent,
   Browsers,
+  USyncQuery,
+  USyncUser,
 } from '@whiskeysockets/baileys';
 import { Boom } from '@hapi/boom';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
@@ -202,6 +204,99 @@ type WorkspaceSession = {
 
 const activeSessions = new Map<string, WorkspaceSession>();
 
+function isSocketOpenAndAuthed(sock?: ReturnType<typeof makeWASocket> | null): boolean {
+  if (!sock || !sock.user?.id) return false;
+  const wsClient = (sock as any)?.ws;
+  if (wsClient && typeof wsClient.isOpen === 'boolean') {
+    return wsClient.isOpen;
+  }
+  return true;
+}
+
+function normalizeRecipientJid(rawTo?: string | null): string {
+  if (!rawTo || typeof rawTo !== 'string') return '';
+  const trimmed = rawTo.trim();
+  if (
+    trimmed.endsWith('@g.us') ||
+    trimmed.endsWith('@lid') ||
+    trimmed.endsWith('@newsletter') ||
+    trimmed.endsWith('@broadcast')
+  ) {
+    return trimmed;
+  }
+  const basePart = trimmed.split('@')[0].split(':')[0].split('#')[0];
+  let digits = basePart.replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (digits.length === 11 && digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 10 && /^[6-9]/.test(digits)) {
+    digits = `91${digits}`;
+  }
+  return `${digits}@s.whatsapp.net`;
+}
+
+/**
+ * Verifies a 1:1 WhatsApp recipient using message-routing USync (context="message" + device protocol)
+ * instead of phonebook contact-sync (which WhatsApp rate-limits and causes false negatives).
+ * Only rejects when WhatsApp explicitly confirms 0 registered devices for the target JID.
+ */
+async function verifyWhatsAppRecipient(
+  targetSock: ReturnType<typeof makeWASocket>,
+  rawTo: string
+): Promise<string> {
+  const normalizedJid = normalizeRecipientJid(rawTo);
+  if (!normalizedJid) {
+    throw new Error('Invalid phone number format');
+  }
+  if (!normalizedJid.endsWith('@s.whatsapp.net')) {
+    return normalizedJid;
+  }
+
+  const targetDigits = normalizedJid.split('@')[0];
+  if (targetDigits.length < 10 || targetDigits.length > 15) {
+    throw new Error('Invalid phone number (must be 10-15 digits)');
+  }
+
+  try {
+    const usync = new USyncQuery().withContext('message').withDeviceProtocol().withLIDProtocol();
+    usync.withUser(new USyncUser().withId(normalizedJid));
+    const usyncRes = await (targetSock as any).executeUSyncQuery(usync);
+
+    if (usyncRes && Array.isArray(usyncRes.list) && usyncRes.list.length > 0) {
+      const matchedNode = usyncRes.list.find((entry: any) => {
+        const entryDigits = String(entry?.id || '').split('@')[0].split(':')[0];
+        return entryDigits === targetDigits;
+      });
+      if (
+        matchedNode &&
+        matchedNode.devices &&
+        Array.isArray(matchedNode.devices.deviceList) &&
+        matchedNode.devices.deviceList.length === 0
+      ) {
+        throw new Error('Phone number is not registered on WhatsApp');
+      }
+    }
+  } catch (err: any) {
+    if (err?.message === 'Phone number is not registered on WhatsApp') {
+      throw err;
+    }
+    const msg = String(err?.message || err || '').toLowerCase();
+    if (
+      msg.includes('connection closed') ||
+      msg.includes('not connected') ||
+      msg.includes('socket') ||
+      msg.includes('428') ||
+      msg.includes('515')
+    ) {
+      throw err;
+    }
+    logger.warn({ err: err?.message, normalizedJid }, 'USync device pre-check soft warning (proceeding with send)');
+  }
+
+  return normalizedJid;
+}
+
 async function getWorkspaceSocket(wsId?: string | null): Promise<ReturnType<typeof makeWASocket>> {
   let resolvedWsId = wsId?.trim();
 
@@ -218,9 +313,9 @@ async function getWorkspaceSocket(wsId?: string | null): Promise<ReturnType<type
 
   const effectiveId = resolvedWsId;
 
-  // 1. Direct activeSessions lookup
+  // 1. Direct activeSessions lookup (must be BOTH authenticated AND WebSocket open)
   let sess = activeSessions.get(effectiveId);
-  if (sess && sess.sock && sess.sock.user?.id) return sess.sock;
+  if (isSocketOpenAndAuthed(sess?.sock)) return sess!.sock;
 
   // 2. Check DB session mapping for user_id or workspace_id
   let mappedId = effectiveId;
@@ -234,38 +329,42 @@ async function getWorkspaceSocket(wsId?: string | null): Promise<ReturnType<type
     if (dbSess) {
       mappedId = dbSess.user_id || dbSess.workspace_id || effectiveId;
       sess = activeSessions.get(mappedId);
-      if (sess && sess.sock && sess.sock.user?.id) return sess.sock;
+      if (isSocketOpenAndAuthed(sess?.sock)) return sess!.sock;
     }
   } catch {}
 
   const targetId = hasDiskSession(mappedId) ? mappedId : (hasDiskSession(effectiveId) ? effectiveId : mappedId);
-
-  // 3. Auto-restore on-the-fly from disk session
-  if (hasDiskSession(targetId)) {
-    logger.info({ workspaceId: targetId }, '🔌 Disk credentials found — auto-restoring socket into memory on-the-fly...');
-    await startBaileysSocket(false, targetId);
-    sess = activeSessions.get(targetId) || activeSessions.get(effectiveId);
-    if (sess && sess.sock && sess.sock.user?.id) return sess.sock;
-  }
-
-  // 4. Final attempt to restore socket
-  logger.info({ workspaceId: targetId }, '🔌 Restoring socket from disk/DB creds...');
-  await startBaileysSocket(false, targetId);
   sess = activeSessions.get(targetId) || activeSessions.get(effectiveId);
 
-  // If session is currently reconnecting/handshaking with disk credentials, wait briefly for handshake
-  if (sess && sess.sock && !sess.sock.user?.id && hasDiskSession(targetId)) {
-    for (let i = 0; i < 4; i++) {
-      await new Promise(r => setTimeout(r, 500));
+  // 3. Trigger socket restore if missing or closed/closing
+  const wsClient = (sess?.sock as any)?.ws;
+  const isClosingOrClosed = !sess?.sock || wsClient?.isClosed === true || wsClient?.isClosing === true;
+  if (isClosingOrClosed) {
+    logger.info({ workspaceId: targetId, hasDisk: hasDiskSession(targetId) }, '🔌 Socket missing or closed — restoring Baileys socket...');
+    await startBaileysSocket(false, targetId);
+  }
+
+  // 4. Wait up to 12s for handshake & WebSocket OPEN state if disk credentials exist
+  if (hasDiskSession(targetId) || activeSessions.has(targetId) || activeSessions.has(effectiveId)) {
+    for (let i = 0; i < 24; i++) {
       sess = activeSessions.get(targetId) || activeSessions.get(effectiveId);
-      if (sess?.sock?.user?.id) return sess.sock;
+      if (isSocketOpenAndAuthed(sess?.sock)) {
+        return sess!.sock;
+      }
+      await new Promise(r => setTimeout(r, 500));
     }
   }
 
-  if (!sess || !sess.sock || !sess.sock.user?.id) {
-    throw new Error('WhatsApp is not connected. Please scan the QR code in WhatsApp Web Integration before sending messages.');
+  sess = activeSessions.get(targetId) || activeSessions.get(effectiveId);
+  if (isSocketOpenAndAuthed(sess?.sock)) {
+    return sess!.sock;
   }
-  return sess.sock;
+
+  if (hasDiskSession(targetId)) {
+    throw new Error('Connection Closed (WhatsApp socket reconnecting)');
+  }
+
+  throw new Error('WhatsApp is not connected. Please scan the QR code in WhatsApp Web Integration before sending messages.');
 }
 
 // ─── Session State Helpers ────────────────────────────────────────────────────
@@ -1525,34 +1624,32 @@ async function executeAction(action: {
   let waMessageId: string | null = null;
 
   try {
-    // ── Pre-flight onWhatsApp validation for individual numbers ─────────────
-    const targetTo = (action.payload as any)?.to || (action.payload as any)?.jid;
-    if (targetTo && typeof targetTo === 'string' && !targetTo.endsWith('@g.us')) {
-      const cleanDigits = targetTo.split('@')[0].replace(/[^0-9]/g, '');
-      if (cleanDigits) {
-        try {
-          const waResults = await targetSock.onWhatsApp(cleanDigits);
-          if (!waResults || waResults.length === 0 || !waResults[0]?.exists) {
-            const notOnWaErr = 'Phone number is not registered on WhatsApp';
-            logger.warn({ targetTo, cleanDigits }, `⚠️ ${notOnWaErr}`);
-            if (checkLogId) {
-              await supabase
-                .from('whatsapp_workflow_logs')
-                .update({
-                  status: 'failed',
-                  error_message: notOnWaErr,
-                  updated_at: new Date().toISOString()
-                })
-                .eq('id', checkLogId);
-            }
-            throw new Error(notOnWaErr);
+    // ── Pre-flight recipient normalization & message-context USync device check ──
+    const rawTargetTo = (action.payload as any)?.to || (action.payload as any)?.jid || (action.payload as any)?.recipientJid || (action.payload as any)?.phone;
+    if (rawTargetTo && typeof rawTargetTo === 'string' && !rawTargetTo.endsWith('@g.us')) {
+      try {
+        const verifiedJid = await verifyWhatsAppRecipient(targetSock, rawTargetTo);
+        if ((action.payload as any)?.to) (action.payload as any).to = verifiedJid;
+        if ((action.payload as any)?.jid) (action.payload as any).jid = verifiedJid;
+      } catch (checkErr: any) {
+        if (
+          checkErr?.message === 'Phone number is not registered on WhatsApp' ||
+          String(checkErr?.message || '').startsWith('Invalid phone number')
+        ) {
+          logger.warn({ rawTargetTo, err: checkErr.message }, `⚠️ ${checkErr.message}`);
+          if (checkLogId) {
+            await supabase
+              .from('whatsapp_workflow_logs')
+              .update({
+                status: 'failed',
+                error_message: checkErr.message,
+                updated_at: new Date().toISOString()
+              })
+              .eq('id', checkLogId);
           }
-        } catch (checkErr: any) {
-          if (checkErr.message === 'Phone number is not registered on WhatsApp') {
-            throw checkErr;
-          }
-          logger.warn({ err: checkErr.message, targetTo }, 'onWhatsApp verification soft-error (will proceed with send)');
+          throw checkErr;
         }
+        throw checkErr;
       }
     }
 
@@ -2722,12 +2819,17 @@ function startHealthServer(): http.Server {
         }
         try {
           const targetSock = await getWorkspaceSocket(targetWs);
-          const cleanPhone = phone.replace(/[^0-9]/g, '');
-          const jid = `${cleanPhone}@s.whatsapp.net`;
-          const results = await targetSock.onWhatsApp(jid);
+          const jid = normalizeRecipientJid(phone);
+          await verifyWhatsAppRecipient(targetSock, jid);
           res.writeHead(200);
-          res.end(JSON.stringify({ phone, jid, results }));
+          res.end(JSON.stringify({ phone, jid, exists: true, results: [{ jid, exists: true }] }));
         } catch (checkErr: any) {
+          if (checkErr?.message === 'Phone number is not registered on WhatsApp') {
+            const jid = normalizeRecipientJid(phone);
+            res.writeHead(200);
+            res.end(JSON.stringify({ phone, jid, exists: false, results: [] }));
+            return;
+          }
           res.writeHead(500);
           res.end(JSON.stringify({ error: checkErr.message }));
         }
@@ -2735,8 +2837,10 @@ function startHealthServer(): http.Server {
       }
 
       if (req.method === 'POST' && parsedUrl.pathname === '/trigger') {
-        logger.info('Manual trigger hit — executing queue drain');
-        runQueueDrain().catch(err => logger.error({ err }, 'Manual trigger queue drain error'));
+        logger.info('Manual trigger hit — executing queue drain & scheduling delayed checks');
+        runQueueDrain()
+          .then(() => scheduleNextDelayedCheck())
+          .catch(err => logger.error({ err }, 'Manual trigger queue drain error'));
         res.writeHead(200);
         res.end(JSON.stringify({ success: true, message: 'Queue drain triggered.' }));
         return;
@@ -2878,29 +2982,24 @@ function startHealthServer(): http.Server {
         }
 
         let waMessageId: string | null = null;
-        const jid = to;
+        let jid = to;
 
-        // ── Pre-flight onWhatsApp validation for individual numbers ─────────────
+        // ── Pre-flight recipient normalization & message-context USync device check ──
         if (typeof jid === 'string' && !jid.endsWith('@g.us')) {
-          const cleanDigits = jid.split('@')[0].replace(/[^0-9]/g, '');
-          if (cleanDigits) {
-            try {
-              const waResults = await targetSock.onWhatsApp(cleanDigits);
-              if (!waResults || waResults.length === 0 || !waResults[0]?.exists) {
-                const notOnWaErr = 'Phone number is not registered on WhatsApp';
-                logger.warn({ jid, cleanDigits }, `⚠️ ${notOnWaErr}`);
-                res.writeHead(400, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ success: false, error: notOnWaErr }));
-                return;
-              }
-            } catch (checkErr: any) {
-              if (checkErr.message === 'Phone number is not registered on WhatsApp') {
-                res.writeHead(400, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ success: false, error: checkErr.message }));
-                return;
-              }
-              logger.warn({ err: checkErr.message, jid }, 'onWhatsApp verification soft-error (will proceed with send)');
+          try {
+            jid = await verifyWhatsAppRecipient(targetSock, jid);
+          } catch (checkErr: any) {
+            if (
+              checkErr?.message === 'Phone number is not registered on WhatsApp' ||
+              String(checkErr?.message || '').startsWith('Invalid phone number')
+            ) {
+              logger.warn({ jid, err: checkErr.message }, `⚠️ ${checkErr.message}`);
+              res.writeHead(400, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ success: false, error: checkErr.message }));
+              return;
             }
+            logger.warn({ err: checkErr?.message, jid }, 'Recipient verification soft-error (will proceed with send)');
+            jid = normalizeRecipientJid(jid) || jid;
           }
         }
 

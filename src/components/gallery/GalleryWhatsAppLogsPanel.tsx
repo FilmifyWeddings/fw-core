@@ -3,8 +3,19 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
-  MessageCircle, CheckCircle2, Clock, AlertCircle, RefreshCw,
-  ShieldCheck, Search, ExternalLink, Sparkles, Phone, Filter
+  MessageCircle,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  RefreshCw,
+  ShieldCheck,
+  Search,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
+  Camera,
+  Calendar,
+  Phone,
 } from 'lucide-react';
 
 interface GalleryWaLogRow {
@@ -44,6 +55,17 @@ interface GalleryWhatsAppLogsPanelProps {
   subtitle?: string;
 }
 
+function formatIstDateTime(iso?: string | null): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 export default function GalleryWhatsAppLogsPanel({
   workspaceId,
   galleryId,
@@ -62,8 +84,8 @@ export default function GalleryWhatsAppLogsPanel({
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [expandedCardId, setExpandedCardId] = useState<string | null>(galleryId || null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DELIVERED' | 'QUEUED' | 'FAILED'>('ALL');
-  const [selectedCardId, setSelectedCardId] = useState<string>('ALL');
   const [search, setSearch] = useState('');
 
   const fetchLogs = useCallback(async (silent = false) => {
@@ -96,30 +118,139 @@ export default function GalleryWhatsAppLogsPanel({
     fetchLogs(false);
   }, [fetchLogs]);
 
-  const filteredLogs = useMemo(() => {
-    return logs.filter((l) => {
-      if (statusFilter !== 'ALL') {
-        if (statusFilter === 'QUEUED') {
-          if (l.status !== 'QUEUED' && l.status !== 'PENDING') return false;
-        } else if (l.status !== statusFilter) {
-          return false;
+  const filterLogRows = useCallback(
+    (rows: GalleryWaLogRow[]) => {
+      return rows.filter((l) => {
+        if (statusFilter !== 'ALL') {
+          if (statusFilter === 'QUEUED') {
+            if (l.status !== 'QUEUED' && l.status !== 'PENDING') return false;
+          } else if (l.status !== statusFilter) {
+            return false;
+          }
         }
-      }
-      if (!galleryId && selectedCardId !== 'ALL' && l.gallery_id !== selectedCardId) {
-        return false;
-      }
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          (l.guest_name || '').toLowerCase().includes(q) ||
-          (l.recipient || '').toLowerCase().includes(q) ||
-          (l.gallery_title || '').toLowerCase().includes(q) ||
-          (l.error_message || '').toLowerCase().includes(q)
-        );
-      }
-      return true;
+        if (search.trim()) {
+          const q = search.toLowerCase();
+          return (
+            (l.guest_name || '').toLowerCase().includes(q) ||
+            (l.recipient || '').toLowerCase().includes(q) ||
+            (l.gallery_title || '').toLowerCase().includes(q) ||
+            (l.error_message || '').toLowerCase().includes(q)
+          );
+        }
+        return true;
+      });
+    },
+    [statusFilter, search]
+  );
+
+  const logsByGallery = useMemo(() => {
+    const map = new Map<string, GalleryWaLogRow[]>();
+    for (const row of logs) {
+      const key = row.gallery_id || 'unknown';
+      const arr = map.get(key) || [];
+      arr.push(row);
+      map.set(key, arr);
+    }
+    return map;
+  }, [logs]);
+
+  const visibleCards = useMemo(() => {
+    if (!search.trim() && statusFilter === 'ALL') return cards;
+    return cards.filter((c) => {
+      const cardMatchesTitle = search.trim()
+        ? (c.gallery_title || '').toLowerCase().includes(search.toLowerCase())
+        : false;
+      const matchingLogs = filterLogRows(logsByGallery.get(c.gallery_id) || []);
+      return cardMatchesTitle || matchingLogs.length > 0;
     });
-  }, [logs, statusFilter, selectedCardId, galleryId, search]);
+  }, [cards, logsByGallery, filterLogRows, search, statusFilter]);
+
+  const renderGuestLogRows = (rows: GalleryWaLogRow[]) => {
+    const filtered = filterLogRows(rows);
+    if (filtered.length === 0) {
+      return (
+        <div className="py-6 text-center rounded-2xl bg-[#FAF9F5] border border-[#E7E2D8] text-xs text-zinc-500">
+          No guest records match this filter.
+        </div>
+      );
+    }
+
+    return (
+      <div className="divide-y divide-zinc-100 rounded-2xl border border-[#E7E2D8] bg-white overflow-hidden">
+        {filtered.map((l) => {
+          const isDelivered = l.status === 'DELIVERED';
+          const isFailed = l.status === 'FAILED';
+
+          return (
+            <div
+              key={l.id}
+              className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF9F5]/70 transition"
+            >
+              {/* Guest Name, Phone, Photos */}
+              <div className="min-w-0 space-y-1 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-zinc-900">{l.guest_name}</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                    <Camera className="w-3 h-3" />
+                    {l.matched_count} {l.matched_count === 1 ? 'photo' : 'photos'}
+                  </span>
+                  {l.anti_ban_batch ? (
+                    <span className="px-2 py-0.5 rounded-full bg-zinc-100 text-zinc-600 text-[10px] font-semibold">
+                      Batch #{l.anti_ban_batch}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+                  <span className="inline-flex items-center gap-1 font-mono text-zinc-700">
+                    <Phone className="w-3 h-3 text-zinc-400" />
+                    {l.recipient}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono">
+                    <Clock className="w-3 h-3 text-zinc-400" />
+                    {formatIstDateTime(l.delivered_at || l.created_at)}
+                  </span>
+                  {!isDelivered && !isFailed && l.scheduled_for && (
+                    <span className="text-amber-700 font-medium">
+                      Est: {new Date(l.scheduled_for).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                    </span>
+                  )}
+                </div>
+
+                {isFailed && (
+                  <div className="mt-1 px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-700 break-words">
+                    Error: {l.error_message || 'Delivery failed'}
+                  </div>
+                )}
+              </div>
+
+              {/* Status Badge */}
+              <div className="shrink-0 flex items-center gap-2 self-start sm:self-center">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black border ${
+                    isDelivered
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : isFailed
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {isDelivered ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : isFailed ? (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5" />
+                  )}
+                  {isDelivered ? 'Delivered' : isFailed ? 'Failed' : 'Queued'}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <div className="bg-white rounded-3xl border border-[#E7E2D8] shadow-2xs p-5 sm:p-6 space-y-5">
@@ -132,10 +263,10 @@ export default function GalleryWhatsAppLogsPanel({
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-base font-black text-zinc-900">
-                {title || (galleryId ? 'WhatsApp Guest Dispatch Logs' : 'Gallery WhatsApp Dispatch & Anti-Ban Logs')}
+                {title || 'Gallery WhatsApp Dispatch Logs'}
               </h3>
               <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
                   summary.whatsappConnected
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-rose-50 text-rose-700 border-rose-200'
@@ -147,7 +278,7 @@ export default function GalleryWhatsAppLogsPanel({
               </span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              {subtitle || 'Real-time Anti-Ban queue audit: sent, pending/queued, and exact failure reasons.'}
+              {subtitle || 'Click any event card below to inspect guest-wise WhatsApp delivery status, timestamps, and error details.'}
             </p>
           </div>
         </div>
@@ -159,17 +290,16 @@ export default function GalleryWhatsAppLogsPanel({
           className="px-3.5 py-2 rounded-xl bg-[#FAF9F5] hover:bg-zinc-100 border border-[#E7E2D8] text-xs font-bold text-zinc-700 flex items-center gap-1.5 self-start cursor-pointer transition"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Refresh Logs</span>
+          <span>Refresh</span>
         </button>
       </div>
 
       {/* Anti-Ban Guard Banner */}
-      <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-3">
-        <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-        <div className="text-[11px] text-emerald-900 leading-relaxed">
-          <strong className="font-black">Anti-Ban Protection Active:</strong> Bulk guest messages are spaced automatically with randomized{' '}
-          <strong>12–26s jitter delays</strong>, <strong>10-message micro-batch cooldowns (+45–75s)</strong>, unique personalized templates, and WhatsApp number existence checks.
-        </div>
+      <div className="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-center gap-2.5">
+        <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+        <p className="text-[11px] text-emerald-900 leading-relaxed">
+          <strong className="font-black">Anti-Ban Protection Active:</strong> Messages dispatch with <strong>12–26s random stagger delays</strong>, <strong>10-message batch cooldowns</strong>, and rotating personalized brand messages.
+        </p>
       </div>
 
       {/* KPI Strip */}
@@ -192,47 +322,6 @@ export default function GalleryWhatsAppLogsPanel({
         </div>
       </div>
 
-      {/* Card-Wise Breakdown (only when viewing globally across galleries) */}
-      {!galleryId && cards.length > 0 && (
-        <div className="space-y-2">
-          <div className="text-[11px] font-black uppercase tracking-wider text-zinc-400">
-            Card-Wise Breakdown (Click a card to filter)
-          </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            <button
-              type="button"
-              onClick={() => setSelectedCardId('ALL')}
-              className={`px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer transition ${
-                selectedCardId === 'ALL'
-                  ? 'bg-zinc-900 text-white border-zinc-900'
-                  : 'bg-[#FAF9F5] text-zinc-700 border-[#E7E2D8] hover:bg-zinc-100'
-              }`}
-            >
-              All Events ({cards.length})
-            </button>
-            {cards.map((c) => (
-              <button
-                key={c.gallery_id}
-                type="button"
-                onClick={() => setSelectedCardId(c.gallery_id)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold border shrink-0 cursor-pointer transition text-left ${
-                  selectedCardId === c.gallery_id
-                    ? 'bg-amber-100 text-amber-950 border-amber-300'
-                    : 'bg-[#FAF9F5] text-zinc-700 border-[#E7E2D8] hover:bg-amber-50/60'
-                }`}
-              >
-                <div className="font-black truncate max-w-[160px]">{c.gallery_title}</div>
-                <div className="text-[10px] font-semibold mt-0.5 flex items-center gap-2">
-                  <span className="text-emerald-700">{c.delivered} sent</span>
-                  {c.queued > 0 && <span className="text-amber-700">{c.queued} queued</span>}
-                  {c.failed > 0 && <span className="text-rose-700">{c.failed} failed</span>}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Search & Status Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="relative flex-1">
@@ -241,11 +330,11 @@ export default function GalleryWhatsAppLogsPanel({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search guest name, phone, event, or failure reason..."
+            placeholder="Search event, guest name, phone, or error..."
             className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#FAF9F5] border border-[#E7E2D8] text-xs font-semibold text-zinc-800 placeholder-zinc-400 focus:outline-hidden focus:border-amber-500"
           />
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] font-bold">
+        <div className="flex items-center gap-1.5 text-[11px] font-bold flex-wrap">
           {(['ALL', 'DELIVERED', 'QUEUED', 'FAILED'] as const).map((st) => (
             <button
               key={st}
@@ -263,102 +352,99 @@ export default function GalleryWhatsAppLogsPanel({
         </div>
       </div>
 
-      {/* Logs Table / Cards */}
+      {/* Content */}
       {loading ? (
         <div className="py-10 text-center text-xs text-zinc-400 font-semibold">
           Loading WhatsApp delivery logs...
         </div>
-      ) : filteredLogs.length === 0 ? (
+      ) : galleryId ? (
+        renderGuestLogRows(logs)
+      ) : visibleCards.length === 0 ? (
         <div className="py-10 text-center rounded-2xl bg-[#FAF9F5] border border-[#E7E2D8] text-xs text-zinc-500 font-medium">
-          No WhatsApp dispatch records found for this filter yet.
+          No gallery WhatsApp dispatch records found yet.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-zinc-100 text-[10px] font-black uppercase tracking-wider text-zinc-400">
-                {!galleryId && <th className="py-2.5 px-3">Event Card</th>}
-                <th className="py-2.5 px-3">Guest &amp; Phone</th>
-                <th className="py-2.5 px-3">Status &amp; Anti-Ban</th>
-                <th className="py-2.5 px-3">Timestamp</th>
-                <th className="py-2.5 px-3">Failure Reason / Details</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {filteredLogs.map((l) => {
-                const isDelivered = l.status === 'DELIVERED';
-                const isFailed = l.status === 'FAILED';
-                return (
-                  <tr key={l.id} className="hover:bg-[#FAF9F5]/80 transition">
-                    {!galleryId && (
-                      <td className="py-2.5 px-3 font-bold text-zinc-900">
-                        <Link href={`/workspace/gallery/${l.gallery_id}?tab=settings`} className="hover:text-amber-700 hover:underline">
-                          {l.gallery_title}
-                        </Link>
-                      </td>
-                    )}
-                    <td className="py-2.5 px-3">
-                      <div className="font-bold text-zinc-900">{l.guest_name}</div>
-                      <div className="text-[11px] font-mono text-zinc-500">{l.recipient}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                          isDelivered
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : isFailed
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}
+        <div className="space-y-3">
+          {visibleCards.map((card) => {
+            const isExpanded = expandedCardId === card.gallery_id;
+            const cardLogs = logsByGallery.get(card.gallery_id) || [];
+
+            return (
+              <div
+                key={card.gallery_id}
+                className={`rounded-2xl border transition overflow-hidden ${
+                  isExpanded
+                    ? 'border-amber-300 bg-amber-50/20 shadow-xs'
+                    : 'border-[#E7E2D8] bg-[#FAF9F5]/60 hover:bg-[#FAF9F5]'
+                }`}
+              >
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setExpandedCardId(isExpanded ? null : card.gallery_id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setExpandedCardId(isExpanded ? null : card.gallery_id);
+                    }
+                  }}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-sm font-black text-zinc-900 truncate">
+                        {card.gallery_title}
+                      </h4>
+                      <Link
+                        href={`/workspace/gallery/${card.gallery_id}?tab=analytics`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#E7E2D8] text-[10px] font-bold text-zinc-600 hover:text-amber-700 hover:border-amber-300 transition"
+                        title="Open Event Analytics"
                       >
-                        {isDelivered ? (
-                          <CheckCircle2 className="w-3 h-3" />
-                        ) : isFailed ? (
-                          <AlertCircle className="w-3 h-3" />
-                        ) : (
-                          <Clock className="w-3 h-3" />
-                        )}
-                        {l.status}
+                        <span>Analytics</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </Link>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                      <Calendar className="w-3 h-3 text-zinc-400" />
+                      <span>Last dispatched: {formatIstDateTime(card.last_dispatched_at)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 flex-wrap justify-between sm:justify-end">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold flex-wrap">
+                      <span className="px-2.5 py-1 rounded-full bg-white border border-[#E7E2D8] text-zinc-700">
+                        {card.total} Guests
                       </span>
-                      {l.anti_ban_batch ? (
-                        <div className="text-[10px] text-zinc-400 mt-0.5">
-                          Batch #{l.anti_ban_batch} ({l.matched_count} photos)
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="py-2.5 px-3 text-[11px] text-zinc-600 font-mono whitespace-nowrap">
-                      {new Date(l.delivered_at || l.created_at).toLocaleString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                      {!isDelivered && !isFailed && l.scheduled_for ? (
-                        <div className="text-[10px] text-amber-700">
-                          Est: {new Date(l.scheduled_for).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="py-2.5 px-3 max-w-[260px]">
-                      {isFailed ? (
-                        <span className="text-[11px] font-semibold text-rose-700 break-words">
-                          {l.error_message || 'Delivery failed'}
-                        </span>
-                      ) : isDelivered ? (
-                        <span className="text-[11px] text-emerald-700 font-medium">
-                          Sent via studio WhatsApp
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-amber-700 font-medium">
-                          Waiting in Anti-Ban stagger queue
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700">
+                        {card.delivered} Sent
+                      </span>
+                      {card.queued > 0 && (
+                        <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+                          {card.queued} Queued
                         </span>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      {card.failed > 0 && (
+                        <span className="px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700">
+                          {card.failed} Failed
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="w-8 h-8 rounded-full bg-white border border-[#E7E2D8] flex items-center justify-center text-zinc-500 shrink-0">
+                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </div>
+                  </div>
+                </div>
+
+                {isExpanded && (
+                  <div className="px-4 pb-4 pt-1 space-y-2 border-t border-[#E7E2D8]/70 bg-white/70">
+                    {renderGuestLogRows(cardLogs)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

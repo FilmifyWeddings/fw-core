@@ -40,7 +40,13 @@ export async function POST(req: NextRequest) {
       baseUrl = 'https://studiocore.in';
     }
 
-    const { studioName, studioLogoUrl, studioPhone } = await resolveOfficialStudioBranding(workspaceId);
+    const {
+      studioName,
+      studioLogoUrl,
+      studioPhone,
+      studioInstagram,
+      studioWebsite,
+    } = await resolveOfficialStudioBranding(workspaceId);
 
     // 2. Fetch Guests to Resend
     let guestQuery = supabaseAdmin
@@ -101,6 +107,7 @@ export async function POST(req: NextRequest) {
               status: emailRes.success ? 'DELIVERED' : 'FAILED',
               recipient: guestEmail,
               matched_count: matchedPhotoIds.length,
+              error_message: emailRes.success ? null : String((emailRes as any).error || 'Email delivery failed'),
               payload: {
                 subject: `📸 ${guestName}, your photos from ${gallery.title} are ready!`,
                 link: guestPortalUrl,
@@ -112,6 +119,22 @@ export async function POST(req: NextRequest) {
             if (emailRes.success) sentSuccess = true;
           } catch (e: any) {
             console.warn('[ResendNotification] Email error:', e?.message);
+            await supabaseAdmin.from('guest_delivery_logs').insert({
+              workspace_id: workspaceId,
+              gallery_id: targetGalleryId,
+              guest_id: guest.id,
+              channel: 'EMAIL',
+              status: 'FAILED',
+              recipient: guestEmail,
+              matched_count: matchedPhotoIds.length,
+              error_message: e?.message || 'Email dispatch failed',
+              payload: {
+                subject: `📸 ${guestName}, your photos from ${gallery.title} are ready!`,
+                link: guestPortalUrl,
+                is_resend: true,
+                error: e?.message || 'Email dispatch failed',
+              },
+            });
           }
         }
 
@@ -122,6 +145,9 @@ export async function POST(req: NextRequest) {
             galleryId: targetGalleryId,
             eventTitle: gallery.title,
             studioBrandName: studioName,
+            studioPhone,
+            studioInstagram,
+            studioWebsite,
             forceResend: true,
             guests: [{
               guestId: guest.id,

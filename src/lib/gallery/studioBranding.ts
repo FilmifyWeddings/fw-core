@@ -4,6 +4,8 @@ export interface OfficialStudioBranding {
   studioName: string;
   studioLogoUrl: string;
   studioPhone: string;
+  studioInstagram?: string;
+  studioWebsite?: string;
 }
 
 const GENERIC_PLACEHOLDERS = new Set([
@@ -35,9 +37,11 @@ export async function resolveOfficialStudioBranding(workspaceId: string): Promis
   let studioName = '';
   let studioLogoUrl = '';
   let studioPhone = '';
+  let studioInstagram = '';
+  let studioWebsite = '';
 
   if (!workspaceId || workspaceId === '00000000-0000-0000-0000-000000000000') {
-    return { studioName: 'StudioCore', studioLogoUrl: '', studioPhone: '' };
+    return { studioName: 'StudioCore', studioLogoUrl: '', studioPhone: '', studioInstagram: '', studioWebsite: '' };
   }
 
   try {
@@ -113,6 +117,24 @@ export async function resolveOfficialStudioBranding(workspaceId: string): Promis
       prof?.phone ||
       ownerProf?.phone ||
       '';
+
+    studioInstagram =
+      gSet?.instagram ||
+      gSet?.instagram_url ||
+      sProf?.instagram ||
+      sProf?.instagram_url ||
+      profSettings?.instagram ||
+      profSettings?.instagram_url ||
+      '';
+
+    studioWebsite =
+      gSet?.website ||
+      gSet?.website_url ||
+      sProf?.website ||
+      sProf?.website_url ||
+      profSettings?.website ||
+      profSettings?.website_url ||
+      '';
   } catch (err) {
     console.warn('[StudioBranding] Fallback resolution error:', err);
   }
@@ -121,5 +143,7 @@ export async function resolveOfficialStudioBranding(workspaceId: string): Promis
     studioName: studioName || 'StudioCore',
     studioLogoUrl,
     studioPhone,
+    studioInstagram,
+    studioWebsite,
   };
 }

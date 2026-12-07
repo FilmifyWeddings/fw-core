@@ -22,6 +22,8 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: '3000',
+        DISABLE_WHATSAPP_WORKER: 'true',
+        WORKER_PORT: '3002',
         NODE_OPTIONS: '--max-http-header-size=131072 --max-old-space-size=950',
       },
       error_file: 'logs/fw-core-error.log',

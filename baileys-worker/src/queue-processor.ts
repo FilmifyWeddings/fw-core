@@ -39,7 +39,7 @@ const MAX_RETRIES = 5;            // After 5 attempts → permanently FAILED
 const BASE_DELAY_MS = 15_000;     // 15 seconds base backoff delay
 const BACKOFF_MULTIPLIER = 4;     // Exponential factor (4x per retry)
 const JITTER_CAP_MS = 5_000;      // Random jitter ceiling (0–5s, prevents thundering herd)
-const PROCESSING_LOCK_TTL_MS = 60_000; // 60s lock timeout (prevents zombie locks)
+const PROCESSING_LOCK_TTL_MS = 180_000; // 180s lock timeout (extended dynamically per item)
 const WA_MIN_DELAY_MS = 10_000;   // Law 5: minimum 10s between WhatsApp messages
 const WA_MAX_DELAY_MS = 30_000;   // Law 5: maximum 30s between WhatsApp messages
 
@@ -81,6 +81,10 @@ function acquireLock(workspaceId: string): boolean {
   }
   workspaceLocks.set(workspaceId, now + PROCESSING_LOCK_TTL_MS);
   return true;
+}
+
+function extendLock(workspaceId: string): void {
+  workspaceLocks.set(workspaceId, Date.now() + PROCESSING_LOCK_TTL_MS);
 }
 
 function releaseLock(workspaceId: string): void {
@@ -409,17 +413,44 @@ export async function processQueueAction(
         })
         .eq('id', id);
 
+      const retryGuestLogId = p._guestDeliveryLogId as string | undefined;
+      if (retryGuestLogId) {
+        try {
+          const { data: gLog } = await supabaseAdmin
+            .from('guest_delivery_logs')
+            .select('payload')
+            .eq('id', retryGuestLogId)
+            .maybeSingle();
+          await supabaseAdmin
+            .from('guest_delivery_logs')
+            .update({
+              status: 'QUEUED',
+              error_message: null,
+              payload: {
+                ...((gLog?.payload as Record<string, unknown>) || {}),
+                scheduled_for: nextRetryIso,
+                retry_attempt: newAttemptCount,
+              },
+            })
+            .eq('id', retryGuestLogId);
+        } catch (_) {}
+      }
+
       // Keep workflow log in 'pending' state — DO NOT fail it!
       return 'failed';
     }
+
+    const cleanFinalError = errMsg.startsWith('[Transient Socket Error - Will Auto Retry]')
+      ? `WhatsApp socket disconnected during dispatch (${newAttemptCount}/${MAX_RETRIES} attempts): ${errMsg.replace('[Transient Socket Error - Will Auto Retry]', '').trim() || 'Connection Closed'}`
+      : errMsg;
 
     // ── Step 4: Permanent FAILURE (after MAX_RETRIES or non-retriable error) ────
     await supabaseAdmin
       .from('baileys_action_queue')
       .update({
         status: 'failed',
-        error_message: errMsg,
-        failure_reason: `[Attempt ${newAttemptCount}/${MAX_RETRIES}] ${errMsg}`,
+        error_message: cleanFinalError,
+        failure_reason: `[Attempt ${newAttemptCount}/${MAX_RETRIES}] ${cleanFinalError}`,
         next_retry_at: null,
       })
       .eq('id', id);
@@ -430,7 +461,7 @@ export async function processQueueAction(
           .from('whatsapp_workflow_logs')
           .update({
             status: 'failed',
-            error_message: errMsg,
+            error_message: cleanFinalError,
             updated_at: new Date().toISOString(),
           })
           .eq('id', wfLogId);
@@ -445,7 +476,7 @@ export async function processQueueAction(
       try {
         await supabaseAdmin
           .from('guest_delivery_logs')
-          .update({ status: 'FAILED', error_message: errMsg })
+          .update({ status: 'FAILED', error_message: cleanFinalError })
           .eq('id', guestDeliveryLogId);
         if (guestRegId) {
           await supabaseAdmin
@@ -549,6 +580,7 @@ export async function drainQueue(
 
     // Process actions sequentially (not parallel) to respect WhatsApp rate limits
     for (let i = 0; i < actions.length; i++) {
+      extendLock(workspaceId);
       const action = actions[i] as QueueAction;
       const isWhatsAppAction = [
         'send_text',

@@ -72,7 +72,6 @@ import GalleryDesignStudio from '@/components/gallery/GalleryDesignStudio';
 import GalleryShareModal from '@/components/gallery/GalleryShareModal';
 import { FaceAiFocusIcon } from '@/components/gallery/CoverPresetEffects';
 import { UploadSettingsModal } from '@/components/gallery/UploadSettingsModal';
-import GalleryWhatsAppLogsPanel from '@/components/gallery/GalleryWhatsAppLogsPanel';
 
 interface EventGallery {
   id: string;
@@ -329,6 +328,20 @@ function AlbumStudioContent() {
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [copiedPersonId, setCopiedPersonId] = useState<string | null>(null);
   const [registeredGuests, setRegisteredGuests] = useState<any[]>([]);
+  const [deliverySummary, setDeliverySummary] = useState<{
+    email: { total: number; sent: number; pending: number; failed: number; not_sent: number };
+    whatsapp: { total: number; delivered: number; queued: number; failed: number; not_sent: number };
+  }>({
+    email: { total: 0, sent: 0, pending: 0, failed: 0, not_sent: 0 },
+    whatsapp: { total: 0, delivered: 0, queued: 0, failed: 0, not_sent: 0 },
+  });
+  const [deliveryErrorModal, setDeliveryErrorModal] = useState<{
+    guestName: string;
+    channel: 'Email' | 'WhatsApp';
+    recipient: string;
+    errorMessage: string;
+    timestamp: string | null;
+  } | null>(null);
   const [selectedGuest, setSelectedGuest] = useState<any | null>(null);
   const [isGuestModalOpen, setIsGuestModalOpen] = useState(false);
   const [guestMatchedPhotos, setGuestMatchedPhotos] = useState<any[]>([]);
@@ -686,6 +699,9 @@ function AlbumStudioContent() {
       const json = await res.json();
       if (json.success && Array.isArray(json.guests)) {
         setRegisteredGuests(json.guests);
+        if (json.delivery_summary) {
+          setDeliverySummary(json.delivery_summary);
+        }
       }
     } catch (_) {}
   };
@@ -3402,6 +3418,64 @@ function AlbumStudioContent() {
                       </div>
                     </div>
 
+                    {/* Email & WhatsApp Delivery Overview */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      <div className="bg-white rounded-2xl p-4 border border-[#E7E2D8] shadow-2xs flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                            <Mail className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-black text-zinc-900">Email Delivery</div>
+                            <div className="text-[11px] text-zinc-500">Guest photo link emails</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap justify-end text-[11px] font-bold">
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            {deliverySummary.email.sent} Sent
+                          </span>
+                          <span className="px-2.5 py-1 rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200">
+                            {deliverySummary.email.pending + deliverySummary.email.not_sent} Not Sent
+                          </span>
+                          {deliverySummary.email.failed > 0 && (
+                            <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                              {deliverySummary.email.failed} Failed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-2xl p-4 border border-[#E7E2D8] shadow-2xs flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+                            <MessageCircle className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-black text-zinc-900">WhatsApp Delivery</div>
+                            <div className="text-[11px] text-zinc-500">Anti-Ban 12–26s staggered</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap justify-end text-[11px] font-bold">
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            {deliverySummary.whatsapp.delivered} Sent
+                          </span>
+                          {deliverySummary.whatsapp.queued > 0 && (
+                            <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                              {deliverySummary.whatsapp.queued} Queued
+                            </span>
+                          )}
+                          <span className="px-2.5 py-1 rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200">
+                            {deliverySummary.whatsapp.not_sent} Not Sent
+                          </span>
+                          {deliverySummary.whatsapp.failed > 0 && (
+                            <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                              {deliverySummary.whatsapp.failed} Failed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Registered Guests & Face Scans */}
                     <div className="bg-white rounded-3xl p-6 border border-[#E7E2D8] shadow-2xs space-y-4">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -3474,20 +3548,23 @@ function AlbumStudioContent() {
                                     <div className="flex items-center gap-2">
                                       <span className="font-bold text-zinc-900 truncate group-hover:text-amber-700 transition-colors">{displayName}</span>
                                       {matchedCount > 0 && (
-                                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
-                                          📸 {matchedCount} photos
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                                          <Camera className="w-3 h-3" />
+                                          {matchedCount} photos
                                         </span>
                                       )}
                                     </div>
-                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-500">
                                       {guest.guest_phone && (
-                                        <span className="font-mono text-zinc-700 font-medium">
-                                          📞 {guest.guest_phone.split('#')[0]}
+                                        <span className="inline-flex items-center gap-1 font-mono text-zinc-700 font-medium">
+                                          <Phone className="w-3 h-3 text-zinc-400" />
+                                          {guest.guest_phone.split('#')[0]}
                                         </span>
                                       )}
                                       {guest.guest_email && (
-                                        <span className="text-zinc-500 truncate max-w-[200px]">
-                                          ✉️ {guest.guest_email}
+                                        <span className="inline-flex items-center gap-1 text-zinc-500 truncate max-w-[220px]">
+                                          <Mail className="w-3 h-3 text-zinc-400 shrink-0" />
+                                          <span className="truncate">{guest.guest_email}</span>
                                         </span>
                                       )}
                                       {!guest.guest_phone && !guest.guest_email && (
@@ -3497,10 +3574,100 @@ function AlbumStudioContent() {
                                   </div>
                                 </div>
 
-                                <div className="flex items-center gap-3 shrink-0 self-end sm:self-auto">
-                                  <span className="text-[11px] font-mono text-zinc-400">
-                                    {guest.created_at ? new Date(guest.created_at).toLocaleDateString() : 'Recent'}
+                                <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                                  <span className="text-[11px] font-mono text-zinc-400 mr-1">
+                                    {guest.created_at ? new Date(guest.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Recent'}
                                   </span>
+
+                                  {(() => {
+                                    const emailSt = guest.email_delivery?.status || 'NOT_SENT';
+                                    const waSt = guest.whatsapp_delivery?.status || 'NOT_SENT';
+                                    return (
+                                      <>
+                                        {/* Mail Delivery Status Badge */}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (emailSt === 'FAILED') {
+                                              setDeliveryErrorModal({
+                                                guestName: displayName,
+                                                channel: 'Email',
+                                                recipient: guest.email_delivery?.recipient || guest.guest_email || '—',
+                                                errorMessage: guest.email_delivery?.error_message || 'Email delivery failed',
+                                                timestamp: guest.email_delivery?.timestamp || null,
+                                              });
+                                            }
+                                          }}
+                                          title={
+                                            emailSt === 'DELIVERED'
+                                              ? 'Email Delivered'
+                                              : emailSt === 'FAILED'
+                                                ? `Email Failed — click to view reason`
+                                                : emailSt === 'QUEUED'
+                                                  ? 'Email Queued'
+                                                  : 'Email Not Sent Yet'
+                                          }
+                                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                            emailSt === 'DELIVERED'
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : emailSt === 'FAILED'
+                                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 cursor-pointer'
+                                                : emailSt === 'QUEUED'
+                                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                  : 'bg-zinc-50 text-zinc-400 border-zinc-200'
+                                          }`}
+                                        >
+                                          <Mail className="w-3 h-3" />
+                                          <span>
+                                            {emailSt === 'DELIVERED' ? 'Sent' : emailSt === 'FAILED' ? 'Failed' : emailSt === 'QUEUED' ? 'Pending' : 'Not Sent'}
+                                          </span>
+                                          {emailSt === 'FAILED' && <AlertCircle className="w-3 h-3" />}
+                                        </button>
+
+                                        {/* WhatsApp Delivery Status Badge */}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (waSt === 'FAILED') {
+                                              setDeliveryErrorModal({
+                                                guestName: displayName,
+                                                channel: 'WhatsApp',
+                                                recipient: guest.whatsapp_delivery?.recipient || (guest.guest_phone ? String(guest.guest_phone).split('#')[0] : '—'),
+                                                errorMessage: guest.whatsapp_delivery?.error_message || 'WhatsApp delivery failed',
+                                                timestamp: guest.whatsapp_delivery?.timestamp || null,
+                                              });
+                                            }
+                                          }}
+                                          title={
+                                            waSt === 'DELIVERED'
+                                              ? 'WhatsApp Delivered'
+                                              : waSt === 'FAILED'
+                                                ? `WhatsApp Failed — click to view reason`
+                                                : waSt === 'QUEUED'
+                                                  ? 'WhatsApp Queued (Anti-Ban)'
+                                                  : 'WhatsApp Not Sent Yet'
+                                          }
+                                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                            waSt === 'DELIVERED'
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : waSt === 'FAILED'
+                                                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 cursor-pointer'
+                                                : waSt === 'QUEUED'
+                                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                                  : 'bg-zinc-50 text-zinc-400 border-zinc-200'
+                                          }`}
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                          <span>
+                                            {waSt === 'DELIVERED' ? 'Sent' : waSt === 'FAILED' ? 'Failed' : waSt === 'QUEUED' ? 'Queued' : 'Not Sent'}
+                                          </span>
+                                          {waSt === 'FAILED' && <AlertCircle className="w-3 h-3" />}
+                                        </button>
+                                      </>
+                                    );
+                                  })()}
                                 </div>
                               </div>
                             );
@@ -3642,13 +3809,6 @@ function AlbumStudioContent() {
                   </button>
                 </div>
               </form>
-
-              <GalleryWhatsAppLogsPanel
-                workspaceId={gallery.workspace_id}
-                galleryId={gallery.id}
-                title="Event WhatsApp Delivery & Anti-Ban Logs"
-                subtitle="Live audit of every guest WhatsApp message dispatched for this gallery card."
-              />
             </div>
           )}
 
@@ -4662,7 +4822,7 @@ function AlbumStudioContent() {
                     </span>
                   </div>
                   <p className="text-[11px] text-zinc-500 leading-relaxed">
-                    <strong className="text-emerald-700">Anti-Ban Protected:</strong> Sends via studio WhatsApp with 12–26s random stagger delays &amp; batch cooldowns. Logs saved in Settings &amp; Integrations.
+                    <strong className="text-emerald-700">Anti-Ban Protected:</strong> Sends via studio WhatsApp with 12–26s random stagger delays &amp; batch cooldowns. Logs saved in Analytics &amp; WhatsApp Integrations.
                   </p>
                 </div>
               </label>
@@ -4721,6 +4881,68 @@ function AlbumStudioContent() {
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delivery Error Detail Modal */}
+      {deliveryErrorModal && (
+        <div
+          className="fixed inset-0 z-[100001] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150"
+          onClick={() => setDeliveryErrorModal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl p-6 max-w-md w-full border border-[#E7E2D8] shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-black text-zinc-900">
+                    {deliveryErrorModal.channel} Delivery Failed
+                  </h4>
+                  <p className="text-xs text-zinc-500">
+                    {deliveryErrorModal.guestName} &bull; <span className="font-mono">{deliveryErrorModal.recipient}</span>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeliveryErrorModal(null)}
+                className="p-1.5 rounded-full text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 text-xs text-rose-800 font-semibold leading-relaxed break-words">
+              {deliveryErrorModal.errorMessage}
+            </div>
+
+            {deliveryErrorModal.timestamp && (
+              <div className="text-[11px] text-zinc-400 font-mono">
+                Attempted: {new Date(deliveryErrorModal.timestamp).toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDeliveryErrorModal(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold hover:bg-zinc-800 transition cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>

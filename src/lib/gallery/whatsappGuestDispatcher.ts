@@ -18,8 +18,11 @@ export interface WhatsAppSessionCheck {
 
 function normalizeWhatsAppDigits(rawPhone?: string | null): string {
   if (!rawPhone) return '';
-  const stripped = String(rawPhone).split('#')[0].replace(/\D/g, '');
+  let stripped = String(rawPhone).split('#')[0].replace(/\D/g, '');
   if (!stripped) return '';
+  if (stripped.length === 11 && stripped.startsWith('0')) {
+    stripped = stripped.slice(1);
+  }
   // Default Indian 10-digit mobile without country code -> 91
   if (stripped.length === 10 && /^[6-9]/.test(stripped)) {
     return `91${stripped}`;
@@ -27,42 +30,98 @@ function normalizeWhatsAppDigits(rawPhone?: string | null): string {
   return stripped;
 }
 
-function buildPersonalizedMessage(
+function formatStudioPromoFooter(
+  variantIdx: number,
+  studioBrandName: string,
+  studioPhone?: string,
+  studioInstagram?: string,
+  studioWebsite?: string
+): string {
+  const cleanPhone = (studioPhone || '').trim();
+  const cleanInsta = (studioInstagram || '').trim();
+  const cleanWeb = (studioWebsite || '').trim();
+
+  const contactBits: string[] = [];
+  if (cleanPhone) contactBits.push(`📞 Bookings & Inquiries: ${cleanPhone}`);
+  if (cleanInsta) {
+    const instaDisplay = cleanInsta.startsWith('http') || cleanInsta.startsWith('@') ? cleanInsta : `@${cleanInsta}`;
+    contactBits.push(`📸 Instagram: ${instaDisplay}`);
+  }
+  if (cleanWeb) contactBits.push(`🌐 ${cleanWeb}`);
+
+  const contactBlock = contactBits.length > 0 ? `\n${contactBits.join('\n')}` : '';
+
+  switch (variantIdx % 3) {
+    case 0:
+      return (
+        `\n\n━━━━━━━━━━━━━━━\n` +
+        `✨ Captured with love by *${studioBrandName}*\n` +
+        `Planning a wedding, pre-wedding, or celebration in your family? Connect with *${studioBrandName}* for timeless photography & cinematic films!${contactBlock}`
+      );
+    case 1:
+      return (
+        `\n\n━━━━━━━━━━━━━━━\n` +
+        `🎬 Official Photography & Films by *${studioBrandName}*\n` +
+        `Loved these moments? Save our contact for your upcoming weddings & special celebrations!${contactBlock}`
+      );
+    default:
+      return (
+        `\n\n━━━━━━━━━━━━━━━\n` +
+        `💛 Curated with passion by *${studioBrandName}*\n` +
+        `Looking to capture your own wedding or family celebration? Reach out to *${studioBrandName}*!${contactBlock}`
+      );
+  }
+}
+
+export function buildPersonalizedMessage(
   variantIdx: number,
   guestName: string,
   eventTitle: string,
   studioBrandName: string,
   matchedCount: number,
-  portalUrl: string
+  portalUrl: string,
+  studioPhone?: string,
+  studioInstagram?: string,
+  studioWebsite?: string
 ): string {
   const safeGuest = (guestName || 'Guest').trim();
   const safeBrand = (studioBrandName || 'StudioCore').trim();
   const photoLine =
     matchedCount > 0
-      ? `Our AI found *${matchedCount} personal photo${matchedCount === 1 ? '' : 's'}* of you!`
-      : `The celebration gallery is now live for you to explore!`;
+      ? `Our Face AI matched *${matchedCount} personal photo${matchedCount === 1 ? '' : 's'}* of you in HD!`
+      : `Your private access to the full HD celebration gallery is now live!`;
+  const promoFooter = formatStudioPromoFooter(
+    variantIdx,
+    safeBrand,
+    studioPhone,
+    studioInstagram,
+    studioWebsite
+  );
 
   switch (variantIdx % 3) {
     case 0:
       return (
         `Hi ${safeGuest} 👋\n\n` +
-        `Your memories from *${eventTitle}* by *${safeBrand}* are ready! ✨\n` +
+        `Your memories from *${eventTitle}* are ready! ✨\n` +
         `${photoLine}\n\n` +
-        `📸 View & download your photos here:\n${portalUrl}`
+        `🔗 *View & Download Your Photos:*\n${portalUrl}` +
+        promoFooter
       );
     case 1:
       return (
         `Hello ${safeGuest}! 🎉\n\n` +
-        `*${safeBrand}* has just published the *${eventTitle}* photo gallery.\n` +
+        `*${safeBrand}* has published the *${eventTitle}* photo gallery.\n` +
         `${photoLine}\n\n` +
-        `Open your private photo stream:\n${portalUrl}`
+        `🔗 *Open Your Personal Photo Link:*\n${portalUrl}` +
+        promoFooter
       );
     default:
       return (
         `Namaste ${safeGuest} 🙏\n\n` +
-        `The *${eventTitle}* album from *${safeBrand}* is live now.\n` +
+        `The *${eventTitle}* wedding & event gallery is now live.\n` +
         `${photoLine}\n\n` +
-        `Tap to view & save your photos:\n${portalUrl}`
+        `🔗 *Tap to View & Save Your Photos:*\n${portalUrl}` +
+        promoFooter
       );
   }
 }
@@ -130,6 +189,9 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
   galleryId: string;
   eventTitle: string;
   studioBrandName: string;
+  studioPhone?: string;
+  studioInstagram?: string;
+  studioWebsite?: string;
   guests: GuestDispatchInput[];
   forceResend?: boolean;
 }): Promise<{
@@ -139,7 +201,17 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
   skippedCount: number;
   sessionReason?: string;
 }> {
-  const { workspaceId, galleryId, eventTitle, studioBrandName, guests, forceResend = false } = params;
+  const {
+    workspaceId,
+    galleryId,
+    eventTitle,
+    studioBrandName,
+    studioPhone,
+    studioInstagram,
+    studioWebsite,
+    guests,
+    forceResend = false,
+  } = params;
   if (!guests || guests.length === 0) {
     return { sessionConnected: true, queuedCount: 0, failedCount: 0, skippedCount: 0 };
   }
@@ -149,18 +221,16 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
   let failedCount = 0;
   let skippedCount = 0;
 
-  // Deduplicate: check recent QUEUED/DELIVERED logs for this gallery within last 10 mins
+  // Deduplicate: skip guests who already have an active QUEUED or DELIVERED WhatsApp dispatch for this gallery (unless forceResend)
   const recentSentGuestIds = new Set<string>();
   if (!forceResend) {
     try {
-      const tenMinsAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
       const { data: recentLogs } = await supabaseAdmin
         .from('guest_delivery_logs')
         .select('guest_id, status')
         .eq('gallery_id', galleryId)
         .eq('channel', 'WHATSAPP')
-        .in('status', ['QUEUED', 'DELIVERED'])
-        .gte('created_at', tenMinsAgo);
+        .in('status', ['QUEUED', 'DELIVERED']);
 
       for (const rl of recentLogs || []) {
         if (rl.guest_id) recentSentGuestIds.add(rl.guest_id);
@@ -188,7 +258,10 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
       eventTitle,
       studioBrandName,
       g.matchedCount,
-      g.portalUrl
+      g.portalUrl,
+      studioPhone || (session.phoneNumber ? `+${session.phoneNumber}` : undefined),
+      studioInstagram,
+      studioWebsite
     );
 
     // Validation failures -> record honest FAILED audit entry immediately
@@ -307,6 +380,14 @@ export async function queueAntiBanGalleryWhatsAppBatch(params: {
         .update({ notification_status: 'QUEUED', updated_at: new Date().toISOString() })
         .eq('id', g.guestId);
     }
+  }
+
+  if (queuedCount > 0) {
+    const workerPort = process.env.WORKER_PORT || '3002';
+    fetch(`http://127.0.0.1:${workerPort}/trigger`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(2000),
+    }).catch(() => {});
   }
 
   return {

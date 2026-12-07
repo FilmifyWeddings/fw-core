@@ -82,8 +82,30 @@ export async function POST(req: NextRequest) {
             baseUrl = 'https://studiocore.in';
           }
 
-          const { studioName, studioLogoUrl, studioPhone } = await resolveOfficialStudioBranding(workspaceId);
+          const {
+            studioName,
+            studioLogoUrl,
+            studioPhone,
+            studioInstagram,
+            studioWebsite,
+          } = await resolveOfficialStudioBranding(workspaceId);
           const effectiveThreshold = Number(similarityThreshold) || DEFAULT_FACE_MATCH_THRESHOLD;
+
+          // Avoid duplicate email dispatches to guests who already received a DELIVERED email for this gallery
+          const alreadyEmailedGuestIds = new Set<string>();
+          if (wantEmail) {
+            try {
+              const { data: sentMailLogs } = await supabaseAdmin
+                .from('guest_delivery_logs')
+                .select('guest_id')
+                .eq('gallery_id', targetId)
+                .eq('channel', 'EMAIL')
+                .eq('status', 'DELIVERED');
+              for (const row of sentMailLogs || []) {
+                if (row.guest_id) alreadyEmailedGuestIds.add(row.guest_id);
+              }
+            } catch (_) {}
+          }
 
           const waDispatchInputs: GuestDispatchInput[] = [];
           let totalNotified = 0;
@@ -128,7 +150,7 @@ export async function POST(req: NextRequest) {
                 });
               }
 
-              if (wantEmail && guest.guest_email) {
+              if (wantEmail && guest.guest_email && !alreadyEmailedGuestIds.has(guest.id)) {
                 try {
                   const emailRes = await sendGuestGalleryPublishedEmail({
                     toEmail: guest.guest_email,
@@ -168,9 +190,32 @@ export async function POST(req: NextRequest) {
                         updated_at: new Date().toISOString(),
                       })
                       .eq('id', guest.id);
+                  } else if (!wantWhatsApp) {
+                    await supabaseAdmin
+                      .from('event_guest_registrations')
+                      .update({
+                        notification_status: 'FAILED',
+                        updated_at: new Date().toISOString(),
+                      })
+                      .eq('id', guest.id);
                   }
                 } catch (mailErr: any) {
                   console.warn('[PublishEmail] Background email error:', mailErr?.message);
+                  await supabaseAdmin.from('guest_delivery_logs').insert({
+                    workspace_id: workspaceId,
+                    gallery_id: targetId,
+                    guest_id: guest.id,
+                    channel: 'EMAIL',
+                    status: 'FAILED',
+                    recipient: guest.guest_email,
+                    matched_count: matchedPhotoIds.length,
+                    error_message: mailErr?.message || 'Email dispatch exception',
+                    payload: {
+                      subject: `📸 ${guest.guest_name}, your photos from ${gallery.title} are ready!`,
+                      link: guestPortalUrl,
+                      error: mailErr?.message || 'Email dispatch exception',
+                    },
+                  });
                 }
               }
             })
@@ -183,6 +228,9 @@ export async function POST(req: NextRequest) {
               galleryId: targetId,
               eventTitle: gallery.title,
               studioBrandName: studioName,
+              studioPhone,
+              studioInstagram,
+              studioWebsite,
               guests: waDispatchInputs,
             });
             totalNotified += waSummary.queuedCount;
