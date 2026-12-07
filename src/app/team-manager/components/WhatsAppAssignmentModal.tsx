@@ -216,15 +216,16 @@ export default function WhatsAppAssignmentModal({
     }
   }
 
-  const isOvernight = Boolean(subEvent?.roll_call_time && subEvent?.dismissal_estimate_time && (
-    subEvent.dismissal_estimate_time < subEvent.roll_call_time
-  ));
+  const isOvernight = Boolean(
+    (subEvent as any)?.is_overnight === true ||
+    (subEvent as any)?.is_overnight === 'true'
+  );
 
   let timeText = 'Time: Flexible';
   if (subEvent?.roll_call_time) {
     const startFormatted = subEvent.roll_call_time;
     const endFormatted = subEvent.dismissal_estimate_time || 'Wrap';
-    timeText = `${startFormatted} → ${endFormatted} ${isOvernight ? '(🌙 Overnight)' : ''}`;
+    timeText = isOvernight ? `${startFormatted} → ${endFormatted} (🌙 Overnight)` : `${startFormatted} → ${endFormatted}`;
   }
 
   const venueText = subEvent?.venue_name ? `${subEvent.venue_name}${subEvent.venue_map_link ? ` (${subEvent.venue_map_link})` : ''}` : 'Location will be shared soon';

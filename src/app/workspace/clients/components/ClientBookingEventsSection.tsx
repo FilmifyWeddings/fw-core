@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Zap,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
@@ -245,8 +246,8 @@ export default function ClientBookingEventsSection({
     );
   }, [teamMembers, activeWorkspace, userEmail, userId]);
 
-  // Cleanly split and deduplicate team members into In-House and Freelancer groups
-  const { inHouse: groupedInHouse, freelancers: groupedFreelancers } = useMemo(() => {
+  // Cleanly split and deduplicate team members into In-House, Freelancers, and Partners groups
+  const { inHouse: groupedInHouse, freelancers: groupedFreelancers, vendors: groupedVendors } = useMemo(() => {
     return getGroupedTeamMembers(teamMembers);
   }, [teamMembers]);
 
@@ -2147,7 +2148,7 @@ export default function ClientBookingEventsSection({
                     className="w-full flex items-center justify-center gap-2 bg-[#F0EDFF] hover:bg-[#E5E0FF] text-[#6C5CE7] text-xs font-bold py-2 rounded-xl transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    + Add New Team Member
+                    <span>Add New Team Member</span>
                   </button>
 
                   <div className="h-px bg-zinc-100 my-1" />
@@ -2168,8 +2169,8 @@ export default function ClientBookingEventsSection({
                       }`}
                     >
                       <span className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                        <span>• Unassign / Clear</span>
+                        <X className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                        <span>Unassign / Clear</span>
                       </span>
                       {!isAssigned && <Check className="w-3.5 h-3.5 text-rose-600" />}
                     </button>
@@ -2227,8 +2228,9 @@ export default function ClientBookingEventsSection({
 
                       const inHouseFiltered = groupedInHouse.filter(filterMem);
                       const freelancersFiltered = groupedFreelancers.filter(filterMem);
+                      const partnersFiltered = groupedVendors.filter(filterMem);
 
-                      if (inHouseFiltered.length === 0 && freelancersFiltered.length === 0) {
+                      if (inHouseFiltered.length === 0 && freelancersFiltered.length === 0 && partnersFiltered.length === 0) {
                         return (
                           <div className="p-3 text-center text-xs text-slate-400 font-medium">
                             No matching team members found.
@@ -2336,11 +2338,11 @@ export default function ClientBookingEventsSection({
 
                       return (
                         <div className="space-y-2">
-                          {/* IN-HOUSE TEAM SECTION */}
+                          {/* 1. IN-HOUSE TEAM MEMBERS SECTION */}
                           {inHouseFiltered.length > 0 && (
                             <div className="space-y-1">
                               <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-900 bg-amber-100/80 rounded-md flex items-center justify-between border border-amber-200/80">
-                                <span>In-House Team</span>
+                                <span>In-house Team Members</span>
                                 <span className="text-[8px] bg-amber-200 text-amber-950 px-1 rounded-full font-black">
                                   {inHouseFiltered.length}
                                 </span>
@@ -2349,16 +2351,29 @@ export default function ClientBookingEventsSection({
                             </div>
                           )}
 
-                          {/* FREELANCERS & EXTERNAL VENDORS SECTION */}
+                          {/* 2. FREELANCERS SECTION */}
                           {freelancersFiltered.length > 0 && (
                             <div className="space-y-1 pt-1">
                               <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-stone-700 bg-stone-100/90 rounded-md flex items-center justify-between border border-stone-200">
-                                <span>Freelancers & External Vendors</span>
+                                <span>Freelancers</span>
                                 <span className="text-[8px] bg-stone-200 text-stone-900 px-1 rounded-full font-black">
                                   {freelancersFiltered.length}
                                 </span>
                               </div>
                               {freelancersFiltered.map(renderMemberRow)}
+                            </div>
+                          )}
+
+                          {/* 3. PARTNERS SECTION */}
+                          {partnersFiltered.length > 0 && (
+                            <div className="space-y-1 pt-1">
+                              <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-indigo-900 bg-indigo-50/90 rounded-md flex items-center justify-between border border-indigo-200/80">
+                                <span>Partners</span>
+                                <span className="text-[8px] bg-indigo-100 text-indigo-900 px-1 rounded-full font-black">
+                                  {partnersFiltered.length}
+                                </span>
+                              </div>
+                              {partnersFiltered.map(renderMemberRow)}
                             </div>
                           )}
                         </div>

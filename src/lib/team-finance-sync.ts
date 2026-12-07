@@ -418,8 +418,15 @@ export async function fetchMemberEventPayouts(workspaceId: string, memberId: str
       (m1 as any)?.type === 'IN_HOUSE' ||
       (m2 as any)?.type === 'IN_HOUSE';
 
-    const rawDailyRate = Number(rateRow?.default_daily_rate) || Number(m1?.default_daily_rate) || Number(m2?.default_daily_rate) || 0;
-    const defaultDailyRate = isInHouseMember ? 0 : rawDailyRate;
+    const rawDailyRate =
+      rateRow?.default_daily_rate != null
+        ? Number(rateRow.default_daily_rate)
+        : m1?.default_daily_rate != null
+          ? Number(m1.default_daily_rate)
+          : m2?.default_daily_rate != null
+            ? Number(m2.default_daily_rate)
+            : 0;
+    const defaultDailyRate = isInHouseMember ? 0 : (isNaN(rawDailyRate) ? 0 : rawDailyRate);
 
     // Resolve any linked IDs by email/name in parallel
     if (memberEmail || memberName) {

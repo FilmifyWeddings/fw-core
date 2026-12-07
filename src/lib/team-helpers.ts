@@ -846,3 +846,17 @@ export const handleUpdateBookingPM = async (
     }),
   });
 };
+
+/**
+ * Returns 2-letter uppercase initials for a team member's full name.
+ * e.g. "Rahul Sharma" -> "RS", "Rahul" -> "RA", "" -> "TM".
+ */
+export function getMemberInitials(name?: string | null): string {
+  const cleaned = String(name || '').replace(/\.\.\./g, '').trim();
+  if (!cleaned) return 'TM';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}

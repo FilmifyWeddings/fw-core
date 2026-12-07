@@ -19,7 +19,7 @@ import { supabase } from '@/lib/supabase';
 import { authFetch } from '@/lib/client-auth-fetch';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
 import { FWProject, FWSubEvent, FWTeamMember, FWAssignment } from '@/types';
-import { getMemberDisplayRole, resolveSubEventAssignments, matchDateQuery, isDateSearchQuery, handleUpdateBookingPM } from '@/lib/team-helpers';
+import { getMemberDisplayRole, getGroupedTeamMembers, isOwnerMember, getMemberInitials, resolveSubEventAssignments, matchDateQuery, isDateSearchQuery, handleUpdateBookingPM } from '@/lib/team-helpers';
 import { parseClientExtended } from '@/components/clients/client-insider-modal';
 import { logProjectActivity, logCrewAssignmentChange } from '@/lib/services/projectAuditService';
 import ProjectHistoryModal from './components/ProjectHistoryModal';
@@ -839,19 +839,23 @@ export default function TeamManagerPage() {
         // Populate workspace_members
         if (Array.isArray(workspaceMembersList)) {
           workspaceMembersList.forEach((m: any) => {
-            const calculatedRate = resolveRateNumber(m.id, m.default_daily_rate || m.daily_rate);
+            const calculatedRate = resolveRateNumber(m.id, m.default_daily_rate ?? m.daily_rate);
             combinedMembers.push({
               id: m.id,
               user_id: uid,
               name: m.name || 'Team Member',
               primary_role: m.primary_role || 'Crew',
+              primary_type: m.primary_type,
+              member_types: m.member_types,
+              payout_frequency: m.payout_frequency,
+              role_code: m.role_code,
               phone_number: m.phone || '',
               email: m.email || '',
               avatar_url: m.avatar_url || '',
               default_daily_rate: calculatedRate,
               default_currency: m.default_currency || 'INR',
               is_active: m.status === 'ACTIVE'
-            });
+            } as any);
           });
         }
 
@@ -863,8 +867,21 @@ export default function TeamManagerPage() {
               c => c.id === f.id || c.name.toLowerCase() === f.name.toLowerCase() || (f.email && c.email?.toLowerCase() === f.email.toLowerCase())
             );
             if (existingIdx >= 0) {
-              if (!combinedMembers[existingIdx].default_daily_rate && calculatedRate > 0) {
+              const hasExplicitWsRate = wsRatesMap && ((wsRatesMap as any)[combinedMembers[existingIdx].id] != null || (wsRatesMap as any)[f.id] != null);
+              if (!hasExplicitWsRate && combinedMembers[existingIdx].default_daily_rate == null && calculatedRate > 0) {
                 combinedMembers[existingIdx].default_daily_rate = calculatedRate;
+              }
+              if (!combinedMembers[existingIdx].primary_type && f.primary_type) {
+                combinedMembers[existingIdx].primary_type = f.primary_type;
+              }
+              if (!combinedMembers[existingIdx].member_types?.length && f.member_types?.length) {
+                combinedMembers[existingIdx].member_types = f.member_types;
+              }
+              if (!(combinedMembers[existingIdx] as any).payout_frequency && (f as any).payout_frequency) {
+                (combinedMembers[existingIdx] as any).payout_frequency = (f as any).payout_frequency;
+              }
+              if (!combinedMembers[existingIdx].avatar_url && f.avatar_url) {
+                combinedMembers[existingIdx].avatar_url = f.avatar_url;
               }
             } else {
               combinedMembers.push({
@@ -4097,13 +4114,13 @@ export default function TeamManagerPage() {
                 className="w-full flex items-center justify-center gap-2 bg-[#F0EDFF] hover:bg-[#E5E0FF] text-[#6C5CE7] text-xs font-bold py-2 rounded-xl transition cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                + Add New Team Member
+                <span>Add New Team Member</span>
               </button>
 
               <div className="h-px bg-zinc-100 my-1" />
 
               {/* MEMBER SELECTION LIST */}
-              <div className="max-h-56 overflow-y-auto space-y-0.5 pr-1 flex-1 min-h-0">
+              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1 flex-1 min-h-0">
                 {/* UNASSIGN OPTION */}
                 <button
                   type="button"
@@ -4119,45 +4136,45 @@ export default function TeamManagerPage() {
                   }`}
                 >
                   <span className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-                    <span>• Unassign / Pending</span>
+                    <X className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    <span>Unassign / Pending</span>
                   </span>
                   {!isAssigned && <Check className="w-3.5 h-3.5 text-rose-600" />}
                 </button>
 
-                {teamMembers
-                  .filter(m => {
+                {(() => {
+                  const { inHouse, freelancers, vendors } = getGroupedTeamMembers(teamMembers);
+                  const q = memberSearchQuery.trim().toLowerCase();
+                  const filterMem = (m: any) => {
                     const cleanMName = m.name ? m.name.replace(/\.\.\./g, '').trim() : '';
-                    if (!memberSearchQuery.trim()) return true;
-                    const q = memberSearchQuery.toLowerCase();
+                    if (!q) return true;
                     return (
                       cleanMName.toLowerCase().includes(q) ||
+                      getMemberDisplayRole(m).toLowerCase().includes(q) ||
                       (m.primary_role && m.primary_role.toLowerCase().includes(q))
                     );
-                  })
-                  .sort((a, b) => {
-                    // 1. Pinned Assigned Member ALWAYS Position #1 (Top)
-                    const isAAssigned = activeAssignment.assigned_member_id === a.id;
-                    const isBAssigned = activeAssignment.assigned_member_id === b.id;
-                    if (isAAssigned && !isBAssigned) return -1;
-                    if (!isAAssigned && isBAssigned) return 1;
+                  };
 
-                    // 2. Matching role prioritized next
-                    const targetRole = (activeAssignment.required_role || '').toLowerCase();
-                    const isARole = (a.primary_role || '').toLowerCase() === targetRole;
-                    const isBRole = (b.primary_role || '').toLowerCase() === targetRole;
-                    if (isARole && !isBRole) return -1;
-                    if (!isARole && isBRole) return 1;
+                  const inHouseFiltered = inHouse.filter(filterMem);
+                  const freelancersFiltered = freelancers.filter(filterMem);
+                  const partnersFiltered = vendors.filter(filterMem);
 
-                    // 3. Alphabetical fallback
-                    return (a.name || '').localeCompare(b.name || '');
-                  })
-                  .map((m) => {
+                  if (inHouseFiltered.length === 0 && freelancersFiltered.length === 0 && partnersFiltered.length === 0) {
+                    return (
+                      <div className="p-3 text-center text-xs text-slate-400 font-medium">
+                        No matching team members found.
+                      </div>
+                    );
+                  }
+
+                  const renderInlineMemberRow = (m: any) => {
                     const isSelected = activeAssignment.assigned_member_id === m.id;
                     const cleanMName = m.name ? m.name.replace(/\.\.\./g, '').trim() : '';
                     const isRoleMatch = (m.primary_role || '').toLowerCase() === (activeAssignment.required_role || '').toLowerCase();
                     const alreadyAssignedRole = otherSlotAssignedMemberMap.get(m.id);
                     const isAlreadyAssignedElsewhere = Boolean(alreadyAssignedRole && !isSelected);
+                    const isOwner = isOwnerMember(m);
+                    const displayRole = getMemberDisplayRole(m);
 
                     return (
                       <button
@@ -4199,7 +4216,7 @@ export default function TeamManagerPage() {
                             <div className={`w-6 h-6 rounded-full text-white font-black text-[9px] flex items-center justify-center shrink-0 border border-white ${
                               isSelected ? 'bg-emerald-600 ring-2 ring-emerald-500' : 'bg-gradient-to-br from-indigo-500 to-purple-600 ring-1 ring-indigo-200'
                             }`}>
-                              {getInitials(cleanMName)}
+                              {getMemberInitials(cleanMName)}
                             </div>
                           )}
                           <div className="text-left leading-tight min-w-0">
@@ -4207,6 +4224,11 @@ export default function TeamManagerPage() {
                               <span className={`block font-black text-xs truncate ${isSelected ? 'text-emerald-900' : isAlreadyAssignedElsewhere ? 'text-slate-800' : 'text-slate-900'}`}>
                                 {cleanMName}
                               </span>
+                              {isOwner && (
+                                <span className="text-[8.5px] font-black bg-amber-100 text-amber-900 border border-amber-300 px-1 py-0.2 rounded shrink-0">
+                                  👑 Owner
+                                </span>
+                              )}
                               {isSelected && (
                                 <span className="px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
                                   ✓ Currently Assigned
@@ -4218,15 +4240,56 @@ export default function TeamManagerPage() {
                                 </span>
                               )}
                             </div>
-                            <span className={`text-[9.5px] font-semibold ${isSelected ? 'text-emerald-700' : isRoleMatch ? 'text-indigo-600 font-bold' : 'text-slate-400'}`}>
-                              {m.primary_role || 'Crew'}
+                            <span className={`text-[9.5px] font-semibold ${isSelected ? 'text-emerald-700' : isOwner ? 'text-amber-800 font-bold' : isRoleMatch ? 'text-indigo-600 font-bold' : 'text-slate-400'}`}>
+                              {displayRole}
                             </span>
                           </div>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-emerald-700 shrink-0 stroke-[3]" />}
                       </button>
                     );
-                  })}
+                  };
+
+                  return (
+                    <div className="space-y-2">
+                      {inHouseFiltered.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-900 bg-amber-100/80 rounded-md flex items-center justify-between border border-amber-200/80">
+                            <span>In-house Team Members</span>
+                            <span className="text-[8px] bg-amber-200 text-amber-950 px-1 rounded-full font-black">
+                              {inHouseFiltered.length}
+                            </span>
+                          </div>
+                          {inHouseFiltered.map(renderInlineMemberRow)}
+                        </div>
+                      )}
+
+                      {freelancersFiltered.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-stone-700 bg-stone-100/90 rounded-md flex items-center justify-between border border-stone-200">
+                            <span>Freelancers</span>
+                            <span className="text-[8px] bg-stone-200 text-stone-900 px-1 rounded-full font-black">
+                              {freelancersFiltered.length}
+                            </span>
+                          </div>
+                          {freelancersFiltered.map(renderInlineMemberRow)}
+                        </div>
+                      )}
+
+                      {partnersFiltered.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          <div className="px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-indigo-900 bg-indigo-50/90 rounded-md flex items-center justify-between border border-indigo-200/80">
+                            <span>Partners</span>
+                            <span className="text-[8px] bg-indigo-100 text-indigo-900 px-1 rounded-full font-black">
+                              {partnersFiltered.length}
+                            </span>
+                          </div>
+                          {partnersFiltered.map(renderInlineMemberRow)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </motion.div>
 

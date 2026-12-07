@@ -14,6 +14,7 @@ import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
 import { useWorkspaceData } from '@/context/WorkspaceDataContext';
 import { saveWorkspaceMemberRate } from '@/lib/team-finance-sync';
+import { getMemberInitials } from '@/lib/team-helpers';
 import { fetchWorkspaceCrewRoles, saveWorkspaceCrewRole } from '@/lib/workspace-settings';
 import { getMemberStudioPermissions, saveMemberStudioPermissions, CLIENT_SUB_MODULES, ALL_CLIENT_MODULE_KEYS } from '@/lib/permissions/rbacRules';
 
@@ -82,6 +83,7 @@ export default function AddTeamMemberModal({
   const [phoneNumber, setPhoneNumber] = useState('');
   const [email, setEmail] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string>('');
+  const [portalAvatarUrl, setPortalAvatarUrl] = useState<string>('');
   const [defaultDailyRate, setDefaultDailyRate] = useState<string>('0');
   const [payoutFrequency, setPayoutFrequency] = useState<'daily' | 'monthly'>('daily');
   const [isCompressing, setIsCompressing] = useState(false);
@@ -306,6 +308,7 @@ export default function AddTeamMemberModal({
       setPhoneNumber(cleanPhone);
       setEmail(memberToEdit.email || '');
       setAvatarUrl(memberToEdit.avatar_url || '');
+      setPortalAvatarUrl('');
       setDefaultDailyRate(memberToEdit.default_daily_rate != null ? String(memberToEdit.default_daily_rate) : '0');
       setPayoutFrequency(memberToEdit.payout_frequency === 'monthly' ? 'monthly' : 'daily');
 
@@ -349,6 +352,25 @@ export default function AddTeamMemberModal({
       setClientModulesAccess(initialClientModules);
       setIsRegisteredUser(true);
 
+      // Sync live portal profile picture (Priority #1) if this member has a registered email
+      const editEmail = (memberToEdit.email || '').trim().toLowerCase();
+      if (editEmail) {
+        supabase.auth.getSession().then(async ({ data: { session } }) => {
+          const token = session?.access_token;
+          if (!token) return;
+          const res = await fetch(`/api/workspace/users/search?q=${encodeURIComponent(editEmail)}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.users)) {
+            const exact = json.users.find((u: any) => String(u.email || '').trim().toLowerCase() === editEmail);
+            if (exact?.avatar_url) {
+              setPortalAvatarUrl(exact.avatar_url);
+            }
+          }
+        }).catch(() => {});
+      }
+
       const ownerId = workspaceId || userId;
       if (ownerId && memberToEdit.id) {
         getMemberStudioPermissions(ownerId, memberToEdit.id).then((sp) => {
@@ -372,6 +394,7 @@ export default function AddTeamMemberModal({
       setPhoneNumber('');
       setEmail('');
       setAvatarUrl('');
+      setPortalAvatarUrl('');
       setDefaultDailyRate('0');
       setPayoutFrequency('daily');
       setLeadsAccess('NONE');
@@ -390,6 +413,7 @@ export default function AddTeamMemberModal({
   const handleEmailChange = (val: string) => {
     setEmail(val);
     setIsRegisteredUser(false);
+    setPortalAvatarUrl('');
 
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
 
@@ -413,14 +437,29 @@ export default function AddTeamMemberModal({
         const json = await res.json();
         if (json.success && Array.isArray(json.users)) {
           setSearchResults(json.users);
-          setShowSuggestions(json.users.length > 0);
+          const exactMatch = json.users.find((u: any) => String(u.email || '').trim().toLowerCase() === query);
+          if (exactMatch) {
+            setIsRegisteredUser(true);
+            setPortalAvatarUrl(exactMatch.avatar_url || '');
+            if (exactMatch.avatar_url) {
+              setAvatarUrl(exactMatch.avatar_url);
+            }
+            setName((prev) => prev.trim() ? prev : (exactMatch.name || prev));
+            if (exactMatch.phone) {
+              const cleanPhone = String(exactMatch.phone).replace(/\D/g, '');
+              setPhoneNumber((prev) => prev.trim() ? prev : (cleanPhone.length >= 10 ? cleanPhone.slice(-10) : exactMatch.phone));
+            }
+            setShowSuggestions(false);
+          } else {
+            setShowSuggestions(json.users.length > 0);
+          }
         }
       } catch (err) {
         console.error('[AddTeamMemberModal] Directory search failed:', err);
       } finally {
         setIsSearching(false);
       }
-    }, 250);
+    }, 220);
   };
 
   // Select User from Directory Suggestion
@@ -435,6 +474,7 @@ export default function AddTeamMemberModal({
         setPhoneNumber(u.phone);
       }
     }
+    setPortalAvatarUrl(u.avatar_url || '');
     if (u.avatar_url) setAvatarUrl(u.avatar_url);
     setIsRegisteredUser(true);
     setShowSuggestions(false);
@@ -593,6 +633,8 @@ export default function AddTeamMemberModal({
       const effectiveEmail = email.trim() || `${name.trim().toLowerCase().replace(/[^a-z0-9]/g, '')}@partner.studiocore.in`;
       const effectiveWsId = workspaceId || (typeof window !== 'undefined' ? localStorage.getItem('sc_active_workspace_id') || '' : '');
 
+      // Priority #1: User's own portal profile pic -> Priority #2: Studio-uploaded pic
+      const resolvedAvatarUrl = portalAvatarUrl || avatarUrl || '';
       let resolvedMemberId = canonicalMemberId;
 
       // 1. Authoritatively persist to Multi-Tenant Database API first (throws on auth/DB errors)
@@ -611,7 +653,7 @@ export default function AddTeamMemberModal({
             roles: selectedRoles,
             member_types: selectedMemberTypes,
             primary_type: selectedMemberTypes[0] || 'IN_HOUSE',
-            avatar_url: avatarUrl || null,
+            avatar_url: resolvedAvatarUrl || null,
             default_daily_rate: cleanRate,
             daily_rate: cleanRate,
             monthly_salary: payoutFrequency === 'monthly' ? cleanRate : 0,
@@ -636,7 +678,7 @@ export default function AddTeamMemberModal({
         country_code: countryCode,
         phone_number: cleanEnteredPhone,
         email: email.trim() || undefined,
-        avatar_url: avatarUrl || undefined,
+        avatar_url: resolvedAvatarUrl || undefined,
         default_daily_rate: cleanRate,
         daily_rate: cleanRate,
         monthly_salary: payoutFrequency === 'monthly' ? cleanRate : 0,
@@ -760,48 +802,7 @@ export default function AddTeamMemberModal({
               </div>
             )}
 
-            {/* ── 1. FULL NAME & AVATAR ── */}
-            <div className="flex items-center gap-3 mb-3">
-              <div className="relative group shrink-0">
-                <div className="w-12 h-12 rounded-xl bg-zinc-100 border-2 border-dashed border-zinc-200 flex items-center justify-center overflow-hidden">
-                  {avatarUrl ? (
-                    <img src={avatarUrl} alt="Avatar" className="w-full h-full object-cover" />
-                  ) : (
-                    <User className="w-5 h-5 text-zinc-300" />
-                  )}
-                  {isCompressing && (
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                      <Loader2 className="w-4 h-4 text-white animate-spin" />
-                    </div>
-                  )}
-                </div>
-                <label className="absolute -bottom-1 -right-1 w-5 h-5 bg-amber-500 hover:bg-amber-600 text-white rounded-md flex items-center justify-center cursor-pointer shadow-xs transition">
-                  <Camera className="w-3 h-3" />
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageSelect}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-
-              <div className="flex-1">
-                <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block mb-1">
-                  Full Name <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Rahul Sharma"
-                  className="h-9 w-full rounded-lg border border-slate-200 px-3 text-xs focus:bg-white focus:border-amber-500 focus:outline-none transition"
-                />
-              </div>
-            </div>
-
-            {/* ── 2. EMAIL ID (FOR PARTNER PORTAL LOGIN) ── */}
+            {/* ── 1. EMAIL ID (FIRST — AUTO-DETECTS REGISTERED USER & PROFILE PIC) ── */}
             <div className="relative mb-3">
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
@@ -856,7 +857,7 @@ export default function AddTeamMemberModal({
                             {u.avatar_url ? (
                               <img src={u.avatar_url} alt={u.name} className="w-full h-full object-cover" />
                             ) : (
-                              u.name.slice(0, 2).toUpperCase()
+                              getMemberInitials(u.name)
                             )}
                           </div>
                           <div className="min-w-0">
@@ -886,6 +887,71 @@ export default function AddTeamMemberModal({
                 </p>
               )}
             </div>
+
+            {/* ── 2. PROFILE PICTURE (PORTAL > STUDIO > INITIALS) & FULL NAME ── */}
+            {(() => {
+              const effectiveAvatar = portalAvatarUrl || avatarUrl;
+              return (
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="relative group shrink-0">
+                    <div className="w-12 h-12 rounded-xl bg-amber-50 border-2 border-dashed border-amber-200 flex items-center justify-center overflow-hidden">
+                      {effectiveAvatar ? (
+                        <img src={effectiveAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="text-sm font-black text-amber-700 tracking-tight">
+                          {getMemberInitials(name)}
+                        </span>
+                      )}
+                      {isCompressing && (
+                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                          <Loader2 className="w-4 h-4 text-white animate-spin" />
+                        </div>
+                      )}
+                    </div>
+                    {!portalAvatarUrl && (
+                      <label className="absolute -bottom-1 -right-1 w-5 h-5 bg-amber-500 hover:bg-amber-600 text-white rounded-md flex items-center justify-center cursor-pointer shadow-xs transition" title="Upload Profile Picture">
+                        <Camera className="w-3 h-3" />
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleImageSelect}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                    {portalAvatarUrl && (
+                      <span
+                        title="Synced from user's StudioCore portal profile"
+                        className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 text-white rounded-md flex items-center justify-center shadow-xs"
+                      >
+                        <Check className="w-3 h-3 stroke-[3]" />
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
+                        Full Name <span className="text-red-500">*</span>
+                      </label>
+                      {portalAvatarUrl && (
+                        <span className="text-[9px] font-bold text-emerald-600">
+                          Portal Profile Photo Synced
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Rahul Sharma"
+                      className="h-9 w-full rounded-lg border border-slate-200 px-3 text-xs focus:bg-white focus:border-amber-500 focus:outline-none transition"
+                    />
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ── 3. MOBILE PHONE (STRICTLY REQUIRED) ── */}
             <div className="mb-3">
