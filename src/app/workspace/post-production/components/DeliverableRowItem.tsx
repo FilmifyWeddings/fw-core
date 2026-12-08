@@ -277,17 +277,17 @@ export default function DeliverableRowItem({
     setIsEditingSpec(false);
   };
 
-  // Category Icon
+  // Deliverable mini-icon (smaller than Category Header icon for clear hierarchy)
   const getCategoryIcon = () => {
     switch (item.category) {
       case 'Photos':
-        return <Camera className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />;
+        return <Camera className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />;
       case 'Videos':
-        return <Video className="w-4 h-4 text-rose-600 dark:text-rose-400" />;
+        return <Video className="w-3 h-3 text-rose-600 dark:text-rose-400" />;
       case 'Albums':
-        return <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
+        return <BookOpen className="w-3 h-3 text-amber-600 dark:text-amber-400" />;
       default:
-        return <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
+        return <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />;
     }
   };
 
@@ -302,12 +302,12 @@ export default function DeliverableRowItem({
   })();
 
   return (
-    <div className="relative p-3.5 pl-4 bg-white dark:bg-stone-900 rounded-2xl border border-[#EFE8DA] dark:border-stone-800/80 shadow-[0_2px_8px_-2px_rgba(24,21,18,0.04)] hover:border-amber-300/80 hover:shadow-[0_10px_24px_-10px_rgba(168,124,32,0.14)] transition-all space-y-2.5 group">
-      <span className={`absolute left-0 top-3 bottom-3 w-1 rounded-r-full ${statusAccentBar}`} />
+    <div className={`relative px-3.5 py-2.5 pl-4 bg-white dark:bg-stone-900 rounded-2xl border border-[#EFE8DA] dark:border-stone-800/80 shadow-[0_2px_8px_-2px_rgba(24,21,18,0.04)] hover:border-amber-300/80 hover:shadow-[0_8px_20px_-10px_rgba(168,124,32,0.14)] transition-all group ${isAlbum ? 'space-y-2.5' : 'flex flex-col xl:flex-row xl:items-center justify-between gap-2.5'}`}>
+      <span className={`absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full ${statusAccentBar}`} />
 
-      {/* ── 1. DELIVERABLE NAME & SPECS BADGE (TIER 1) ── */}
-      <div className="flex items-start gap-2.5 min-w-0 pl-1">
-        <div className="p-1.5 rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 shrink-0">
+      {/* ── 1. DELIVERABLE NAME & SPECS BADGE ── */}
+      <div className="flex items-center gap-2 min-w-0 flex-1 pl-1">
+        <div className="w-5 h-5 rounded-md bg-[#FAF7F2] dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 flex items-center justify-center shrink-0">
           {getCategoryIcon()}
         </div>
 
@@ -456,13 +456,15 @@ export default function DeliverableRowItem({
               <span>Design</span>
             </span>
 
-            {/* Column 1: Assign Designer */}
-            <div className="w-44 sm:w-52 shrink-0">
+            {/* Column 1: Assign Designer (Avatar + Name Only, Uniform h-8) */}
+            <div className="w-40 sm:w-44 shrink-0">
               <UnifiedTeamAssignDropdown
                 selectedId={item.assigned_member_id}
                 selectedName={item.assigned_to}
                 disabled={!canManage}
                 teamMembers={teamMembers}
+                hideRoleInTrigger={true}
+                triggerClassName="h-8 py-1 rounded-xl border-[#EAE2D3]"
                 labelPrefix="Designer:"
                 placeholder="+ Assign Designer"
                 searchPlaceholder="Search designer..."
@@ -659,13 +661,15 @@ export default function DeliverableRowItem({
               <span>Print</span>
             </span>
 
-            {/* Column 1: Assign Printer / Lab */}
-            <div className="w-44 sm:w-52 shrink-0">
+            {/* Column 1: Assign Printer / Lab (Avatar + Name Only, Uniform h-8) */}
+            <div className="w-40 sm:w-44 shrink-0">
               <UnifiedTeamAssignDropdown
                 selectedId={item.printer_id}
                 selectedName={item.printer_name}
                 disabled={!canManage}
                 teamMembers={teamMembers}
+                hideRoleInTrigger={true}
+                triggerClassName="h-8 py-1 rounded-xl border-[#EAE2D3]"
                 labelPrefix="Printer:"
                 placeholder="+ Assign Printer / Lab"
                 searchPlaceholder="Search print partner / lab..."
@@ -818,16 +822,17 @@ export default function DeliverableRowItem({
           </div>
         </div>
       ) : (
-        /* STANDARD RESPONSIVE CONTROLS RAIL FOR NON-ALBUM DELIVERABLES */
-        <div className="flex flex-wrap items-center justify-between gap-2 pl-1 pt-2 border-t border-[#F4EFE5] dark:border-stone-800/80">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
-          {/* Column 1: Assignee Selector (Unified In-House, Freelancer & Vendor Dropdown) */}
-          <div className="w-full sm:w-44 md:w-48 shrink-0">
+        /* STANDARD SINGLE-LINE CONTROLS CLUSTER (DESKTOP 1 LINE, MOBILE CLEAN WRAP) */
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0 pl-1 xl:pl-0 pt-2 xl:pt-0 border-t xl:border-t-0 border-[#F4EFE5] dark:border-stone-800/80">
+          {/* Column 1: Assignee Selector (Profile Pic + Name Only, Exact h-8 Uniform Box) */}
+          <div className="w-[152px] sm:w-40 shrink-0">
             <UnifiedTeamAssignDropdown
               selectedId={item.assigned_member_id}
               selectedName={item.assigned_to}
               disabled={!canManage}
               teamMembers={teamMembers}
+              hideRoleInTrigger={true}
+              triggerClassName="h-8 py-1 rounded-xl border-[#EAE2D3]"
               labelPrefix=""
               placeholder="+ Assign Editor"
               searchPlaceholder="Search team member..."
@@ -865,15 +870,15 @@ export default function DeliverableRowItem({
             />
           </div>
 
-          {/* Column 2: Due Date & Countdown Status */}
-          <div className="w-full sm:w-auto sm:min-w-[165px] shrink-0 flex items-center gap-1.5">
+          {/* Column 2: Due Date & Countdown Status (Exact h-8 Uniform Box) */}
+          <div className="w-[144px] sm:w-auto shrink-0 flex items-center gap-1.5">
             <div 
               onClick={() => {
                 if (canEditStatusAndDate) {
                   datePickerRef.current?.showPicker?.() || datePickerRef.current?.focus();
                 }
               }}
-              className={`relative flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 py-1.5 rounded-xl border border-[#EAE5DA] dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'} transition flex-1 min-w-0`}
+              className={`relative h-8 flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 rounded-xl border border-[#EAE2D3] dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'} transition w-[124px] shrink-0`}
               title={canEditStatusAndDate ? 'Click to select due date' : undefined}
             >
               <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 pointer-events-none" />
@@ -903,13 +908,15 @@ export default function DeliverableRowItem({
             )}
           </div>
 
-          {/* Column 3: Status Dropdown (Dynamic from Post Production Settings) */}
-          <div className="w-full sm:w-40 shrink-0">
+          {/* Column 3: Status Dropdown (Uniform h-8 rounded-xl Box) */}
+          <div className="shrink-0">
             <ThreeDStatusSelect
               currentStatus={currentStatus}
               statuses={ppStatuses}
               workspaceId={workspaceId || 'ws_default'}
               disabled={!canEditStatusAndDate}
+              size="sm"
+              className="[&>button]:h-8 [&>button]:rounded-xl"
               onChange={(val) => {
                 if (!canEditStatusAndDate) return;
                 if (onUpdateItemFields) {
@@ -933,10 +940,8 @@ export default function DeliverableRowItem({
             />
           </div>
 
-          </div>
-
-          {/* Column 4: Recessed Warm Cream Action Dock */}
-          <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-[#FAF7F2] dark:bg-stone-800/80 border border-[#EFE8DA] dark:border-stone-700 shrink-0 ml-auto">
+          {/* Column 4: Recessed Warm Cream Action Dock (Uniform h-8) */}
+          <div className="h-8 inline-flex items-center gap-0.5 px-1 rounded-xl bg-[#FAF7F2] dark:bg-stone-800/80 border border-[#EFE8DA] dark:border-stone-700 shrink-0 ml-auto xl:ml-0">
             {/* Comments Button */}
             <button
               type="button"

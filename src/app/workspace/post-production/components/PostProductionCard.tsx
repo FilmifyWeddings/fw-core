@@ -3,7 +3,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  ChevronDown, Calendar, Layers, FileCheck, Plus, Sparkles, UserCheck, Search, X, RefreshCw, Trash2, RotateCcw, History
+  ChevronDown, Calendar, Layers, FileCheck, Plus, Sparkles, UserCheck, Search, X, Trash2, RotateCcw, History,
+  Heart, Crown, Wine, Sun, Flower2, Music, Gem, Martini
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PostProductionDeliverable } from './DeliverableCategorySection';
@@ -85,6 +86,7 @@ export default function PostProductionCard({
   onPermanentDeleteProject,
 }: PostProductionCardProps) {
   const [activeSegmentTab, setActiveSegmentTab] = useState<string>('All');
+  const [collapsedSegments, setCollapsedSegments] = useState<Record<string, boolean>>({});
   const [isAddingSegment, setIsAddingSegment] = useState(false);
   const [segmentSearchQuery, setSegmentSearchQuery] = useState('');
   const [segmentToDelete, setSegmentToDelete] = useState<string | null>(null);
@@ -568,17 +570,22 @@ export default function PostProductionCard({
     return base.filter(s => s === activeSegmentTab);
   }, [activeSegmentTab, effectiveSegments]);
 
-  const getSegIcon = (s: string) => {
+  const renderSegIcon = (s: string, active = false) => {
     const low = s.toLowerCase();
-    if (low.includes('pre-wedding') || low.includes('prewedding')) return '💍';
-    if (low.includes('wedding')) return '💒';
-    if (low.includes('reception')) return '🥂';
-    if (low.includes('haldi')) return '🌼';
-    if (low.includes('mehendi') || low.includes('mehndi')) return '🌿';
-    if (low.includes('sangeet')) return '💃';
-    if (low.includes('engagement') || low.includes('roka')) return '💍';
-    if (low.includes('cocktail')) return '🍸';
-    return '✨';
+    const cls = `w-3.5 h-3.5 shrink-0 ${active ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`;
+    if (low.includes('pre-wedding') || low.includes('prewedding')) return <Heart className={cls} />;
+    if (low.includes('wedding')) return <Crown className={cls} />;
+    if (low.includes('reception')) return <Wine className={cls} />;
+    if (low.includes('haldi')) return <Sun className={cls} />;
+    if (low.includes('mehendi') || low.includes('mehndi')) return <Flower2 className={cls} />;
+    if (low.includes('sangeet')) return <Music className={cls} />;
+    if (low.includes('engagement') || low.includes('roka')) return <Gem className={cls} />;
+    if (low.includes('cocktail')) return <Martini className={cls} />;
+    return <Sparkles className={cls} />;
+  };
+
+  const toggleSegmentCollapsed = (segName: string) => {
+    setCollapsedSegments(prev => ({ ...prev, [segName]: !prev[segName] }));
   };
 
   const ringRadius = 19;
@@ -714,25 +721,12 @@ export default function PostProductionCard({
                     e.stopPropagation();
                     setShowHistoryDrawer(true);
                   }}
-                  className="h-8 px-2.5 rounded-xl bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+                  className="h-8 w-8 rounded-xl bg-white dark:bg-stone-800 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer flex items-center justify-center"
                   title="View Card History & Audit Log"
                 >
-                  <History className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span className="hidden sm:inline">History</span>
+                  <History className="w-3.5 h-3.5" />
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleExpand();
-                }}
-                className="h-8 w-8 rounded-xl bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer flex items-center justify-center"
-                title="Expand Deliverables"
-              >
-                <ChevronDown className="w-4 h-4" />
-              </button>
 
               {project.overall_status === 'trash' || project.is_trash ? (
                 <>
@@ -774,27 +768,43 @@ export default function PostProductionCard({
                   </button>
                 )
               )}
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleExpand();
+                }}
+                className="h-8 w-8 rounded-xl bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer flex items-center justify-center"
+                title="Expand Deliverables"
+              >
+                <ChevronDown className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── EXPANDED VIEW: A3 · ATELIER SPLIT DOSSIER ── */}
+      {/* ── EXPANDED VIEW: A3 · ATELIER SPLIT DOSSIER (STICKY LEFT + SCROLLING RIGHT) ── */}
       <AnimatePresence initial={false}>
         {isExpanded && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.2 }}
-            className="grid grid-cols-1 lg:grid-cols-[296px_minmax(0,1fr)]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="grid grid-cols-1 lg:grid-cols-[296px_minmax(0,1fr)] lg:items-start bg-gradient-to-b from-[#FDF9F0] via-[#FBF5E9] to-[#F7F0E2] dark:from-[#1E1B18] dark:to-[#181614] rounded-3xl"
           >
-            {/* ── LEFT PANEL: WARM CHAMPAGNE PROJECT DOSSIER ── */}
-            <aside className="bg-gradient-to-b from-[#FDF9F0] via-[#FBF5E9] to-[#F7F0E2] dark:from-[#1E1B18] dark:to-[#181614] border-b lg:border-b-0 lg:border-r border-[#EAE2D3] dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-5 rounded-t-3xl lg:rounded-tr-none lg:rounded-l-3xl">
+            {/* ── LEFT PANEL: STICKY WARM CHAMPAGNE PROJECT DOSSIER ── */}
+            <aside className="lg:sticky lg:top-4 lg:self-start border-b lg:border-b-0 lg:border-r border-[#EAE2D3] dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-5 rounded-t-3xl lg:rounded-tr-none lg:rounded-l-3xl">
               <div className="space-y-4">
-                {/* Top Status & Quick Action Bar */}
+                {/* Top Status & Quick Action Bar: [History] [Delete] [Collapse] */}
                 <div className="flex items-center justify-between gap-2">
-                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusBadgeStyle}`}>
+                  <span
+                    onClick={onToggleExpand}
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border cursor-pointer ${statusBadgeStyle}`}
+                    title="Click to minimize card"
+                  >
                     {project.overall_status === 'completed' ? 'Completed' : project.overall_status === 'delayed' ? 'Delayed' : 'Active Project'}
                   </span>
 
@@ -803,22 +813,12 @@ export default function PostProductionCard({
                       <button
                         type="button"
                         onClick={() => setShowHistoryDrawer(true)}
-                        className="h-7 px-2 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-[11px] font-semibold text-amber-900 dark:text-amber-300 hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer inline-flex items-center gap-1"
+                        className="h-7 w-7 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-amber-700 dark:text-amber-300 hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer flex items-center justify-center"
                         title="View Card History & Audit Log"
                       >
-                        <History className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                        <span>History</span>
+                        <History className="w-3.5 h-3.5" />
                       </button>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={onToggleExpand}
-                      className="h-7 w-7 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-stone-500 hover:text-amber-700 hover:border-amber-300 transition cursor-pointer flex items-center justify-center"
-                      title="Collapse Deliverables"
-                    >
-                      <ChevronDown className="w-3.5 h-3.5 rotate-180" />
-                    </button>
 
                     {project.overall_status === 'trash' || project.is_trash ? (
                       <>
@@ -855,14 +855,27 @@ export default function PostProductionCard({
                         </button>
                       )
                     )}
+
+                    <button
+                      type="button"
+                      onClick={onToggleExpand}
+                      className="h-7 w-7 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-stone-500 hover:text-amber-700 hover:border-amber-300 transition cursor-pointer flex items-center justify-center"
+                      title="Collapse Deliverables"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+                    </button>
                   </div>
                 </div>
 
-                {/* Couple Hero + Live Circular Progress Ring */}
-                <div className="flex items-center gap-3.5">
+                {/* Couple Hero + Live Circular Progress Ring (Click to minimize card) */}
+                <div
+                  onClick={onToggleExpand}
+                  className="flex items-center gap-3.5 cursor-pointer group/hero rounded-xl p-1 -m-1 hover:bg-white/50 dark:hover:bg-stone-800/40 transition"
+                  title="Click to minimize card"
+                >
                   {renderProgressRing(58)}
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-lg font-extrabold text-stone-900 dark:text-stone-100 tracking-tight leading-snug break-words">
+                    <h2 className="text-lg font-extrabold text-stone-900 dark:text-stone-100 group-hover/hero:text-amber-800 dark:group-hover/hero:text-amber-300 tracking-tight leading-snug break-words transition-colors">
                       {project.client_name}
                     </h2>
                     {(project.event_type || project.event_date) && (
@@ -876,7 +889,7 @@ export default function PostProductionCard({
                   </div>
                 </div>
 
-                {/* PM & Final Quotation Warm Ivory Card */}
+                {/* PM & Final Quotation Info Card (No Sync Button — Clean Name & Version) */}
                 <div className="p-3 rounded-2xl bg-white/95 dark:bg-stone-900/90 border border-[#EAE2D3] dark:border-stone-800 space-y-2.5 shadow-2xs">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
@@ -926,37 +939,24 @@ export default function PostProductionCard({
                   </div>
 
                   {project.quotation_title && (
-                    <div className="pt-2.5 border-t border-[#F4EFE5] dark:border-stone-800 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <FileCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <span
-                          className="text-xs font-bold text-emerald-800 dark:text-emerald-300 truncate"
-                          title={`Final Quotation: ${project.quotation_title}`}
+                    <div className="pt-2.5 border-t border-[#F4EFE5] dark:border-stone-800 flex items-start gap-2">
+                      <FileCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                          Selected Quotation
+                        </div>
+                        <div
+                          className="text-xs font-bold text-emerald-800 dark:text-emerald-300 leading-snug break-words"
+                          title={project.quotation_title}
                         >
                           {project.quotation_title}
-                        </span>
+                        </div>
                       </div>
-                      {onResyncQuotation && canManage && !isReadOnly && !isAllView && (
-                        <button
-                          type="button"
-                          title="Re-sync deliverables from this final quotation"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (confirm(`Re-sync deliverables from "${project.quotation_title}"? This will refresh quotation deliverables while preserving your custom items.`)) {
-                              onResyncQuotation();
-                            }
-                          }}
-                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[11px] font-bold transition cursor-pointer"
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                          <span>Sync</span>
-                        </button>
-                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Vertical Segment Switcher (Horizontal Scroll Strip on Mobile/Tablet) */}
+                {/* Vertical Segment Switcher (Crisp Lucide Icons, Click Active to Minimize/Expand) */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-1">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-stone-400 dark:text-stone-500 flex items-center gap-1.5">
@@ -972,14 +972,27 @@ export default function PostProductionCard({
                     {/* All Segments Pill */}
                     <button
                       type="button"
-                      onClick={() => setActiveSegmentTab('All')}
+                      onClick={() => {
+                        if (activeSegmentTab === 'All') {
+                          const allCurrentlyCollapsed = effectiveSegments.every(s => collapsedSegments[s]);
+                          const next: Record<string, boolean> = {};
+                          effectiveSegments.forEach(s => { next[s] = !allCurrentlyCollapsed; });
+                          setCollapsedSegments(next);
+                        } else {
+                          setActiveSegmentTab('All');
+                        }
+                      }}
                       className={`shrink-0 lg:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs transition-all cursor-pointer ${
                         activeSegmentTab === 'All'
                           ? 'bg-gradient-to-r from-[#EAB308] to-[#D97706] text-white font-bold shadow-[0_4px_12px_-2px_rgba(217,119,6,0.35)]'
                           : 'bg-white/80 dark:bg-stone-800/70 text-stone-700 dark:text-stone-300 border border-[#EAE2D3]/80 dark:border-stone-700/70 hover:bg-white hover:border-amber-300 font-semibold'
                       }`}
+                      title="Click to view all segments (click again to minimize/expand all)"
                     >
-                      <span className="truncate">All Segments</span>
+                      <span className="flex items-center gap-2 truncate">
+                        <Layers className={`w-3.5 h-3.5 shrink-0 ${activeSegmentTab === 'All' ? 'text-white' : 'text-amber-600 dark:text-amber-400'}`} />
+                        <span className="truncate">All Segments</span>
+                      </span>
                       <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md ${
                         activeSegmentTab === 'All'
                           ? 'bg-white/20 text-white'
@@ -992,7 +1005,7 @@ export default function PostProductionCard({
                     {/* Individual Segment Pills */}
                     {effectiveSegments.map(seg => {
                       const isSelected = activeSegmentTab === seg;
-                      const segIcon = getSegIcon(seg);
+                      const isSegCollapsed = Boolean(collapsedSegments[seg]);
                       const segItems = effectiveDeliverables.filter(d => {
                         const dSeg = (d.segment || 'Wedding').trim().toLowerCase();
                         const targetSeg = seg.trim().toLowerCase();
@@ -1006,15 +1019,29 @@ export default function PostProductionCard({
                       return (
                         <div
                           key={seg}
-                          onClick={() => setActiveSegmentTab(seg)}
+                          onClick={() => {
+                            if (activeSegmentTab === seg || activeSegmentTab === 'All') {
+                              if (activeSegmentTab === 'All') {
+                                setActiveSegmentTab(seg);
+                                setCollapsedSegments(prev => ({ ...prev, [seg]: false }));
+                              } else {
+                                toggleSegmentCollapsed(seg);
+                              }
+                            } else {
+                              setActiveSegmentTab(seg);
+                              setCollapsedSegments(prev => ({ ...prev, [seg]: false }));
+                            }
+                          }}
                           className={`group/tab shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-all cursor-pointer ${
                             isSelected
                               ? 'bg-gradient-to-r from-[#EAB308] to-[#D97706] text-white font-bold shadow-[0_4px_12px_-2px_rgba(217,119,6,0.35)]'
                               : 'bg-white/80 dark:bg-stone-800/70 text-stone-700 dark:text-stone-300 border border-[#EAE2D3]/80 dark:border-stone-700/70 hover:bg-white hover:border-amber-300 font-semibold'
                           }`}
+                          title={isSelected ? (isSegCollapsed ? `Click to expand ${seg}` : `Click to minimize ${seg}`) : `Click to view ${seg}`}
                         >
-                          <span className="truncate select-none">
-                            {segIcon} {seg}
+                          <span className="flex items-center gap-2 truncate select-none">
+                            {renderSegIcon(seg, isSelected)}
+                            <span className="truncate">{seg}</span>
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md ${
@@ -1036,9 +1063,9 @@ export default function PostProductionCard({
                                     ? 'text-white/80 hover:text-white hover:bg-white/20'
                                     : 'text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
                                 }`}
-                                title={`Remove ${seg} segment`}
+                                title={`Delete ${seg} segment`}
                               >
-                                <X className="w-3 h-3" />
+                                <Trash2 className="w-3 h-3" />
                               </button>
                             )}
                           </div>
@@ -1187,6 +1214,8 @@ export default function PostProductionCard({
                         clientName={project.client_name}
                         workspaceId={project.workspace_id}
                         disabledCategories={disabledCats}
+                        isCollapsed={Boolean(collapsedSegments[segName])}
+                        onToggleCollapse={() => toggleSegmentCollapsed(segName)}
                         canManage={canManage}
                         isAllView={isAllView}
                         isAssignedView={isAssignedView}

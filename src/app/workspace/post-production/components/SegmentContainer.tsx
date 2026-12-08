@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Plus, X, ChevronDown, Sparkles, FolderPlus, Layers
+  Plus, X, ChevronDown, Sparkles, FolderPlus, Layers, Trash2,
+  Heart, Crown, Wine, Sun, Flower2, Music, Gem, Martini
 } from 'lucide-react';
 import DeliverableCategorySection, { PostProductionDeliverable } from './DeliverableCategorySection';
 import PostProductionConfirmModal from './PostProductionConfirmModal';
@@ -27,6 +28,8 @@ interface SegmentContainerProps {
   clientName?: string;
   workspaceId?: string;
   disabledCategories?: string[];
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
   canManage?: boolean;
   isAllView?: boolean;
   isAssignedView?: boolean;
@@ -52,6 +55,8 @@ export default function SegmentContainer({
   clientName,
   workspaceId,
   disabledCategories = [],
+  isCollapsed: controlledCollapsed,
+  onToggleCollapse,
   canManage: propCanManage,
   isAllView = false,
   isAssignedView = false,
@@ -67,7 +72,12 @@ export default function SegmentContainer({
   onOpenComments,
   onOpenDrive,
 }: SegmentContainerProps) {
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [localCollapsed, setLocalCollapsed] = useState(false);
+  const isCollapsed = controlledCollapsed !== undefined ? controlledCollapsed : localCollapsed;
+  const handleToggleCollapse = () => {
+    if (onToggleCollapse) onToggleCollapse();
+    else setLocalCollapsed(prev => !prev);
+  };
   const [showAddCatPopover, setShowAddCatPopover] = useState(false);
   const [customCatInput, setCustomCatInput] = useState('');
   const [isAddingCustomCat, setIsAddingCustomCat] = useState(false);
@@ -219,17 +229,32 @@ export default function SegmentContainer({
     setShowAddCatPopover(false);
   };
 
+  // Crisp Lucide icon per segment (zero emojis)
+  const renderSegmentIcon = () => {
+    const s = segmentName.toLowerCase();
+    const cls = `w-4 h-4 ${segmentConfig.headerText}`;
+    if (s.includes('pre-wedding') || s.includes('prewedding')) return <Heart className={cls} />;
+    if (s.includes('wedding')) return <Crown className={cls} />;
+    if (s.includes('reception')) return <Wine className={cls} />;
+    if (s.includes('haldi')) return <Sun className={cls} />;
+    if (s.includes('mehendi') || s.includes('mehndi')) return <Flower2 className={cls} />;
+    if (s.includes('sangeet')) return <Music className={cls} />;
+    if (s.includes('engagement') || s.includes('roka')) return <Gem className={cls} />;
+    if (s.includes('cocktail')) return <Martini className={cls} />;
+    return <Sparkles className={cls} />;
+  };
+
   return (
     <div className="space-y-4">
       {/* ── CLEAN EDITORIAL SEGMENT HEADER (ZERO HEAVY BOX) ── */}
       <div
-        onClick={() => setIsCollapsed(prev => !prev)}
+        onClick={handleToggleCollapse}
         className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DD] dark:border-stone-800 cursor-pointer select-none group/header"
         title={isCollapsed ? `Click to expand ${segmentName}` : `Click to collapse ${segmentName}`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-xl bg-[#FAF7F2] dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 flex items-center justify-center text-base shrink-0">
-            {segmentConfig.emoji}
+          <span className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${segmentConfig.badgeBg}`}>
+            {renderSegmentIcon()}
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -246,7 +271,7 @@ export default function SegmentContainer({
           </div>
         </div>
 
-        {/* Right Segment Controls */}
+        {/* Right Segment Controls: Trash Icon (Gray -> Red Hover) + Collapse Arrow */}
         <div
           onClick={(e) => e.stopPropagation()}
           className="flex items-center gap-1.5 shrink-0"
@@ -255,11 +280,10 @@ export default function SegmentContainer({
             <button
               type="button"
               onClick={() => setShowDeleteSegConfirm(true)}
-              className="h-8 px-2.5 text-xs font-semibold text-stone-500 hover:text-rose-600 bg-[#FAF7F2] dark:bg-stone-900 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-[#EAE2D3] dark:border-stone-800 hover:border-rose-300 rounded-xl transition cursor-pointer flex items-center gap-1"
-              title={`Remove ${segmentName} segment`}
+              className="h-8 w-8 rounded-xl bg-[#FAF7F2] dark:bg-stone-900 border border-[#EAE2D3] dark:border-stone-800 text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-300 transition cursor-pointer flex items-center justify-center"
+              title={`Delete ${segmentName} segment`}
             >
-              <X className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Remove</span>
+              <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -267,7 +291,7 @@ export default function SegmentContainer({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setIsCollapsed(prev => !prev);
+              handleToggleCollapse();
             }}
             className="h-8 w-8 rounded-xl bg-[#FAF7F2] dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-stone-500 hover:text-amber-700 dark:text-stone-400 hover:border-amber-300 transition cursor-pointer flex items-center justify-center"
             title={isCollapsed ? `Expand ${segmentName}` : `Collapse ${segmentName}`}
