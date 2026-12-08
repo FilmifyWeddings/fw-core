@@ -323,6 +323,7 @@ export default function ClientsPage() {
       const qFinMap = new Map<string, { total: number; paid: number; due: number }>();
       let leadList: Lead[] = [];
       let apiSuccess = false;
+      let apiLoadedTeam = false;
 
       // 1. Fetch authoritative workspace clients from enterprise API route (bypasses RLS for invited members)
       try {
@@ -346,6 +347,7 @@ export default function ClientsPage() {
             if (Array.isArray(json.teamMembers) && json.teamMembers.length > 0) {
               setTeamMembers(json.teamMembers);
               memCachedTeamByWorkspace.set(wsIdToFetch, json.teamMembers);
+              apiLoadedTeam = true;
             }
 
             // Parse quotations for financials
@@ -569,8 +571,8 @@ export default function ClientsPage() {
         }
       }
 
-      // Fetch team members fallback if not populated by API
-      if (teamMembers.length === 0) {
+      // Fetch team members fallback ONLY if not populated by API
+      if (!apiLoadedTeam && teamMembers.length === 0) {
         try {
           const members = await fetchWorkspaceTeamMembers(wsIdToFetch);
           if (members && members.length > 0) {

@@ -83,9 +83,6 @@ export async function GET(
     // 3. Build fw_projects matching OR filter using immediate client metadata
     const initialLeadId: string | null = foundClient.lead_id || null;
     const fwProjectOrParts = [`client_id.eq.${foundClient.id}`];
-    if (initialLeadId && initialLeadId !== foundClient.id) {
-      fwProjectOrParts.push(`lead_id.eq.${initialLeadId}`);
-    }
     if (foundClient.name && String(foundClient.name).trim()) {
       const rawName = String(foundClient.name).trim();
       const escapedName = rawName.replace(/[,%()]/g, ' ').trim();

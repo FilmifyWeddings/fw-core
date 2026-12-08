@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   CheckCircle2,
@@ -474,64 +475,33 @@ export function MilestoneSchedule({
                   )}
                 </div>
 
-                {/* Inline Remark Display / Editable Field (Desktop) */}
-                {editingRemarkMilestoneId === ms.id ? (
-                  <div className="hidden sm:flex mt-1 items-center gap-1.5 px-2.5 py-1 bg-amber-50/80 border border-amber-200/80 rounded-lg text-xs animate-in fade-in duration-150">
-                    <span className="text-xs">💬</span>
-                    <input
-                      type="text"
-                      autoFocus
-                      value={remarkDraft}
-                      placeholder="Add note (e.g. Received via GPay on sangeet night)..."
-                      onChange={(e) => setRemarkDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          onMilestoneChange(record.id, ms.id, 'remarks', remarkDraft.trim());
-                          setEditingRemarkMilestoneId(null);
-                        } else if (e.key === 'Escape') {
-                          setEditingRemarkMilestoneId(null);
-                        }
-                      }}
-                      onBlur={() => {
-                        onMilestoneChange(record.id, ms.id, 'remarks', remarkDraft.trim());
-                        setEditingRemarkMilestoneId(null);
-                      }}
-                      className="flex-1 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        onMilestoneChange(record.id, ms.id, 'remarks', remarkDraft.trim());
-                        setEditingRemarkMilestoneId(null);
-                      }}
-                      className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] rounded cursor-pointer transition"
-                    >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingRemarkMilestoneId(null)}
-                      className="p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+                {/* Remark & Proof Display (Desktop) */}
+                {(ms.remarks || ms.notes || (ms as any).proof_image_url) && (
+                  <div
+                    onClick={() => openRemarkModalForMilestone(ms)}
+                    className="hidden sm:flex text-[11px] text-neutral-600 dark:text-neutral-300 italic pl-1 items-center gap-2 mt-0.5 cursor-pointer hover:text-neutral-900 dark:hover:text-white group/remark transition-colors"
+                    title="Click to edit remark or view receipt"
+                  >
+                    {(ms.remarks || ms.notes) && (
+                      <span className="flex items-center gap-1">
+                        <span>💬</span>
+                        <span className="font-medium not-italic">{ms.remarks || ms.notes}</span>
+                      </span>
+                    )}
+                    {(ms as any).proof_image_url && (
+                      <span
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLightboxImageUrl((ms as any).proof_image_url);
+                        }}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 not-italic hover:bg-amber-100"
+                      >
+                        <ImageIcon className="w-3 h-3 text-amber-600" />
+                        <span>Receipt</span>
+                      </span>
+                    )}
+                    <Pencil className="w-2.5 h-2.5 opacity-0 group-hover/remark:opacity-100 transition-opacity ml-0.5 text-slate-400" />
                   </div>
-                ) : (
-                  (ms.remarks || ms.notes) && (
-                    <div
-                      onClick={() => {
-                        setEditingRemarkMilestoneId(ms.id);
-                        setRemarkDraft(ms.remarks || ms.notes || '');
-                      }}
-                      className="hidden sm:flex text-[11px] text-neutral-500 dark:text-neutral-400 italic pl-1 items-center gap-1.5 mt-0.5 cursor-pointer hover:text-neutral-700 dark:hover:text-neutral-200 group/remark transition-colors"
-                      title="Click to edit remark"
-                    >
-                      <span>💬</span>
-                      <span className="font-medium">{ms.remarks || ms.notes}</span>
-                      <Pencil className="w-2.5 h-2.5 opacity-0 group-hover/remark:opacity-100 transition-opacity ml-1 text-slate-400" />
-                    </div>
-                  )
                 )}
 
                 {/* 📱 Mobile Sleek 2-Line Milestone Card (< sm) */}
@@ -629,64 +599,32 @@ export function MilestoneSchedule({
                     </div>
                   </div>
 
-                  {/* Mobile Inline Remark Display / Editable Field */}
-                  {editingRemarkMilestoneId === ms.id ? (
-                    <div className="pt-1 flex items-center gap-1.5 px-2 py-1 bg-amber-50/80 border border-amber-200/80 rounded-lg text-xs animate-in fade-in duration-150">
-                      <span className="text-xs">💬</span>
-                      <input
-                        type="text"
-                        autoFocus
-                        value={remarkDraft}
-                        placeholder="Add note..."
-                        onChange={(e) => setRemarkDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            onMilestoneChange(record.id, ms.id, 'remarks', remarkDraft.trim());
-                            setEditingRemarkMilestoneId(null);
-                          } else if (e.key === 'Escape') {
-                            setEditingRemarkMilestoneId(null);
-                          }
-                        }}
-                        onBlur={() => {
-                          onMilestoneChange(record.id, ms.id, 'remarks', remarkDraft.trim());
-                          setEditingRemarkMilestoneId(null);
-                        }}
-                        className="flex-1 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          onMilestoneChange(record.id, ms.id, 'remarks', remarkDraft.trim());
-                          setEditingRemarkMilestoneId(null);
-                        }}
-                        className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] rounded cursor-pointer transition"
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingRemarkMilestoneId(null)}
-                        className="p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                  {/* Mobile Remark & Proof Display */}
+                  {(ms.remarks || ms.notes || (ms as any).proof_image_url) && (
+                    <div
+                      onClick={() => openRemarkModalForMilestone(ms)}
+                      className="text-[10px] text-neutral-600 dark:text-neutral-300 pl-1 flex items-center gap-2 mt-0.5 cursor-pointer hover:text-neutral-900 dark:hover:text-white group/remark transition-colors"
+                      title="Click to edit remark or view receipt"
+                    >
+                      {(ms.remarks || ms.notes) && (
+                        <span className="flex items-center gap-1 truncate">
+                          <span>💬</span>
+                          <span className="font-medium truncate">{ms.remarks || ms.notes}</span>
+                        </span>
+                      )}
+                      {(ms as any).proof_image_url && (
+                        <span
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxImageUrl((ms as any).proof_image_url);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[9px] font-bold text-amber-800 shrink-0"
+                        >
+                          <ImageIcon className="w-2.5 h-2.5 text-amber-600" />
+                          <span>Receipt</span>
+                        </span>
+                      )}
                     </div>
-                  ) : (
-                    (ms.remarks || ms.notes) && (
-                      <div
-                        onClick={() => {
-                          setEditingRemarkMilestoneId(ms.id);
-                          setRemarkDraft(ms.remarks || ms.notes || '');
-                        }}
-                        className="text-[10px] text-neutral-500 dark:text-neutral-400 italic pl-1 flex items-center gap-1 mt-0.5 cursor-pointer hover:text-neutral-700 dark:hover:text-neutral-200 group/remark transition-colors"
-                        title="Click to edit remark"
-                      >
-                        <span>💬</span>
-                        <span className="font-medium truncate">{ms.remarks || ms.notes}</span>
-                        <Pencil className="w-2.5 h-2.5 opacity-0 group-hover/remark:opacity-100 transition-opacity ml-1 text-slate-400" />
-                      </div>
-                    )
                   )}
                 </div>
               </div>
@@ -695,14 +633,21 @@ export function MilestoneSchedule({
         </div>
       )}
 
-      {/* ── MILESTONE REMARK & <=12KB BACKBLAZE PROOF IMAGE MODAL ── */}
-      {editingRemarkMilestoneId && (() => {
+      {/* ── MILESTONE REMARK & BACKBLAZE PROOF IMAGE MODAL (PORTAL) ── */}
+      {editingRemarkMilestoneId && typeof document !== 'undefined' && (() => {
         const activeMs = milestones.find(m => m.id === editingRemarkMilestoneId);
         if (!activeMs) return null;
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs" onClick={() => setEditingRemarkMilestoneId(null)}>
+        return createPortal(
+          <div
+            className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setEditingRemarkMilestoneId(null);
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div
               className="w-full max-w-md rounded-2xl bg-[#FFFDF9] border border-[#EAE5DA] p-5 shadow-2xl space-y-4"
+              onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between border-b border-[#EAE5DA] pb-3">
@@ -736,7 +681,7 @@ export function MilestoneSchedule({
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Attach Screenshot / Receipt (≤12 KB WebP)</span>
+                    <span>Attach Screenshot / Receipt</span>
                   </label>
                   {proofImageDraft && !isReadOnly && (
                     <button
@@ -782,7 +727,7 @@ export function MilestoneSchedule({
                       {isUploadingProof ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
-                          <span>Compressing &amp; Uploading...</span>
+                          <span>Uploading...</span>
                         </>
                       ) : (
                         <>
@@ -820,17 +765,25 @@ export function MilestoneSchedule({
                 )}
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         );
       })()}
 
       {/* Fullscreen Lightbox for Proof Photo */}
-      {lightboxImageUrl && (
+      {lightboxImageUrl && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setLightboxImageUrl(null)}
+          className="fixed inset-0 z-[1100] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setLightboxImageUrl(null);
+          }}
+          onClick={(e) => e.stopPropagation()}
         >
-          <div className="relative max-w-2xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="relative max-w-2xl max-h-[85vh]"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               onClick={() => setLightboxImageUrl(null)}
@@ -840,7 +793,8 @@ export function MilestoneSchedule({
             </button>
             <img src={lightboxImageUrl} alt="Payment Proof Full" className="max-h-[80vh] rounded-2xl shadow-2xl object-contain bg-white" />
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -591,21 +591,47 @@ export default function ClientWorkspaceDetailPage() {
 
   // 👥 Filter Studio Owner + team members with Finance Access strictly matching finance page
   const financeTeamMembers = useMemo(() => {
+    const baseSource = workspaceMembers && workspaceMembers.length > 0 ? workspaceMembers : teamMembers;
     const members = extractFinanceMembers(
-      workspaceMembers && workspaceMembers.length > 0 ? workspaceMembers : teamMembers,
+      baseSource,
       userName,
       userEmail,
       isOwner,
       client?.workspace_id || currentWsId
-    );
-    teamMembers.forEach(tm => {
+    ).map(m => {
+      const tm = teamMembers.find(
+        (t: any) =>
+          (m.id && t.id === m.id) ||
+          (m.email && t.email && m.email.toLowerCase().trim() === t.email.toLowerCase().trim()) ||
+          (m.name && t.name && m.name.toLowerCase().trim() === t.name.toLowerCase().trim())
+      ) as any;
+      if (!tm) return m;
+      const pType = String(tm.primary_type || tm.member_type || tm.type || '').toUpperCase().trim();
+      const typesArr = Array.isArray(tm.member_types) ? tm.member_types.map((x: any) => String(x).toUpperCase().trim()) : [];
+      const isVendor = pType.includes('VENDOR') || pType.includes('PARTNER') || pType.includes('LAB') || typesArr.some((x: string) => x.includes('VENDOR') || x.includes('PARTNER') || x.includes('LAB'));
+      const isFreelancer = !isVendor && (pType === 'FREELANCER' || typesArr.includes('FREELANCER'));
+      return {
+        ...m,
+        avatar_url: m.avatar_url || tm.avatar_url || undefined,
+        primary_role: m.primary_role && m.primary_role !== 'Team Member' ? m.primary_role : (tm.primary_role || tm.role || m.primary_role),
+        member_type: m.isOwner ? 'IN_HOUSE' : (isVendor ? 'VENDOR' : isFreelancer ? 'FREELANCER' : (m.member_type || 'IN_HOUSE')),
+      } as any;
+    });
+
+    teamMembers.forEach((tm: any) => {
       if (tm.name && !isPlaceholderName(tm.name) && !members.some(m => m.name.toLowerCase().trim() === tm.name.toLowerCase().trim())) {
+        const pType = String(tm.primary_type || tm.member_type || tm.type || '').toUpperCase().trim();
+        const typesArr = Array.isArray(tm.member_types) ? tm.member_types.map((x: any) => String(x).toUpperCase().trim()) : [];
+        const isVendor = pType.includes('VENDOR') || pType.includes('PARTNER') || pType.includes('LAB') || typesArr.some((x: string) => x.includes('VENDOR') || x.includes('PARTNER') || x.includes('LAB'));
+        const isFreelancer = !isVendor && (pType === 'FREELANCER' || typesArr.includes('FREELANCER'));
         members.push({
           id: tm.id,
           name: tm.name.trim(),
           email: tm.email,
           role: tm.role || 'member',
-          primary_role: tm.role || 'Team Member'
+          primary_role: tm.primary_role || tm.role || 'Team Member',
+          avatar_url: tm.avatar_url || undefined,
+          member_type: isVendor ? 'VENDOR' : isFreelancer ? 'FREELANCER' : 'IN_HOUSE',
         });
       }
     });
@@ -4029,8 +4055,8 @@ export default function ClientWorkspaceDetailPage() {
             </div>
           </div>
 
-          {/* Right Action: [Status] -> [Salesperson] -> [Project Manager] -> [History] -> [Share] (Compact Single Line) */}
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Right Action: [Status] -> [Salesperson] -> [Project Manager] -> [History] -> [Share] (Compact Single Line with Tiny Labels) */}
+          <div className="flex flex-wrap items-end gap-2 shrink-0">
             {/* 1. Status Dropdown */}
             <div className="flex items-center">
               <ClientStatusDropdown
@@ -4075,6 +4101,9 @@ export default function ClientWorkspaceDetailPage() {
 
             {/* 2. Salesperson ("Booked By") Compact Single-Line Dropdown */}
             <div className="w-[175px] sm:w-[195px]">
+              <div className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 leading-none mb-1 pl-0.5">
+                Salesperson
+              </div>
               <UnifiedTeamAssignDropdown
                 selectedId={salespersonId}
                 selectedName={salespersonName}
@@ -4149,6 +4178,9 @@ export default function ClientWorkspaceDetailPage() {
 
             {/* 3. Project Manager Compact Single-Line Button */}
             <div className="w-[175px] sm:w-[195px]">
+              <div className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 leading-none mb-1 pl-0.5">
+                Project Manager
+              </div>
               {(() => {
                 const activePmName = projectManagerName || extended.project_manager_name || '';
                 const pmMember = teamMembers.find((m: any) =>
