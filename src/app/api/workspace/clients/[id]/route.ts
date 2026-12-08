@@ -460,13 +460,16 @@ export async function GET(
     let hydratedFwProject: any = null;
     if (matchedFwProjectRaw) {
       const seenSubEvents = new Set<string>();
-      const rawSortedForDedup = [...(matchedFwProjectRaw.fw_sub_events || [])].sort(
+      const allCandidateSubs = candidateProjects.flatMap((cp: any) =>
+        Array.isArray(cp.fw_sub_events) ? cp.fw_sub_events : []
+      );
+      const rawSortedForDedup = [...allCandidateSubs].sort(
         (a: any, b: any) => (b.fw_assignments?.length || 0) - (a.fw_assignments?.length || 0)
       );
 
       const cleanSubEvents = rawSortedForDedup
         .filter((se: any) => {
-          const normTitle = (se.event_title || se.name || '').trim().toLowerCase();
+          const normTitle = normalizeNameKey(se.event_title || se.name || '');
           const dateStr = se.event_date || '';
           const key = `${normTitle}_${dateStr}`;
           if (seenSubEvents.has(key)) return false;
@@ -553,13 +556,24 @@ export async function GET(
       ? ''
       : rawLeadOwner;
 
+    const rawFinHandled = String(
+      (foundClient as any)?.handled_by ||
+      (financeRes.data as any)?.handled_by ||
+      (foundClient as any)?.custom_data?.handled_by ||
+      ''
+    ).trim();
+    const cleanFinHandled = ['unassigned', 'none', 'null', 'undefined', ''].includes(rawFinHandled.toLowerCase())
+      ? ''
+      : rawFinHandled;
+
     return NextResponse.json({
       success: true,
       client: {
         ...foundClient,
+        handled_by: cleanFinHandled || (foundClient as any)?.handled_by || null,
         lead_id: foundClient.lead_id || resolvedLeadId || null,
         linkedLeadId: resolvedLeadId || foundClient.lead_id || null,
-        salesperson_name: (foundClient as any)?.custom_data?.salesperson_name || (foundClient as any)?.salesperson_name || cleanLeadOwner || '',
+        salesperson_name: cleanFinHandled || (foundClient as any)?.custom_data?.salesperson_name || (foundClient as any)?.salesperson_name || cleanLeadOwner || '',
         salesperson_id: (foundClient as any)?.custom_data?.salesperson_id || (foundClient as any)?.salesperson_id || '',
       },
       quotationDocs,

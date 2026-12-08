@@ -4110,9 +4110,21 @@ export default function ClientWorkspaceDetailPage() {
                     await authFetchJson(`/api/workspace/clients/${encodeURIComponent(client.id)}?workspace_id=${encodeURIComponent(currentWsId || '')}`, {
                       method: 'PATCH',
                       body: JSON.stringify({
-                        clientUpdate: { custom_data: nextCustomData },
+                        clientUpdate: {
+                          handled_by: nextSpName || null,
+                          custom_data: { ...nextCustomData, handled_by: nextSpName || null },
+                        },
                       }),
                     });
+                    await authFetchJson('/api/workspace/finance', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        action: 'assign_team',
+                        workspace_id: currentWsId || activeWorkspace?.workspaceId,
+                        clientId: client.id,
+                        memberName: nextSpName || 'Unassigned',
+                      }),
+                    }).catch(() => {});
                     logClientAudit({
                       clientId: client.id,
                       workspaceId: currentWsId,

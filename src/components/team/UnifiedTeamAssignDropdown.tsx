@@ -35,6 +35,9 @@ export interface UnifiedTeamAssignDropdownProps {
   searchPlaceholder?: string;
   disabled?: boolean;
   allowClear?: boolean;
+  allOptionLabel?: string;
+  onSelectAll?: () => void;
+  isAllSelected?: boolean;
   align?: 'left' | 'right';
   size?: 'sm' | 'md' | 'lg';
   triggerClassName?: string;
@@ -51,6 +54,9 @@ export default function UnifiedTeamAssignDropdown({
   searchPlaceholder = 'Search team member...',
   disabled = false,
   allowClear = true,
+  allOptionLabel,
+  onSelectAll,
+  isAllSelected = false,
   align = 'left',
   size = 'md',
   triggerClassName = '',
@@ -300,7 +306,31 @@ export default function UnifiedTeamAssignDropdown({
 
           {/* Members Scrollable List */}
           <div className="max-h-64 overflow-y-auto space-y-2 pr-0.5 custom-scrollbar">
-            {/* Option: Unassign / Clear */}
+            {/* Optional "All" Option for Filters */}
+            {allOptionLabel && onSelectAll && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectAll();
+                  setIsOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 p-2 rounded-xl text-left transition cursor-pointer ${
+                  isAllSelected
+                    ? 'bg-amber-50 text-amber-950 font-black border border-amber-300'
+                    : 'hover:bg-amber-50/50 text-slate-700 font-bold'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-lg bg-amber-100 text-amber-700 font-black text-[10px] flex items-center justify-center shrink-0">
+                    <Users className="w-3 h-3" />
+                  </span>
+                  <span className="text-xs">{allOptionLabel}</span>
+                </div>
+                {isAllSelected && <Check className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
+              </button>
+            )}
+
+            {/* Option: Unassign / Clear (Red) */}
             {allowClear && (
               <button
                 type="button"
@@ -318,18 +348,18 @@ export default function UnifiedTeamAssignDropdown({
                   setIsOpen(false);
                 }}
                 className={`w-full flex items-center justify-between gap-2 p-1.5 rounded-xl text-left transition cursor-pointer ${
-                  !isAssigned
-                    ? 'bg-rose-50 text-rose-950 font-bold border border-rose-200'
-                    : 'hover:bg-rose-50/50 text-slate-600'
+                  !isAssigned && !isAllSelected
+                    ? 'bg-rose-50 text-rose-700 font-bold border border-rose-200'
+                    : 'hover:bg-rose-50/50 text-rose-600'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-lg bg-rose-100 text-rose-700 font-black text-[10px] flex items-center justify-center shrink-0">
+                  <span className="w-5 h-5 rounded-lg bg-rose-100 text-rose-600 font-black text-[10px] flex items-center justify-center shrink-0">
                     ✕
                   </span>
-                  <span className="text-xs font-semibold">Unassigned / Clear</span>
+                  <span className="text-xs font-bold text-rose-600">Unassigned</span>
                 </div>
-                {!isAssigned && <Check className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
+                {!isAssigned && !isAllSelected && <Check className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
               </button>
             )}
 

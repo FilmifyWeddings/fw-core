@@ -16,7 +16,7 @@ export interface FinanceTeamMember {
   finance_access?: string;
   isOwner?: boolean;
   avatar_url?: string;
-  member_type?: 'IN_HOUSE' | 'FREELANCER';
+  member_type?: 'IN_HOUSE' | 'FREELANCER' | 'VENDOR';
 }
 
 interface HandledByMultiSelectProps {
@@ -128,15 +128,26 @@ export function extractFinanceMembers(
     seen.add(cleanName.toLowerCase());
 
     const cleanPrimaryRole = (!isPlaceholderName(m.primary_role) ? m.primary_role : null) ||
-      (role === 'admin' ? 'Studio Admin' : fAccessStr.includes('MANAGE') ? 'Finance Manager' : 'Finance Access');
+      (!isPlaceholderName(m.role) && m.role !== 'member' ? m.role : null) ||
+      (role === 'admin' ? 'Studio Admin' : fAccessStr.includes('MANAGE') ? 'Finance Manager' : 'Team Member');
 
-    const isFreelancer =
-      m.primary_type === 'FREELANCER' ||
-      m.member_type === 'FREELANCER' ||
-      m.type === 'freelancer' ||
-      role === 'freelancer' ||
-      role === 'vendor' ||
-      role === 'external';
+    const pType = String(m.primary_type || m.member_type || m.type || '').toUpperCase().trim();
+    const typesArr = Array.isArray(m.member_types) ? m.member_types.map((t: any) => String(t).toUpperCase().trim()) : [];
+
+    const isVendorType =
+      pType.includes('VENDOR') ||
+      pType.includes('PARTNER') ||
+      pType.includes('LAB') ||
+      typesArr.some((t: string) => t.includes('VENDOR') || t.includes('PARTNER') || t.includes('LAB')) ||
+      role === 'vendor';
+
+    const isFreelancerType =
+      !isVendorType && (
+        pType === 'FREELANCER' ||
+        typesArr.includes('FREELANCER') ||
+        role === 'freelancer' ||
+        role === 'external'
+      );
 
     const avatarUrl = m.avatar_url || m.photo_url || m.profile_picture || undefined;
 
@@ -149,7 +160,7 @@ export function extractFinanceMembers(
       finance_access: fAccessStr || (role === 'admin' ? 'MANAGE' : 'VIEW'),
       isOwner: false,
       avatar_url: avatarUrl,
-      member_type: isFreelancer ? 'FREELANCER' : 'IN_HOUSE',
+      member_type: isVendorType ? 'VENDOR' : isFreelancerType ? 'FREELANCER' : 'IN_HOUSE',
     });
   });
 

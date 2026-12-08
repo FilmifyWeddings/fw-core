@@ -438,23 +438,105 @@ export function InvoiceModalDialog({
 
   const handleShareWhatsApp = async () => {
     if (!client || !financeRecord) return;
-    await handleDownloadPdf();
-    const cleanPhone = String(client.phone || '').replace(/\D/g, '');
-    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-    const msg = `✨ Hello *${client.name}*,\n\nWarm greetings from *${config.companyName}*! 📸\n\nPlease find your Invoice (*${invoiceNumber}*) for your upcoming event (*${client.event_type || 'Wedding & Events'}*).\n\n💰 *Total Package:* ₹${financeRecord.final_total_amount.toLocaleString('en-IN')}\n✅ *Amount Paid:* ₹${financeRecord.received_amount.toLocaleString('en-IN')}\n⏳ *Balance Due:* ₹${financeRecord.pending_amount.toLocaleString('en-IN')}\n\n📎 We have downloaded the PDF invoice — please attach it right here while sending.\nThank you for choosing *${config.companyName}*! 💛`;
-    const url = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    setExportingPdf(true);
+    setExportProgress('Preparing PDF for WhatsApp...');
+    try {
+      const invNo = `${config.prefix}${financeRecord.id.slice(0, 8).toUpperCase()}`;
+      const clientNameSafe = (client.name || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
+      const pdfRes = await exportInvoiceToPDF({
+        elementId: 'invoice-printable-document',
+        filename: `Invoice-${clientNameSafe}-${invNo}.pdf`,
+        onProgress: (msg) => setExportProgress(msg),
+        returnBlob: true,
+      });
+
+      const msg = `✨ Hello *${client.name}*,\n\nWarm greetings from *${config.companyName}*! 📸\n\nPlease find your Invoice (*${invoiceNumber}*) for your upcoming event (*${client.event_type || 'Wedding & Events'}*).\n\n💰 *Total Package:* ₹${financeRecord.final_total_amount.toLocaleString('en-IN')}\n✅ *Amount Paid:* ₹${financeRecord.received_amount.toLocaleString('en-IN')}\n⏳ *Balance Due:* ₹${financeRecord.pending_amount.toLocaleString('en-IN')}\n\nThank you for choosing *${config.companyName}*! 💛`;
+
+      if (pdfRes && typeof navigator !== 'undefined' && 'share' in navigator) {
+        const pdfFile = new File([pdfRes.blob], pdfRes.filename, { type: 'application/pdf' });
+        if ((navigator as any).canShare?.({ files: [pdfFile] })) {
+          try {
+            await navigator.share({
+              title: `Invoice ${invoiceNumber} - ${client.name}`,
+              text: msg,
+              files: [pdfFile],
+            });
+            return;
+          } catch (shareErr: any) {
+            if (shareErr?.name === 'AbortError') return;
+          }
+        }
+      }
+
+      if (pdfRes) {
+        const blobUrl = URL.createObjectURL(pdfRes.blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = pdfRes.filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+      }
+
+      const cleanPhone = String(client.phone || '').replace(/\D/g, '');
+      const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+      const url = waPhone
+        ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+        : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } finally {
+      setExportingPdf(false);
+      setExportProgress('');
+    }
   };
 
   const handleShareMail = async () => {
     if (!client || !financeRecord) return;
-    await handleDownloadPdf();
-    const subject = `Invoice ${invoiceNumber} — ${client.name} | ${config.companyName}`;
-    const body = `Dear ${client.name},\n\nWarm greetings from ${config.companyName}!\n\nPlease find attached your Invoice (${invoiceNumber}) for ${client.event_type || 'your upcoming event'}.\n\nInvoice Summary:\n• Total Package: ₹${financeRecord.final_total_amount.toLocaleString('en-IN')}\n• Amount Received: ₹${financeRecord.received_amount.toLocaleString('en-IN')}\n• Balance Due: ₹${financeRecord.pending_amount.toLocaleString('en-IN')}\n\nNote: Your Invoice PDF has just been downloaded — please attach it to this email before sending.\n\nWarm regards,\n${config.companyName}\n${config.phone || ''}`;
-    const to = client.email ? encodeURIComponent(client.email) : '';
-    window.location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    setExportingPdf(true);
+    setExportProgress('Preparing PDF for Email...');
+    try {
+      const invNo = `${config.prefix}${financeRecord.id.slice(0, 8).toUpperCase()}`;
+      const clientNameSafe = (client.name || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
+      const pdfRes = await exportInvoiceToPDF({
+        elementId: 'invoice-printable-document',
+        filename: `Invoice-${clientNameSafe}-${invNo}.pdf`,
+        onProgress: (msg) => setExportProgress(msg),
+        returnBlob: true,
+      });
+
+      const subject = `Invoice ${invoiceNumber} — ${client.name} | ${config.companyName}`;
+      const body = `Dear ${client.name},\n\nWarm greetings from ${config.companyName}!\n\nPlease find attached your Invoice (${invoiceNumber}) for ${client.event_type || 'your upcoming event'}.\n\nInvoice Summary:\n• Total Package: ₹${financeRecord.final_total_amount.toLocaleString('en-IN')}\n• Amount Received: ₹${financeRecord.received_amount.toLocaleString('en-IN')}\n• Balance Due: ₹${financeRecord.pending_amount.toLocaleString('en-IN')}\n\nWarm regards,\n${config.companyName}\n${config.phone || ''}`;
+
+      if (pdfRes && typeof navigator !== 'undefined' && 'share' in navigator) {
+        const pdfFile = new File([pdfRes.blob], pdfRes.filename, { type: 'application/pdf' });
+        if ((navigator as any).canShare?.({ files: [pdfFile] })) {
+          try {
+            await navigator.share({
+              title: subject,
+              text: body,
+              files: [pdfFile],
+            });
+            return;
+          } catch (shareErr: any) {
+            if (shareErr?.name === 'AbortError') return;
+          }
+        }
+      }
+
+      if (pdfRes) {
+        const blobUrl = URL.createObjectURL(pdfRes.blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = pdfRes.filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 3000);
+      }
+
+      const to = client.email ? encodeURIComponent(client.email) : '';
+      window.location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    } finally {
+      setExportingPdf(false);
+      setExportProgress('');
+    }
   };
 
   const dynamicUpiQrUrl = upiPayUrl

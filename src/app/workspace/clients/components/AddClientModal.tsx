@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { UserPlus, X, Check, Users, Sparkles } from 'lucide-react';
 import Searchable3DCreamSelect, { Searchable3DCreamSelectOption } from '@/components/ui/Searchable3DCreamSelect';
+import UnifiedTeamAssignDropdown from '@/components/team/UnifiedTeamAssignDropdown';
 import PhoneInputWithCountry from '@/components/ui/PhoneInputWithCountry';
 import type { Lead } from '@/types';
 import { isInHouseMember, getDedupedInHouseMembers, type WorkspaceMemberOption } from '@/lib/team-helpers';
@@ -356,13 +357,14 @@ export default function AddClientModal({
               <Users className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>Assign Project Manager (PM)</span>
             </label>
-            <Searchable3DCreamSelect
-              value={formData.project_manager_id}
-              onChange={(val) => setFormData((prev) => ({ ...prev, project_manager_id: val }))}
-              options={pmOptions}
-              searchable={true}
-              searchPlaceholder="🔍 Search project manager..."
-              placeholder="-- No PM Assigned (Unassigned) --"
+            <UnifiedTeamAssignDropdown
+              selectedId={formData.project_manager_id}
+              teamMembers={teamMembers}
+              onSelect={(mem) => setFormData((prev) => ({ ...prev, project_manager_id: mem.id || '' }))}
+              variant="select-input"
+              placeholder="Unassigned (No PM)"
+              searchPlaceholder="Search team member..."
+              allowClear
             />
             <p className="text-[10px] text-slate-400 dark:text-stone-500">
               Assign a team member responsible for this wedding project management.

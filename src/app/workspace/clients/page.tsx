@@ -26,6 +26,7 @@ import ClientStatusDropdown from './components/ClientStatusDropdown';
 import type { WorkspaceClient, Lead, ClientFinanceRecord, FinanceMilestoneItem } from '@/types';
 import StudioCoreLiquidLoader from '@/components/ui/StudioCoreLiquidLoader';
 import Searchable3DCreamSelect, { Searchable3DCreamSelectOption } from '@/components/ui/Searchable3DCreamSelect';
+import UnifiedTeamAssignDropdown from '@/components/team/UnifiedTeamAssignDropdown';
 import { safeParseCurrencyOrBudget } from '@/lib/budget-helpers';
 import { extractFinancialsFromQuotation, extractCoupleNameFromQuotation } from '@/lib/quotation-finance-sync';
 
@@ -1353,14 +1354,24 @@ export default function ClientsPage() {
             : pmFilter === 'unassigned'
             ? !pmId && !pmName
             : (pmName.toLowerCase() === pmFilter.toLowerCase() || pmId === pmFilter);
-        const spName = String((client as any).salesperson_name || (ext as any).salesperson_name || '').trim();
-        const spId = String((client as any).salesperson_id || (ext as any).salesperson_id || '').trim();
+        const finRec = financeRecordsMap.get(client.id) || (client.lead_id ? financeRecordsMap.get(client.lead_id) : undefined);
+        const rawSp = String(
+          (finRec as any)?.handled_by ||
+          (client as any).handled_by ||
+          (client as any).custom_data?.handled_by ||
+          (client as any).salesperson_name ||
+          (client as any).custom_data?.salesperson_name ||
+          (ext as any).salesperson_name ||
+          ''
+        ).trim();
+        const spClean = ['unassigned', 'none', 'null', 'undefined'].includes(rawSp.toLowerCase()) ? '' : rawSp;
+        const spTokens = spClean.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
         const matchesSalesperson =
           salespersonFilter === 'all'
             ? true
             : salespersonFilter === 'unassigned'
-            ? !spName && !spId
-            : (spName.toLowerCase() === salespersonFilter.toLowerCase() || spId === salespersonFilter);
+            ? spTokens.length === 0
+            : spTokens.includes(salespersonFilter.toLowerCase());
 
         return matchesSearch && matchesEventType && matchesPm && matchesSalesperson;
       });
@@ -1371,14 +1382,24 @@ export default function ClientsPage() {
       if (statusFilter === 'completed') return client.status === 'completed';
       if (salespersonFilter !== 'all') {
         const ext = parseClientExtended(client);
-        const spName = String((client as any).salesperson_name || (ext as any).salesperson_name || '').trim();
-        const spId = String((client as any).salesperson_id || (ext as any).salesperson_id || '').trim();
-        if (salespersonFilter === 'unassigned') return !spName && !spId;
-        if (spName.toLowerCase() !== salespersonFilter.toLowerCase() && spId !== salespersonFilter) return false;
+        const finRec = financeRecordsMap.get(client.id) || (client.lead_id ? financeRecordsMap.get(client.lead_id) : undefined);
+        const rawSp = String(
+          (finRec as any)?.handled_by ||
+          (client as any).handled_by ||
+          (client as any).custom_data?.handled_by ||
+          (client as any).salesperson_name ||
+          (client as any).custom_data?.salesperson_name ||
+          (ext as any).salesperson_name ||
+          ''
+        ).trim();
+        const spClean = ['unassigned', 'none', 'null', 'undefined'].includes(rawSp.toLowerCase()) ? '' : rawSp;
+        const spTokens = spClean.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+        if (salespersonFilter === 'unassigned') return spTokens.length === 0;
+        if (!spTokens.includes(salespersonFilter.toLowerCase())) return false;
       }
       return true;
     });
-  }, [scopedNonTrashedClients, clients, searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter]);
+  }, [scopedNonTrashedClients, clients, financeRecordsMap, searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter]);
 
   const salespersonFilterOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
     const seen = new Set<string>();
@@ -1948,28 +1969,36 @@ export default function ClientsPage() {
                     <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
                       Project Manager
                     </label>
-                    <Searchable3DCreamSelect
-                      value={pmFilter}
-                      onChange={(val) => setPmFilter(val)}
-                      options={pmFilterOptions}
-                      searchable={true}
-                      searchPlaceholder="🔍 Search PM..."
-                      placeholder="All Project Managers"
+                    <UnifiedTeamAssignDropdown
+                      selectedName={pmFilter === 'all' || pmFilter === 'unassigned' ? '' : pmFilter}
+                      teamMembers={teamMembers}
+                      onSelect={(mem) => setPmFilter(mem.name || 'unassigned')}
+                      allOptionLabel="All Project Managers"
+                      isAllSelected={pmFilter === 'all'}
+                      onSelectAll={() => setPmFilter('all')}
+                      variant="select-input"
+                      placeholder={pmFilter === 'all' ? 'All Project Managers' : 'Unassigned'}
+                      searchPlaceholder="Search PM by name or role..."
+                      allowClear
                     />
                   </div>
 
-                  {/* 3. SALESPERSON */}
+                  {/* 3. SALESPERSON (SYNCED WITH FINANCE HANDLED BY) */}
                   <div className="space-y-1.5">
                     <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
                       Salesperson
                     </label>
-                    <Searchable3DCreamSelect
-                      value={salespersonFilter}
-                      onChange={(val) => setSalespersonFilter(val)}
-                      options={salespersonFilterOptions}
-                      searchable={true}
-                      searchPlaceholder="🔍 Search salesperson..."
-                      placeholder="All Salespersons"
+                    <UnifiedTeamAssignDropdown
+                      selectedName={salespersonFilter === 'all' || salespersonFilter === 'unassigned' ? '' : salespersonFilter}
+                      teamMembers={teamMembers}
+                      onSelect={(mem) => setSalespersonFilter(mem.name || 'unassigned')}
+                      allOptionLabel="All Salespersons"
+                      isAllSelected={salespersonFilter === 'all'}
+                      onSelectAll={() => setSalespersonFilter('all')}
+                      variant="select-input"
+                      placeholder={salespersonFilter === 'all' ? 'All Salespersons' : 'Unassigned'}
+                      searchPlaceholder="Search salesperson by name or role..."
+                      allowClear
                     />
                   </div>
 
@@ -2145,8 +2174,8 @@ export default function ClientsPage() {
                     </span>
                   </div>
 
-                  {/* Col 8-9 (Span 2): Project Manager (PM) Badge / Quick Assign (Strict Horizontal Start) */}
-                  <div className="lg:col-span-2 flex items-center">
+                  {/* Col 8-9 (Span 2): Project Manager (PM) & Salesperson (Finance Handled By) */}
+                  <div className="lg:col-span-2 flex flex-col items-start gap-1.5">
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
@@ -2197,6 +2226,35 @@ export default function ClientsPage() {
                         );
                       })()}
                     </div>
+                    {(() => {
+                      const rawSp = String(
+                        (fin as any)?.handled_by ||
+                        (client as any).handled_by ||
+                        (client as any).custom_data?.handled_by ||
+                        (client as any).salesperson_name ||
+                        (client as any).custom_data?.salesperson_name ||
+                        ''
+                      ).trim();
+                      const spName = ['unassigned', 'none', 'null', 'undefined'].includes(rawSp.toLowerCase()) ? '' : rawSp;
+                      if (!spName) return null;
+                      const firstSp = spName.split(',')[0].trim();
+                      const spMember = teamMembers.find((m: any) => m.name && m.name.toLowerCase().trim() === firstSp.toLowerCase());
+                      const spInitials = firstSp.split(/\s+/).filter(Boolean).map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
+                      return (
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-50/80 border border-purple-200/70 max-w-full" title={`Salesperson / Handled By: ${spName}`}>
+                          {spMember?.avatar_url ? (
+                            <img src={spMember.avatar_url} alt={firstSp} className="w-4 h-4 rounded-full object-cover shrink-0 border border-purple-200" />
+                          ) : (
+                            <span className="w-4 h-4 rounded-full bg-purple-600 text-white text-[8px] font-black flex items-center justify-center shrink-0">
+                              {spInitials}
+                            </span>
+                          )}
+                          <span className="text-[10px] font-bold text-purple-900 truncate max-w-[125px]">
+                            Sales: {spName}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Col 10-12 (Span 3): Billing Summary + Status Dropdown + Arrow (Aligned Right) */}

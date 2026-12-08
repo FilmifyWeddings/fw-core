@@ -5,6 +5,7 @@ export interface InvoicePdfExportOptions {
   elementId?: string;
   filename?: string;
   onProgress?: (msg: string) => void;
+  returnBlob?: boolean;
 }
 
 /**
@@ -16,7 +17,8 @@ export async function exportInvoiceToPDF({
   elementId = 'invoice-printable-document',
   filename = 'Invoice.pdf',
   onProgress,
-}: InvoicePdfExportOptions = {}): Promise<void> {
+  returnBlob = false,
+}: InvoicePdfExportOptions = {}): Promise<{ blob: Blob; filename: string } | void> {
   onProgress?.('Preparing invoice document...');
 
   const originalElement = document.getElementById(elementId);
@@ -186,6 +188,11 @@ export async function exportInvoiceToPDF({
       .trim();
 
     const finalName = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
+    if (returnBlob) {
+      const blob = pdf.output('blob');
+      onProgress?.('PDF ready to share!');
+      return { blob, filename: finalName };
+    }
     pdf.save(finalName);
     onProgress?.('Downloaded successfully!');
   } finally {
