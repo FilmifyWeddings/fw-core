@@ -291,10 +291,22 @@ export default function DeliverableRowItem({
     }
   };
 
+  // Subtle left vertical status accent bar color for A3 Atelier Tile
+  const statusAccentBar = (() => {
+    const s = (currentStatus || '').toLowerCase();
+    if (s.includes('done') || s.includes('complete') || s.includes('deliver')) return 'bg-emerald-500';
+    if (deadlineInfo?.isOverdue) return 'bg-rose-500';
+    if (s.includes('review') || s.includes('revision') || s.includes('client')) return 'bg-violet-500';
+    if (s.includes('edit') || s.includes('progress') || s.includes('design') || s.includes('data')) return 'bg-blue-500';
+    return 'bg-amber-400';
+  })();
+
   return (
-    <div className="p-3 bg-white dark:bg-stone-900 rounded-xl border border-[#EAE5DA] dark:border-stone-800/80 shadow-2xs hover:shadow-xs transition flex flex-col xl:flex-row xl:items-center justify-between gap-3 group">
-      {/* ── 1. DELIVERABLE NAME & SPECS BADGE (LEFT COLUMN) ── */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+    <div className="relative p-3.5 pl-4 bg-white dark:bg-stone-900 rounded-2xl border border-[#EFE8DA] dark:border-stone-800/80 shadow-[0_2px_8px_-2px_rgba(24,21,18,0.04)] hover:border-amber-300/80 hover:shadow-[0_10px_24px_-10px_rgba(168,124,32,0.14)] transition-all space-y-2.5 group">
+      <span className={`absolute left-0 top-3 bottom-3 w-1 rounded-r-full ${statusAccentBar}`} />
+
+      {/* ── 1. DELIVERABLE NAME & SPECS BADGE (TIER 1) ── */}
+      <div className="flex items-start gap-2.5 min-w-0 pl-1">
         <div className="p-1.5 rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 shrink-0">
           {getCategoryIcon()}
         </div>
@@ -434,11 +446,11 @@ export default function DeliverableRowItem({
         </div>
       </div>
 
-      {/* ── 2. EXACT HORIZONTAL LINE CONTROLS CLUSTER (ALIGNABLE COLUMNS) ── */}
+      {/* ── 2. RESPONSIVE CONTROLS RAIL (TIER 2 — ZERO SQUISHING ON ANY DEVICE) ── */}
       {isAlbum ? (
-        <div className="flex flex-col gap-2 shrink-0 w-full xl:w-auto">
-          {/* SUB-ROW 1: DESIGNING (डिजाइनिंग) */}
-          <div className="flex items-center gap-2.5 lg:gap-3 shrink-0 flex-nowrap overflow-x-auto pb-0.5">
+        <div className="flex flex-col gap-2.5 w-full pl-1 pt-2 border-t border-[#F4EFE5] dark:border-stone-800/80">
+          {/* SUB-ROW 1: DESIGNING */}
+          <div className="flex flex-wrap items-center gap-2">
             <span className="px-2 py-1 rounded-md text-[9px] font-black uppercase tracking-wider bg-amber-100 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700 shrink-0 flex items-center gap-1 shadow-2xs">
               <Palette className="w-2.5 h-2.5 text-amber-700 dark:text-amber-400" />
               <span>Design</span>
@@ -641,7 +653,7 @@ export default function DeliverableRowItem({
           </div>
 
           {/* SUB-ROW 2: PRINTING (प्रिंटिंग) */}
-          <div className="flex items-center gap-2.5 lg:gap-3 shrink-0 flex-nowrap overflow-x-auto pt-1.5 border-t border-dashed border-stone-200/90 dark:border-stone-800">
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-dashed border-[#EAE2D3] dark:border-stone-800">
             <span className="px-2 py-1 rounded-md text-[9px] font-black uppercase tracking-wider bg-purple-100 dark:bg-purple-950/40 text-purple-900 dark:text-purple-200 border border-purple-300 dark:border-purple-700 shrink-0 flex items-center gap-1 shadow-2xs">
               <Printer className="w-2.5 h-2.5 text-purple-700 dark:text-purple-400" />
               <span>Print</span>
@@ -806,10 +818,11 @@ export default function DeliverableRowItem({
           </div>
         </div>
       ) : (
-        /* STANDARD SINGLE ROW FOR NON-ALBUM DELIVERABLES */
-        <div className="flex items-center gap-2.5 lg:gap-3 shrink-0 flex-nowrap overflow-x-auto pb-1 xl:pb-0">
+        /* STANDARD RESPONSIVE CONTROLS RAIL FOR NON-ALBUM DELIVERABLES */
+        <div className="flex flex-wrap items-center justify-between gap-2 pl-1 pt-2 border-t border-[#F4EFE5] dark:border-stone-800/80">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
           {/* Column 1: Assignee Selector (Unified In-House, Freelancer & Vendor Dropdown) */}
-          <div className="w-44 sm:w-52 shrink-0">
+          <div className="w-full sm:w-44 md:w-48 shrink-0">
             <UnifiedTeamAssignDropdown
               selectedId={item.assigned_member_id}
               selectedName={item.assigned_to}
@@ -853,7 +866,7 @@ export default function DeliverableRowItem({
           </div>
 
           {/* Column 2: Due Date & Countdown Status */}
-          <div className="w-48 sm:w-52 shrink-0 flex items-center gap-1.5">
+          <div className="w-full sm:w-auto sm:min-w-[165px] shrink-0 flex items-center gap-1.5">
             <div 
               onClick={() => {
                 if (canEditStatusAndDate) {
@@ -891,7 +904,7 @@ export default function DeliverableRowItem({
           </div>
 
           {/* Column 3: Status Dropdown (Dynamic from Post Production Settings) */}
-          <div className="w-36 sm:w-44 shrink-0">
+          <div className="w-full sm:w-40 shrink-0">
             <ThreeDStatusSelect
               currentStatus={currentStatus}
               statuses={ppStatuses}
@@ -920,8 +933,10 @@ export default function DeliverableRowItem({
             />
           </div>
 
-          {/* Column 4: Action Icons */}
-          <div className="flex items-center gap-1 shrink-0">
+          </div>
+
+          {/* Column 4: Recessed Warm Cream Action Dock */}
+          <div className="inline-flex items-center gap-0.5 p-1 rounded-xl bg-[#FAF7F2] dark:bg-stone-800/80 border border-[#EFE8DA] dark:border-stone-700 shrink-0 ml-auto">
             {/* Comments Button */}
             <button
               type="button"

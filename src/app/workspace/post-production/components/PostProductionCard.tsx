@@ -568,168 +568,218 @@ export default function PostProductionCard({
     return base.filter(s => s === activeSegmentTab);
   }, [activeSegmentTab, effectiveSegments]);
 
+  const getSegIcon = (s: string) => {
+    const low = s.toLowerCase();
+    if (low.includes('pre-wedding') || low.includes('prewedding')) return '💍';
+    if (low.includes('wedding')) return '💒';
+    if (low.includes('reception')) return '🥂';
+    if (low.includes('haldi')) return '🌼';
+    if (low.includes('mehendi') || low.includes('mehndi')) return '🌿';
+    if (low.includes('sangeet')) return '💃';
+    if (low.includes('engagement') || low.includes('roka')) return '💍';
+    if (low.includes('cocktail')) return '🍸';
+    return '✨';
+  };
+
+  const ringRadius = 19;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset = ringCircumference - (progressPercent / 100) * ringCircumference;
+  const ringGradientId = `atelier-ring-${project.id}`;
+
+  const renderProgressRing = (size: number) => (
+    <div
+      className="relative inline-flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+    >
+      <svg className="-rotate-90" width={size} height={size} viewBox="0 0 46 46">
+        <circle
+          cx="23"
+          cy="23"
+          r={ringRadius}
+          fill="none"
+          className="stroke-[#EFE8DA] dark:stroke-stone-800"
+          strokeWidth="4"
+        />
+        <circle
+          cx="23"
+          cy="23"
+          r={ringRadius}
+          fill="none"
+          stroke={`url(#${ringGradientId})`}
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray={ringCircumference}
+          strokeDashoffset={ringDashOffset}
+          className="transition-all duration-500 ease-out"
+        />
+        <defs>
+          <linearGradient id={ringGradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor={progressPercent === 100 ? '#10B981' : '#EAB308'} />
+            <stop offset="100%" stopColor={progressPercent === 100 ? '#059669' : '#10B981'} />
+          </linearGradient>
+        </defs>
+      </svg>
+      <span className="absolute text-[11px] font-extrabold text-stone-900 dark:text-stone-100 tabular-nums">
+        {progressPercent}%
+      </span>
+    </div>
+  );
+
   return (
-    <div 
+    <div
       id={`project-card-${project.id}`}
-      className={`bg-[#FFFDF9] dark:bg-[#181614] rounded-2xl border shadow-xs ${
+      className={`bg-gradient-to-b from-white to-[#FFFDF9] dark:from-[#1A1816] dark:to-[#161412] rounded-3xl border shadow-[0_12px_36px_-16px_rgba(120,88,28,0.12),0_2px_6px_rgba(24,21,18,0.03)] ${
         isExpanded ? 'overflow-visible' : 'overflow-hidden'
       } transition-all duration-300 ${
         isHighlighted
-          ? 'border-amber-500 ring-4 ring-amber-400/50 shadow-xl shadow-amber-500/10 scale-[1.005]'
-          : 'border-[#EAE5DA] dark:border-stone-800 hover:border-amber-300/80'
+          ? 'border-amber-500 ring-4 ring-amber-400/40 shadow-xl shadow-amber-500/10 scale-[1.003]'
+          : 'border-[#EAE2D3] dark:border-stone-800 hover:border-amber-300/90'
       }`}
     >
-      {/* ── CARD HEADER (FULL-CLICK ACCORDION TRIGGER) ── */}
-      <div 
-        onClick={onToggleExpand}
-        className={`p-5 sm:p-6 bg-gradient-to-r from-amber-50/40 via-[#FFFDF9] to-amber-50/20 dark:from-stone-900 dark:via-[#181614] dark:to-stone-900 border-b border-[#EAE5DA] dark:border-stone-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer select-none transition-colors hover:bg-amber-50/20 rounded-t-2xl ${
-          !isExpanded ? 'rounded-b-2xl' : ''
-        }`}
-      >
-        {/* Left Client & Event Info */}
-        <div className="space-y-2 flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-xl font-black text-slate-900 dark:text-stone-100 tracking-tight truncate">
-              {project.client_name}
-            </h2>
-
-            {/* Overall Status Badge */}
-            <span className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${statusBadgeStyle}`}>
-              {project.overall_status === 'completed' ? 'Completed' : project.overall_status === 'delayed' ? 'Delayed' : 'Active'}
-            </span>
+      {/* ── COLLAPSED VIEW: COMPACT LUXURY ATELIER STRIP ── */}
+      {!isExpanded && (
+        <div
+          onClick={onToggleExpand}
+          className="px-4 sm:px-6 py-4 bg-gradient-to-r from-[#FFFDF9] via-[#FDF8EC]/70 to-[#FFFDF9] dark:from-stone-900 dark:via-[#181614] dark:to-stone-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 cursor-pointer select-none transition-colors hover:bg-amber-50/30 rounded-3xl"
+        >
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">
+            {renderProgressRing(46)}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100 tracking-tight truncate">
+                  {project.client_name}
+                </h2>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusBadgeStyle}`}>
+                  {project.overall_status === 'completed' ? 'Completed' : project.overall_status === 'delayed' ? 'Delayed' : 'Active'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                {project.event_type && <span className="font-medium text-stone-600 dark:text-stone-300">{project.event_type}</span>}
+                {project.event_type && project.event_date && <span>·</span>}
+                {project.event_date && <span className="tabular-nums">{project.event_date}</span>}
+                {(project.event_type || project.event_date) && <span>·</span>}
+                <span className="font-semibold text-stone-700 dark:text-stone-200 tabular-nums">
+                  {completedCount}/{totalCount} Done
+                </span>
+                <span className="hidden md:inline text-stone-400">·</span>
+                <span className="hidden md:inline text-[11px] text-amber-800/80 dark:text-amber-300/80 font-medium">
+                  {effectiveSegments.length} {effectiveSegments.length === 1 ? 'Segment' : 'Segments'}
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* Clean 3D Cream Status Bar & Deliverables Ratio */}
-          <div className="flex items-center gap-3.5 max-w-md pt-1">
-            <div className="flex-1 h-3 rounded-full p-[2px] bg-[#EFECE6] dark:bg-stone-800/90 border border-[#DDD7CB] dark:border-stone-700 shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.12),inset_0_0_1px_rgba(0,0,0,0.15)] overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  progressPercent === 100
-                    ? 'bg-gradient-to-r from-emerald-500 via-emerald-600 to-teal-600 shadow-[0_1px_2px_rgba(16,185,129,0.3),inset_0_1px_0_rgba(255,255,255,0.45)]'
-                    : 'bg-gradient-to-r from-[#D4AF37] via-[#C5A028] to-[#997A15] shadow-[0_1px_2px_rgba(180,130,20,0.25),inset_0_1px_0_rgba(255,255,255,0.4)]'
-                }`}
-                style={{ width: `${progressPercent}%` }}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex items-center justify-between sm:justify-end gap-2 shrink-0 flex-wrap"
+          >
+            <div className="w-44 sm:w-48">
+              <UnifiedTeamAssignDropdown
+                selectedId={project.project_manager_id}
+                selectedName={localPM}
+                disabled={isReadOnly}
+                teamMembers={teamMembers}
+                hideRoleInTrigger={true}
+                triggerClassName="h-9 py-1.5 rounded-xl"
+                placeholder={localPM && localPM !== 'unassigned' ? localPM : 'Assign PM'}
+                searchPlaceholder="Search team member..."
+                variant="select-input"
+                onSelect={(mem) => {
+                  if (isReadOnly) return;
+                  const nextName = mem.name || null;
+                  const nextId = mem.id || null;
+                  if (localPM !== nextName) {
+                    logAudit({
+                      actionType: 'pm_assigned',
+                      title: 'Changed Project Manager',
+                      oldValue: localPM || 'Unassigned',
+                      newValue: nextName || 'Unassigned',
+                      details: `Project Manager set to ${nextName || 'Unassigned'}`
+                    });
+                  }
+                  setLocalPM(nextName);
+                  onUpdateProject(project.id, {
+                    project_manager_id: nextId,
+                    project_manager_name: nextName,
+                  });
+                }}
               />
             </div>
-            <span className="text-xs font-black text-slate-800 dark:text-stone-200 whitespace-nowrap">
-              {progressPercent}% <span className="text-slate-400 font-medium text-[11px]">({completedCount}/{totalCount} Done)</span>
-            </span>
-          </div>
-        </div>
 
-        {/* Header Right Controls: Single 3D PM Selector & Chevron Toggle */}
-        <div 
-          onClick={(e) => e.stopPropagation()} 
-          className="flex items-center gap-3 shrink-0"
-        >
-          {/* PM Selector: Clean Single-Line Box (Icon + Name Only) */}
-          <div className="w-44 sm:w-52">
-            <UnifiedTeamAssignDropdown
-              selectedId={project.project_manager_id}
-              selectedName={localPM}
-              disabled={isReadOnly}
-              teamMembers={teamMembers}
-              hideRoleInTrigger={true}
-              triggerClassName="h-9 py-1.5 rounded-xl"
-              placeholder={localPM && localPM !== "unassigned" ? localPM : "Assign PM"}
-              searchPlaceholder="Search team member..."
-              variant="select-input"
-              onSelect={(mem) => {
-                if (isReadOnly) return;
-                const nextName = mem.name || null;
-                const nextId = mem.id || null;
-                if (localPM !== nextName) {
-                  logAudit({
-                    actionType: 'pm_assigned',
-                    title: 'Changed Project Manager',
-                    oldValue: localPM || 'Unassigned',
-                    newValue: nextName || 'Unassigned',
-                    details: `Project Manager set to ${nextName || 'Unassigned'}`
-                  });
-                }
-                setLocalPM(nextName);
-                onUpdateProject(project.id, {
-                  project_manager_id: nextId,
-                  project_manager_name: nextName,
-                });
-              }}
-            />
-          </div>
-
-          {/* Change History Button - STRICTLY for Studio Owner, All Projects View Only, and Full Manage Access */}
-          {canViewHistory && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowHistoryDrawer(true);
-              }}
-              className="px-3 py-2 rounded-xl bg-white dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:border-amber-400 transition cursor-pointer shadow-2xs flex items-center gap-1.5"
-              title="View Card History & Audit Log"
-            >
-              <History className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-              <span className="hidden sm:inline text-xs font-bold">History</span>
-            </button>
-          )}
-
-          {/* Expand/Collapse Toggle */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleExpand();
-            }}
-            className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 text-slate-600 dark:text-stone-300 hover:text-slate-900 hover:border-amber-400 transition cursor-pointer shadow-2xs"
-            title={isExpanded ? 'Collapse Deliverables' : 'Expand Deliverables'}
-          >
-            <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`} />
-          </button>
-
-          {/* Trash vs Active Actions */}
-          {project.overall_status === 'trash' || project.is_trash ? (
-            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-              {!isReadOnly && onRestoreProject && (
+            <div className="inline-flex items-center gap-1 p-1 rounded-2xl bg-[#FAF7F2] dark:bg-stone-900 border border-[#EAE2D3] dark:border-stone-800">
+              {canViewHistory && (
                 <button
                   type="button"
-                  onClick={() => onRestoreProject(project.id)}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-black hover:bg-emerald-100 flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
-                  title="Restore Project to Active Pipeline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowHistoryDrawer(true);
+                  }}
+                  className="h-8 px-2.5 rounded-xl bg-white dark:bg-stone-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+                  title="View Card History & Audit Log"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Restore</span>
+                  <History className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <span className="hidden sm:inline">History</span>
                 </button>
               )}
-              {!isReadOnly && onPermanentDeleteProject && (
-                <button
-                  type="button"
-                  onClick={() => onPermanentDeleteProject(project.id)}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-300 text-xs font-black hover:bg-rose-100 flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
-                  title="Permanently Delete Project"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                  <span>Delete</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            canManage && (
+
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowDeleteProjectModal(true);
+                  onToggleExpand();
                 }}
-                className="p-2.5 rounded-xl bg-white dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 text-slate-400 hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 transition cursor-pointer shadow-2xs"
-                title="Move Project to Trash"
+                className="h-8 w-8 rounded-xl bg-white dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:text-amber-700 hover:bg-amber-50 transition cursor-pointer flex items-center justify-center"
+                title="Expand Deliverables"
               >
-                <Trash2 className="w-4 h-4" />
+                <ChevronDown className="w-4 h-4" />
               </button>
-            )
-          )}
-        </div>
-      </div>
 
-      {/* ── CARD BODY (COLLAPSIBLE DELIVERABLES ENGINE) ── */}
+              {project.overall_status === 'trash' || project.is_trash ? (
+                <>
+                  {!isReadOnly && onRestoreProject && (
+                    <button
+                      type="button"
+                      onClick={() => onRestoreProject(project.id)}
+                      className="h-8 px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 flex items-center gap-1 transition cursor-pointer"
+                      title="Restore Project"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Restore</span>
+                    </button>
+                  )}
+                  {!isReadOnly && onPermanentDeleteProject && (
+                    <button
+                      type="button"
+                      onClick={() => onPermanentDeleteProject(project.id)}
+                      className="h-8 px-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100 flex items-center gap-1 transition cursor-pointer"
+                      title="Permanently Delete Project"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Delete</span>
+                    </button>
+                  )}
+                </>
+              ) : (
+                canManage && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowDeleteProjectModal(true);
+                    }}
+                    className="h-8 w-8 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer flex items-center justify-center"
+                    title="Move Project to Trash"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── EXPANDED VIEW: A3 · ATELIER SPLIT DOSSIER ── */}
       <AnimatePresence initial={false}>
         {isExpanded && (
           <motion.div
@@ -737,274 +787,426 @@ export default function PostProductionCard({
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.2 }}
-            className="p-5 sm:p-6 space-y-6"
+            className="grid grid-cols-1 lg:grid-cols-[296px_minmax(0,1fr)]"
           >
-            {/* Deliverables Architecture Toolbar & Segment Switcher Tabs */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#EAE5DA] dark:border-stone-800 pb-3">
-              <div className="flex items-center gap-3 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-amber-600" />
-                  <span className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-stone-200">
-                    Deliverables Architecture
+            {/* ── LEFT PANEL: WARM CHAMPAGNE PROJECT DOSSIER ── */}
+            <aside className="bg-gradient-to-b from-[#FDF9F0] via-[#FBF5E9] to-[#F7F0E2] dark:from-[#1E1B18] dark:to-[#181614] border-b lg:border-b-0 lg:border-r border-[#EAE2D3] dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-5 rounded-t-3xl lg:rounded-tr-none lg:rounded-l-3xl">
+              <div className="space-y-4">
+                {/* Top Status & Quick Action Bar */}
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${statusBadgeStyle}`}>
+                    {project.overall_status === 'completed' ? 'Completed' : project.overall_status === 'delayed' ? 'Delayed' : 'Active Project'}
                   </span>
-                </div>
 
-                {/* Final Quotation Badge (Displayed INSIDE the card body) */}
-                {project.quotation_title && (
-                  <div 
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1 rounded-xl border border-emerald-200 dark:border-emerald-800/60 shadow-2xs"
-                  >
-                    <FileCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    <span className="text-[10px] font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wider">Final Quotation:</span>
-                    <span className="truncate max-w-[200px] sm:max-w-[280px] text-emerald-950 dark:text-emerald-200 font-extrabold">
-                      {project.quotation_title}
-                    </span>
-                    {onResyncQuotation && canManage && !isReadOnly && !isAllView && (
+                  <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                    {canViewHistory && (
                       <button
                         type="button"
-                        title="Re-sync deliverables from this final quotation"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (confirm(`Re-sync deliverables from "${project.quotation_title}"? This will refresh quotation deliverables while preserving your custom items.`)) {
-                            onResyncQuotation();
-                          }
-                        }}
-                        className="p-1 rounded hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition cursor-pointer ml-1 text-emerald-800 dark:text-emerald-300 hover:text-emerald-950"
+                        onClick={() => setShowHistoryDrawer(true)}
+                        className="h-7 px-2 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-[11px] font-semibold text-amber-900 dark:text-amber-300 hover:bg-amber-50 hover:border-amber-300 transition cursor-pointer inline-flex items-center gap-1"
+                        title="View Card History & Audit Log"
                       >
-                        <RefreshCw className="w-3 h-3" />
+                        <History className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                        <span>History</span>
                       </button>
                     )}
-                  </div>
-                )}
-              </div>
 
-              {/* Segment Tabs & + Add Custom Segment */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 bg-[#F8F6F0] dark:bg-stone-900 p-1 rounded-xl border border-[#EAE5DA] dark:border-stone-800 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setActiveSegmentTab('All')}
-                    className={`px-3 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                      activeSegmentTab === 'All'
-                        ? 'bg-white dark:bg-stone-800 text-amber-900 dark:text-amber-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-stone-400 hover:text-slate-900'
-                    }`}
-                  >
-                    All Segments
-                  </button>
-
-                  {effectiveSegments.map(seg => {
-                    const isSelected = activeSegmentTab === seg;
-                    const getSegIcon = (s: string) => {
-                      const low = s.toLowerCase();
-                      if (low.includes('pre-wedding') || low.includes('prewedding')) return '💍';
-                      if (low.includes('wedding')) return '💒';
-                      if (low.includes('reception')) return '🥂';
-                      if (low.includes('haldi')) return '🌼';
-                      if (low.includes('mehendi') || low.includes('mehndi')) return '🌿';
-                      if (low.includes('sangeet')) return '💃';
-                      if (low.includes('engagement') || low.includes('roka')) return '💍';
-                      if (low.includes('cocktail')) return '🍸';
-                      return '✨';
-                    };
-                    const segIcon = getSegIcon(seg);
-
-                    return (
-                      <div
-                        key={seg}
-                        className={`group/tab inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold rounded-lg transition-all ${
-                          isSelected
-                            ? 'bg-white dark:bg-stone-800 text-amber-900 dark:text-amber-300 shadow-2xs'
-                            : 'text-slate-600 dark:text-stone-400 hover:text-slate-900'
-                        }`}
-                      >
-                        <span
-                          onClick={() => setActiveSegmentTab(seg)}
-                          className="cursor-pointer select-none"
-                        >
-                          {segIcon} {seg}
-                        </span>
-
-                        {/* Subtle ✕ close trigger - Full Manage Only */}
-                        {canManage && enabledSegments.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSegmentToDelete(seg);
-                            }}
-                            className="text-stone-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 p-0.5 rounded transition cursor-pointer"
-                            title={`Remove ${seg} segment`}
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* + Add Custom Segment Searchable 3D Popover Trigger - Full Manage Only */}
-                {canManage && (
-                  <div className="relative">
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsAddingSegment(prev => !prev);
-                        setSegmentSearchQuery('');
-                      }}
-                      className="px-3 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-200 bg-amber-100/70 dark:bg-amber-950/50 hover:bg-amber-200/80 border border-amber-300 dark:border-amber-800 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                      onClick={onToggleExpand}
+                      className="h-7 w-7 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-stone-500 hover:text-amber-700 hover:border-amber-300 transition cursor-pointer flex items-center justify-center"
+                      title="Collapse Deliverables"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>+ Add Custom Segment</span>
+                      <ChevronDown className="w-3.5 h-3.5 rotate-180" />
                     </button>
 
-                  {isAddingSegment && (
-                    <div 
-                      className="absolute right-0 top-full mt-2 w-72 sm:w-80 bg-[#FFFDF9] dark:bg-[#1C1A17] border border-amber-300/80 dark:border-amber-700/80 rounded-2xl shadow-2xl z-[100] p-3 space-y-2.5 font-sans"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <div className="flex items-center justify-between border-b border-[#EAE5DA] dark:border-stone-800 pb-2">
-                        <span className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                          Add Event Segment
-                        </span>
+                    {project.overall_status === 'trash' || project.is_trash ? (
+                      <>
+                        {!isReadOnly && onRestoreProject && (
+                          <button
+                            type="button"
+                            onClick={() => onRestoreProject(project.id)}
+                            className="h-7 w-7 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100 flex items-center justify-center transition cursor-pointer"
+                            title="Restore Project"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!isReadOnly && onPermanentDeleteProject && (
+                          <button
+                            type="button"
+                            onClick={() => onPermanentDeleteProject(project.id)}
+                            className="h-7 w-7 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 flex items-center justify-center transition cursor-pointer"
+                            title="Permanently Delete Project"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      canManage && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setIsAddingSegment(false);
-                            setSegmentSearchQuery('');
-                          }}
-                          className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 p-1 cursor-pointer"
+                          onClick={() => setShowDeleteProjectModal(true)}
+                          className="h-7 w-7 rounded-lg bg-white/90 dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-stone-400 hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 transition cursor-pointer flex items-center justify-center"
+                          title="Move Project to Trash"
                         >
-                          <X className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      </div>
+                      )
+                    )}
+                  </div>
+                </div>
 
-                      {/* Search Input */}
-                      <div className="relative flex items-center">
-                        <Search className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 absolute left-2.5 pointer-events-none" />
-                        <input
-                          type="text"
-                          autoFocus
-                          value={segmentSearchQuery}
-                          onChange={(e) => setSegmentSearchQuery(e.target.value)}
-                          placeholder="🔍 Search or type event (e.g. Haldi)..."
-                          className="w-full h-8 pl-8 pr-2.5 text-xs font-bold bg-white dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-700 rounded-xl text-slate-800 dark:text-stone-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              if (segmentSearchQuery.trim()) {
-                                handleAddSegment(segmentSearchQuery.trim());
-                              }
-                            } else if (e.key === 'Escape') {
-                              setIsAddingSegment(false);
-                            }
-                          }}
-                        />
-                      </div>
+                {/* Couple Hero + Live Circular Progress Ring */}
+                <div className="flex items-center gap-3.5">
+                  {renderProgressRing(58)}
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-lg font-extrabold text-stone-900 dark:text-stone-100 tracking-tight leading-snug break-words">
+                      {project.client_name}
+                    </h2>
+                    {(project.event_type || project.event_date) && (
+                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                        {[project.event_type, project.event_date].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                    <p className="text-xs font-bold text-amber-900 dark:text-amber-300 mt-0.5 tabular-nums">
+                      {completedCount} of {totalCount} Delivered
+                    </p>
+                  </div>
+                </div>
 
-                      {/* Direct Add Custom if typed */}
-                      {isQueryCustom && (
+                {/* PM & Final Quotation Warm Ivory Card */}
+                <div className="p-3 rounded-2xl bg-white/95 dark:bg-stone-900/90 border border-[#EAE2D3] dark:border-stone-800 space-y-2.5 shadow-2xs">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                        Project Manager
+                      </span>
+                      {canManage && !isReadOnly && (
                         <button
                           type="button"
-                          onClick={() => handleAddSegment(segmentSearchQuery.trim())}
-                          className="w-full py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-black transition cursor-pointer flex items-center justify-between shadow-2xs"
+                          onClick={() => setShowPMAssignModal(true)}
+                          className="text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:text-amber-900 hover:underline cursor-pointer"
                         >
-                          <span className="truncate">Add &quot;{segmentSearchQuery.trim()}&quot;</span>
-                          <span className="text-[10px] uppercase bg-white/20 px-1.5 py-0.5 rounded font-bold">Custom</span>
+                          Modules ↗
                         </button>
                       )}
+                    </div>
+                    <UnifiedTeamAssignDropdown
+                      selectedId={project.project_manager_id}
+                      selectedName={localPM}
+                      disabled={isReadOnly}
+                      teamMembers={teamMembers}
+                      hideRoleInTrigger={true}
+                      triggerClassName="h-9 py-1.5 rounded-xl w-full"
+                      placeholder={localPM && localPM !== 'unassigned' ? localPM : 'Assign PM'}
+                      searchPlaceholder="Search team member..."
+                      variant="select-input"
+                      onSelect={(mem) => {
+                        if (isReadOnly) return;
+                        const nextName = mem.name || null;
+                        const nextId = mem.id || null;
+                        if (localPM !== nextName) {
+                          logAudit({
+                            actionType: 'pm_assigned',
+                            title: 'Changed Project Manager',
+                            oldValue: localPM || 'Unassigned',
+                            newValue: nextName || 'Unassigned',
+                            details: `Project Manager set to ${nextName || 'Unassigned'}`
+                          });
+                        }
+                        setLocalPM(nextName);
+                        onUpdateProject(project.id, {
+                          project_manager_id: nextId,
+                          project_manager_name: nextName,
+                        });
+                      }}
+                    />
+                  </div>
 
-                      {/* Studio Settings Synced Events List */}
-                      <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
-                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1 pt-1">
-                          Studio Event Categories
-                        </div>
-                        {availableEventTypes.length > 0 ? (
-                          availableEventTypes.map((ev) => (
-                            <button
-                              key={ev.name}
-                              type="button"
-                              onClick={() => handleAddSegment(ev.name)}
-                              className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-800 hover:text-amber-900 dark:hover:text-amber-300 transition flex items-center justify-between cursor-pointer group"
-                            >
-                              <span className="group-hover:translate-x-0.5 transition-transform">✨ {ev.name}</span>
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 border border-stone-200 dark:border-stone-700">
-                                {ev.category}
-                              </span>
-                            </button>
-                          ))
-                        ) : (
-                          <div className="text-[11px] text-slate-400 italic px-1 py-2 text-center">
-                            {segmentSearchQuery ? 'No matching studio event types' : 'All standard event types added'}
-                          </div>
-                        )}
+                  {project.quotation_title && (
+                    <div className="pt-2.5 border-t border-[#F4EFE5] dark:border-stone-800 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <FileCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        <span
+                          className="text-xs font-bold text-emerald-800 dark:text-emerald-300 truncate"
+                          title={`Final Quotation: ${project.quotation_title}`}
+                        >
+                          {project.quotation_title}
+                        </span>
                       </div>
+                      {onResyncQuotation && canManage && !isReadOnly && !isAllView && (
+                        <button
+                          type="button"
+                          title="Re-sync deliverables from this final quotation"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (confirm(`Re-sync deliverables from "${project.quotation_title}"? This will refresh quotation deliverables while preserving your custom items.`)) {
+                              onResyncQuotation();
+                            }
+                          }}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Sync</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
-                )}
+
+                {/* Vertical Segment Switcher (Horizontal Scroll Strip on Mobile/Tablet) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-stone-400 dark:text-stone-500 flex items-center gap-1.5">
+                      <Layers className="w-3 h-3 text-amber-600" />
+                      Segments
+                    </span>
+                    <span className="text-[10px] font-semibold text-stone-400 tabular-nums">
+                      {effectiveSegments.length} active
+                    </span>
+                  </div>
+
+                  <div className="flex flex-row lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+                    {/* All Segments Pill */}
+                    <button
+                      type="button"
+                      onClick={() => setActiveSegmentTab('All')}
+                      className={`shrink-0 lg:w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs transition-all cursor-pointer ${
+                        activeSegmentTab === 'All'
+                          ? 'bg-gradient-to-r from-[#EAB308] to-[#D97706] text-white font-bold shadow-[0_4px_12px_-2px_rgba(217,119,6,0.35)]'
+                          : 'bg-white/80 dark:bg-stone-800/70 text-stone-700 dark:text-stone-300 border border-[#EAE2D3]/80 dark:border-stone-700/70 hover:bg-white hover:border-amber-300 font-semibold'
+                      }`}
+                    >
+                      <span className="truncate">All Segments</span>
+                      <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md ${
+                        activeSegmentTab === 'All'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#FAF7F2] dark:bg-stone-900 text-stone-500 dark:text-stone-400'
+                      }`}>
+                        {completedCount}/{totalCount}
+                      </span>
+                    </button>
+
+                    {/* Individual Segment Pills */}
+                    {effectiveSegments.map(seg => {
+                      const isSelected = activeSegmentTab === seg;
+                      const segIcon = getSegIcon(seg);
+                      const segItems = effectiveDeliverables.filter(d => {
+                        const dSeg = (d.segment || 'Wedding').trim().toLowerCase();
+                        const targetSeg = seg.trim().toLowerCase();
+                        return targetSeg === 'wedding' ? (dSeg === 'wedding' || !d.segment) : dSeg === targetSeg;
+                      });
+                      const segDone = segItems.filter(d => {
+                        const s = (d.status || '').toLowerCase();
+                        return s.includes('done') || s.includes('complete');
+                      }).length;
+
+                      return (
+                        <div
+                          key={seg}
+                          onClick={() => setActiveSegmentTab(seg)}
+                          className={`group/tab shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-gradient-to-r from-[#EAB308] to-[#D97706] text-white font-bold shadow-[0_4px_12px_-2px_rgba(217,119,6,0.35)]'
+                              : 'bg-white/80 dark:bg-stone-800/70 text-stone-700 dark:text-stone-300 border border-[#EAE2D3]/80 dark:border-stone-700/70 hover:bg-white hover:border-amber-300 font-semibold'
+                          }`}
+                        >
+                          <span className="truncate select-none">
+                            {segIcon} {seg}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className={`text-[11px] tabular-nums px-1.5 py-0.5 rounded-md ${
+                              isSelected
+                                ? 'bg-white/20 text-white'
+                                : 'bg-[#FAF7F2] dark:bg-stone-900 text-stone-500 dark:text-stone-400'
+                            }`}>
+                              {segDone}/{segItems.length}
+                            </span>
+                            {canManage && enabledSegments.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSegmentToDelete(seg);
+                                }}
+                                className={`p-0.5 rounded transition cursor-pointer ${
+                                  isSelected
+                                    ? 'text-white/80 hover:text-white hover:bg-white/20'
+                                    : 'text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                                }`}
+                                title={`Remove ${seg} segment`}
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* + Add Custom Segment Trigger & Popover */}
+                  {canManage && (
+                    <div className="relative pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAddingSegment(prev => !prev);
+                          setSegmentSearchQuery('');
+                        }}
+                        className="w-full py-2 px-3 rounded-xl border border-dashed border-amber-400/80 dark:border-amber-700/70 bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100/70 text-amber-900 dark:text-amber-200 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Custom Segment</span>
+                      </button>
+
+                      {isAddingSegment && (
+                        <div
+                          className="absolute left-0 top-full mt-2 w-72 sm:w-80 bg-[#FFFDF9] dark:bg-[#1C1A17] border border-amber-300/80 dark:border-amber-700/80 rounded-2xl shadow-2xl z-[100] p-3 space-y-2.5 font-sans"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-between border-b border-[#EAE5DA] dark:border-stone-800 pb-2">
+                            <span className="text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-300 flex items-center gap-1.5">
+                              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                              Add Event Segment
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsAddingSegment(false);
+                                setSegmentSearchQuery('');
+                              }}
+                              className="text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 p-1 cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="relative flex items-center">
+                            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-stone-500 absolute left-2.5 pointer-events-none" />
+                            <input
+                              type="text"
+                              autoFocus
+                              value={segmentSearchQuery}
+                              onChange={(e) => setSegmentSearchQuery(e.target.value)}
+                              placeholder="Search or type event (e.g. Haldi)..."
+                              className="w-full h-8 pl-8 pr-2.5 text-xs font-bold bg-white dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-700 rounded-xl text-slate-800 dark:text-stone-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  if (segmentSearchQuery.trim()) {
+                                    handleAddSegment(segmentSearchQuery.trim());
+                                  }
+                                } else if (e.key === 'Escape') {
+                                  setIsAddingSegment(false);
+                                }
+                              }}
+                            />
+                          </div>
+
+                          {isQueryCustom && (
+                            <button
+                              type="button"
+                              onClick={() => handleAddSegment(segmentSearchQuery.trim())}
+                              className="w-full py-1.5 px-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-black transition cursor-pointer flex items-center justify-between shadow-2xs"
+                            >
+                              <span className="truncate">Add &quot;{segmentSearchQuery.trim()}&quot;</span>
+                              <span className="text-[10px] uppercase bg-white/20 px-1.5 py-0.5 rounded font-bold">Custom</span>
+                            </button>
+                          )}
+
+                          <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-stone-500 px-1 pt-1">
+                              Studio Event Categories
+                            </div>
+                            {availableEventTypes.length > 0 ? (
+                              availableEventTypes.map((ev) => (
+                                <button
+                                  key={ev.name}
+                                  type="button"
+                                  onClick={() => handleAddSegment(ev.name)}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 dark:text-stone-200 hover:bg-amber-50 dark:hover:bg-stone-800 hover:text-amber-900 dark:hover:text-amber-300 transition flex items-center justify-between cursor-pointer group"
+                                >
+                                  <span className="group-hover:translate-x-0.5 transition-transform">✨ {ev.name}</span>
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 border border-stone-200 dark:border-stone-700">
+                                    {ev.category}
+                                  </span>
+                                </button>
+                              ))
+                            ) : (
+                              <div className="text-[11px] text-slate-400 italic px-1 py-2 text-center">
+                                {segmentSearchQuery ? 'No matching studio event types' : 'All standard event types added'}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
+            </aside>
+
+            {/* ── RIGHT PANEL: CLEAN DELIVERABLES STREAM ── */}
+            <div className="p-4 sm:p-6 bg-white dark:bg-[#161412] min-w-0 rounded-b-3xl lg:rounded-bl-none lg:rounded-r-3xl">
+              {segmentsToRender.length === 0 ? (
+                <div className="p-8 text-center rounded-2xl border border-dashed border-[#EAE2D3] dark:border-stone-800 space-y-2.5 bg-[#FAF8F5]/50 dark:bg-stone-900/30">
+                  <p className="text-xs text-stone-500 dark:text-stone-400 font-medium">
+                    No active segments configured for this client project.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateProject(project.id, { enabled_segments: ['Wedding'] })}
+                    className="px-3.5 py-1.5 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl cursor-pointer transition"
+                  >
+                    Enable Wedding Segment
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {segmentsToRender.map(segName => {
+                    const segDeliverables = effectiveDeliverables.filter(d => {
+                      const dSeg = (d.segment || 'Wedding').trim().toLowerCase();
+                      const targetSeg = segName.trim().toLowerCase();
+                      if (targetSeg === 'wedding') {
+                        return dSeg === 'wedding' || !d.segment;
+                      }
+                      return dSeg === targetSeg;
+                    });
+
+                    const disabledCats = project.disabled_categories?.[segName] || [];
+
+                    return (
+                      <SegmentContainer
+                        key={segName}
+                        segmentName={segName}
+                        deliverables={segDeliverables}
+                        teamMembers={teamMembers}
+                        clientName={project.client_name}
+                        workspaceId={project.workspace_id}
+                        disabledCategories={disabledCats}
+                        canManage={canManage}
+                        isAllView={isAllView}
+                        isAssignedView={isAssignedView}
+                        isReadOnly={isReadOnly}
+                        currentUser={currentUser}
+                        onUpdateItem={handleUpdateItem}
+                        onUpdateItemFields={handleUpdateItemFields}
+                        onDeleteItem={handleDeleteItem}
+                        onAddItem={handleAddItem}
+                        onRemoveCategory={handleRemoveCategory}
+                        onAddCategory={handleAddCategory}
+                        onRemoveSegment={canManage ? handleRemoveSegment : undefined}
+                        onOpenComments={onOpenComments}
+                        onOpenDrive={onOpenDrive}
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </div>
-
-            {/* ── VERTICAL STACK OF CONFIGURED SEGMENTS ── */}
-            {segmentsToRender.length === 0 ? (
-              <div className="p-8 text-center rounded-2xl border border-dashed border-[#EAE5DA] dark:border-stone-800 space-y-2">
-                <p className="text-xs text-slate-500 dark:text-stone-400 font-medium">
-                  No active segments configured for this client project.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onUpdateProject(project.id, { enabled_segments: ['Wedding'] })}
-                  className="px-3 py-1.5 text-xs font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 rounded-xl cursor-pointer"
-                >
-                  Enable Wedding Segment
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {segmentsToRender.map(segName => {
-                  const segDeliverables = effectiveDeliverables.filter(d => {
-                    const dSeg = (d.segment || 'Wedding').trim().toLowerCase();
-                    const targetSeg = segName.trim().toLowerCase();
-                    if (targetSeg === 'wedding') {
-                      return dSeg === 'wedding' || !d.segment;
-                    }
-                    return dSeg === targetSeg;
-                  });
-
-                  const disabledCats = project.disabled_categories?.[segName] || [];
-
-                  return (
-                    <SegmentContainer
-                      key={segName}
-                      segmentName={segName}
-                      deliverables={segDeliverables}
-                      teamMembers={teamMembers}
-                      clientName={project.client_name}
-                      workspaceId={project.workspace_id}
-                      disabledCategories={disabledCats}
-                      canManage={canManage}
-                      isAllView={isAllView}
-                      isAssignedView={isAssignedView}
-                      isReadOnly={isReadOnly}
-                      currentUser={currentUser}
-                      onUpdateItem={handleUpdateItem}
-                      onUpdateItemFields={handleUpdateItemFields}
-                      onDeleteItem={handleDeleteItem}
-                      onAddItem={handleAddItem}
-                      onRemoveCategory={handleRemoveCategory}
-                      onAddCategory={handleAddCategory}
-                      onRemoveSegment={canManage ? handleRemoveSegment : undefined}
-                      onOpenComments={onOpenComments}
-                      onOpenDrive={onOpenDrive}
-                    />
-                  );
-                })}
-              </div>
-            )}
           </motion.div>
         )}
       </AnimatePresence>

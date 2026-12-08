@@ -220,57 +220,56 @@ export default function SegmentContainer({
   };
 
   return (
-    <div className={`space-y-4 ${segmentConfig.containerBg} p-4 sm:p-5 rounded-2xl border ${segmentConfig.containerBorder} shadow-xs`}>
-      {/* ── SEGMENT HEADER (CLICKABLE ACCORDION TRIGGER) ── */}
-      <div 
+    <div className="space-y-4">
+      {/* ── CLEAN EDITORIAL SEGMENT HEADER (ZERO HEAVY BOX) ── */}
+      <div
         onClick={() => setIsCollapsed(prev => !prev)}
-        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#EAE5DA] dark:border-stone-800 cursor-pointer select-none group/header hover:bg-amber-50/20 -mx-1 px-1 rounded-xl transition"
+        className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFE9DD] dark:border-stone-800 cursor-pointer select-none group/header"
         title={isCollapsed ? `Click to expand ${segmentName}` : `Click to collapse ${segmentName}`}
       >
-        <div className="flex items-center gap-3">
-          <span className="text-xl p-1.5 rounded-xl bg-[#F8F6F0] dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 shadow-2xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-8 h-8 rounded-xl bg-[#FAF7F2] dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 flex items-center justify-center text-base shrink-0">
             {segmentConfig.emoji}
           </span>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className={`text-sm font-black uppercase tracking-wider ${segmentConfig.headerText}`}>
+              <h3 className={`text-sm font-extrabold tracking-tight ${segmentConfig.headerText}`}>
                 {segmentConfig.title}
               </h3>
-              <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border shadow-2xs ${segmentConfig.badgeBg}`}>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${segmentConfig.badgeBg}`}>
                 {deliverables.length} {deliverables.length === 1 ? 'Deliverable' : 'Deliverables'}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-stone-400 font-medium mt-0.5">
-              {activeCategories.length} active {activeCategories.length === 1 ? 'category' : 'categories'} configured
+            <p className="text-[11px] text-stone-400 dark:text-stone-500 font-medium mt-0.5">
+              {activeCategories.length} active {activeCategories.length === 1 ? 'category' : 'categories'}
             </p>
           </div>
         </div>
 
-        {/* Right Segment Controls: Remove Segment & Accordion Arrow */}
-        <div 
+        {/* Right Segment Controls */}
+        <div
           onClick={(e) => e.stopPropagation()}
-          className="flex items-center gap-2 self-end sm:self-auto"
+          className="flex items-center gap-1.5 shrink-0"
         >
           {canManage && onRemoveSegment && (
             <button
               type="button"
               onClick={() => setShowDeleteSegConfirm(true)}
-              className="px-2.5 py-1.5 text-xs font-bold text-stone-500 hover:text-rose-600 bg-white dark:bg-stone-900 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-[#EAE5DA] dark:border-stone-800 hover:border-rose-300 rounded-xl transition cursor-pointer flex items-center gap-1 shadow-2xs"
+              className="h-8 px-2.5 text-xs font-semibold text-stone-500 hover:text-rose-600 bg-[#FAF7F2] dark:bg-stone-900 hover:bg-rose-50 dark:hover:bg-rose-950/30 border border-[#EAE2D3] dark:border-stone-800 hover:border-rose-300 rounded-xl transition cursor-pointer flex items-center gap-1"
               title={`Remove ${segmentName} segment`}
             >
               <X className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Remove Segment</span>
+              <span className="hidden sm:inline">Remove</span>
             </button>
           )}
 
-          {/* Accordion Toggle Arrow */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               setIsCollapsed(prev => !prev);
             }}
-            className="p-2 rounded-xl bg-white dark:bg-stone-800 border border-[#EAE5DA] dark:border-stone-700 text-slate-500 hover:text-amber-600 dark:text-stone-400 hover:border-amber-300 transition cursor-pointer shadow-2xs"
+            className="h-8 w-8 rounded-xl bg-[#FAF7F2] dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 text-stone-500 hover:text-amber-700 dark:text-stone-400 hover:border-amber-300 transition cursor-pointer flex items-center justify-center"
             title={isCollapsed ? `Expand ${segmentName}` : `Collapse ${segmentName}`}
           >
             <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isCollapsed ? '-rotate-90 text-stone-400' : 'rotate-0 text-amber-600 dark:text-amber-400'}`} />

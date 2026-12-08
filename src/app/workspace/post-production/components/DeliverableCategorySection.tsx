@@ -346,30 +346,27 @@ export default function DeliverableCategorySection({
   }
 
   return (
-    <div className={`w-full ${config.containerBg} rounded-2xl border ${config.containerBorder} p-4 space-y-3 shadow-xs transition-colors`}>
-      {/* ── Category Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-black/5 dark:border-white/5">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-white dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-800 shadow-2xs shrink-0">
+    <div className="w-full space-y-3">
+      {/* ── Clean Editorial Category Header (No Loud Colored Box) ── */}
+      <div className="flex items-center justify-between gap-3 pb-2 border-b border-[#F2ECE1] dark:border-stone-800/80">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${config.accent}`}>
             {config.icon}
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-xs font-black text-slate-800 dark:text-stone-100 uppercase tracking-wider">
+              <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100 tracking-tight">
                 {config.title}
               </h4>
-              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${config.accent}`}>
-                {items.length} {items.length === 1 ? 'Item' : 'Items'}
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FAF7F2] dark:bg-stone-800 text-stone-500 dark:text-stone-400 border border-[#EAE2D3] dark:border-stone-700 tabular-nums">
+                {items.length}
               </span>
             </div>
-            <p className="text-[10px] text-slate-500 dark:text-stone-400 font-medium mt-0.5">
-              {config.badge}
-            </p>
           </div>
         </div>
 
         {/* Header Action Buttons & 3D Creamy Multi-Select Dropdown Popover */}
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* Add Deliverable Dropdown Trigger & Popover */}
           {canManage && (
             <div className="relative" ref={dropdownRef}>
@@ -381,10 +378,11 @@ export default function DeliverableCategorySection({
                   setSearchQuery('');
                 }
               }}
-              className="px-3 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-200 bg-amber-100/80 dark:bg-amber-950/60 hover:bg-amber-200/90 border border-amber-300 dark:border-amber-700 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:translate-y-0.5"
+              className="h-8 px-3 text-xs font-bold text-amber-900 dark:text-amber-200 bg-gradient-to-b from-[#FFFBF0] to-[#FDF3D6] dark:from-amber-950/60 dark:to-amber-950/40 hover:brightness-95 border border-[#F1DC9E] dark:border-amber-700 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Deliverable</span>
+              <span className="hidden sm:inline">Add Deliverable</span>
+              <span className="sm:hidden">Add</span>
               <ChevronDown className={`w-3 h-3 text-amber-700 dark:text-amber-400 transition-transform duration-200 ${isAddingItem ? 'rotate-180' : ''}`} />
             </button>
 
