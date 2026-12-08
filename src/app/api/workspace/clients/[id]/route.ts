@@ -176,7 +176,7 @@ export async function GET(
           *,
           fw_sub_events (
             *,
-            fw_assignments (*)
+            fw_assignments (*, fw_team_members (*))
           )
         `)
         .or(fwProjectOrParts.join(','))
@@ -340,8 +340,13 @@ export async function GET(
         );
 
       if (existingEntry) {
+        existingEntry.fw_member_id = f.id;
         if (!existingEntry.avatar_url && f.avatar_url) existingEntry.avatar_url = f.avatar_url;
         if (!existingEntry.default_daily_rate && calcRate > 0) existingEntry.default_daily_rate = calcRate;
+        if (!existingEntry.primary_type && f.primary_type) existingEntry.primary_type = f.primary_type;
+        if ((!existingEntry.member_types || existingEntry.member_types.length === 0) && Array.isArray(f.member_types)) {
+          existingEntry.member_types = f.member_types;
+        }
         if (!existingEntry.phone_number && f.phone_number) {
           existingEntry.phone_number = f.phone_number;
           existingEntry.phone = f.phone_number;
@@ -504,13 +509,16 @@ export async function GET(
               mappedTeamMembers.find(
                 (m) =>
                   (a.assigned_member_id &&
-                    (m.id === a.assigned_member_id || (m as any).auth_user_id === a.assigned_member_id)) ||
+                    (m.id === a.assigned_member_id ||
+                      (m as any).fw_member_id === a.assigned_member_id ||
+                      (m as any).auth_user_id === a.assigned_member_id)) ||
                   (!isPlaceholder && String(m.name || '').trim().toLowerCase() === cleanAssigneeName)
               ) ||
               null;
 
             return {
               ...a,
+              assigned_member_name: a.assigned_member_name || (matchedMem as any)?.name || null,
               fw_team_members: matchedMem || a.fw_team_members || null,
             };
           });

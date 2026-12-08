@@ -103,6 +103,8 @@ export async function GET(req: NextRequest) {
     }
 
     const memberMap = new Map<string, any>();
+    const normMemberName = (s?: string | null) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
     (wsMembersRes.data || []).forEach((m: any) => {
       if (m.status && String(m.status).toUpperCase() === 'REMOVED') return;
       const em = String(m.email || '').trim().toLowerCase();
@@ -114,8 +116,8 @@ export async function GET(req: NextRequest) {
         phone: m.phone || '',
         role: m.primary_role || '',
         primary_role: m.primary_role || '',
-        primary_type: m.primary_type || 'IN_HOUSE',
-        member_types: Array.isArray(m.member_types) && m.member_types.length > 0 ? m.member_types : [(m.primary_type || 'IN_HOUSE')],
+        primary_type: m.primary_type || '',
+        member_types: Array.isArray(m.member_types) && m.member_types.length > 0 ? m.member_types : (m.primary_type ? [m.primary_type] : []),
         avatar_url: portalPic || m.avatar_url || '',
         auth_user_id: null,
         user_id: effectiveWsId,
@@ -124,21 +126,40 @@ export async function GET(req: NextRequest) {
 
     (teamMembersRes.data || []).forEach((m: any) => {
       const em = String(m.email || '').trim().toLowerCase();
+      const nm = normMemberName(m.name);
       const portalPic = em ? portalAvatarMap.get(em) : undefined;
-      const existing = memberMap.get(m.id);
+      let existingKey: string | null = memberMap.has(m.id) ? m.id : null;
+      if (!existingKey) {
+        for (const [k, v] of memberMap.entries()) {
+          const vEm = String(v.email || '').trim().toLowerCase();
+          const vNm = normMemberName(v.name);
+          if ((em && vEm && em === vEm) || (nm && vNm && nm === vNm)) {
+            existingKey = k;
+            break;
+          }
+        }
+      }
+      const existing = existingKey ? memberMap.get(existingKey) : null;
       const resolvedAvatar = portalPic || m.avatar_url || existing?.avatar_url || '';
-      memberMap.set(m.id, {
+      const resolvedPrimaryType = m.primary_type || existing?.primary_type || 'FREELANCER';
+      const resolvedTypes =
+        Array.isArray(m.member_types) && m.member_types.length > 0
+          ? m.member_types
+          : Array.isArray(existing?.member_types) && existing.member_types.length > 0
+            ? existing.member_types
+            : [resolvedPrimaryType];
+
+      memberMap.set(existingKey || m.id, {
         ...(existing || {}),
-        id: m.id,
+        id: existing?.id || m.id,
+        fw_member_id: m.id,
         name: m.name || existing?.name,
         email: m.email || existing?.email || '',
         phone: m.phone_number || existing?.phone || '',
         role: m.primary_role || existing?.role || '',
         primary_role: m.primary_role || existing?.primary_role || '',
-        primary_type: m.primary_type || existing?.primary_type || 'FREELANCER',
-        member_types: Array.isArray(m.member_types) && m.member_types.length > 0
-          ? m.member_types
-          : (existing?.member_types || [(m.primary_type || 'FREELANCER')]),
+        primary_type: resolvedPrimaryType,
+        member_types: resolvedTypes,
         avatar_url: resolvedAvatar,
         auth_user_id: m.auth_user_id || null,
         user_id: m.user_id,

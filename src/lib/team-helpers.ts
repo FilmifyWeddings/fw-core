@@ -432,7 +432,11 @@ export function resolveSubEventAssignments(
     // 1. First, check if there is an explicit fw_team_members object or matched team member by ID
     let matched = existing.fw_team_members || null;
     if (!matched && hasValidId) {
-      matched = teamMembers.find(m => m.id === existing.assigned_member_id) || null;
+      matched = teamMembers.find(m =>
+        m.id === existing.assigned_member_id ||
+        (m as any).fw_member_id === existing.assigned_member_id ||
+        (m as any).auth_user_id === existing.assigned_member_id
+      ) || null;
     }
 
     // 2. If not matched by ID, check by Name (Bulletproof Fallback Shield)

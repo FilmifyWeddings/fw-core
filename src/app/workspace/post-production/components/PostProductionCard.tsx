@@ -622,32 +622,15 @@ export default function PostProductionCard({
           onClick={(e) => e.stopPropagation()} 
           className="flex items-center gap-3 shrink-0"
         >
-          {/* PM Selector: Clean Single 3D Cream Box with clear label & Granular Assign trigger */}
-          <div className="w-48 sm:w-56">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] font-black uppercase tracking-wider text-amber-900/70 dark:text-amber-400/70 block">
-                Project Manager
-              </span>
-              {!isReadOnly && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowPMAssignModal(true);
-                  }}
-                  className="text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                  title="Open Multi-Module Assignment Modal"
-                >
-                  Assign Modules ↗
-                </button>
-              )}
-            </div>
+          {/* PM Selector: Clean Single-Line Box (Icon + Name Only) */}
+          <div className="w-44 sm:w-52">
             <UnifiedTeamAssignDropdown
               selectedId={project.project_manager_id}
               selectedName={localPM}
               disabled={isReadOnly}
               teamMembers={teamMembers}
-              labelPrefix="PM:"
+              hideRoleInTrigger={true}
+              triggerClassName="h-9 py-1.5 rounded-xl"
               placeholder={localPM && localPM !== "unassigned" ? localPM : "Assign PM"}
               searchPlaceholder="Search team member..."
               variant="select-input"

@@ -9,8 +9,13 @@ import {
   MoreVertical,
   MessageSquare,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Image as ImageIcon,
+  Upload,
+  Loader2,
+  Eye
 } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
 import MilestoneStepDropdown from '@/components/finance/MilestoneStepDropdown';
 import type { ClientFinanceRecord, FinanceMilestoneItem } from '@/types';
 
@@ -49,7 +54,103 @@ export function MilestoneSchedule({
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [editingRemarkMilestoneId, setEditingRemarkMilestoneId] = useState<string | null>(null);
   const [remarkDraft, setRemarkDraft] = useState<string>('');
+  const [proofImageDraft, setProofImageDraft] = useState<string>('');
+  const [isUploadingProof, setIsUploadingProof] = useState(false);
+  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
   const [draftAmounts, setDraftAmounts] = useState<Record<string, string>>({});
+
+  // Compress any uploaded receipt/proof image to <= 12 KB WebP and upload to Backblaze B2
+  const compressProofTo12Kb = async (file: File): Promise<File> => {
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      const url = URL.createObjectURL(file);
+      img.onload = async () => {
+        URL.revokeObjectURL(url);
+        let maxDim = 640;
+        let quality = 0.72;
+        let bestBlob: Blob | null = null;
+
+        for (let attempt = 0; attempt < 6; attempt++) {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) break;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+
+          const blob = await new Promise<Blob | null>((res) =>
+            canvas.toBlob((b) => res(b), 'image/webp', quality)
+          );
+          if (blob) {
+            bestBlob = blob;
+            if (blob.size <= 12 * 1024) break;
+          }
+          quality = Math.max(0.28, quality - 0.12);
+          maxDim = Math.max(320, Math.round(maxDim * 0.78));
+        }
+
+        if (!bestBlob) return resolve(file);
+        resolve(new File([bestBlob], `proof_${Date.now()}.webp`, { type: 'image/webp' }));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      };
+      img.src = url;
+    });
+  };
+
+  const handleProofImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+    setIsUploadingProof(true);
+    try {
+      const compressed = await compressProofTo12Kb(rawFile);
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      const formData = new FormData();
+      formData.append('file', compressed);
+      formData.append('folder', 'finance-receipts');
+
+      const res = await fetch('/api/upload/moodboard', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: formData,
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.url) {
+          setProofImageDraft(json.url);
+          return;
+        }
+      }
+      // Fallback preview if B2 fails
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') setProofImageDraft(reader.result);
+      };
+      reader.readAsDataURL(compressed);
+    } catch (err) {
+      console.warn('[Proof Upload Notice]:', err);
+    } finally {
+      setIsUploadingProof(false);
+    }
+  };
+
+  const openRemarkModalForMilestone = (ms: FinanceMilestoneItem) => {
+    setEditingRemarkMilestoneId(ms.id);
+    setRemarkDraft(ms.remarks || ms.notes || '');
+    setProofImageDraft((ms as any).proof_image_url || '');
+  };
   const commitAmountDraft = (msItem: FinanceMilestoneItem) => {
     const raw = draftAmounts[msItem.id];
     if (raw === undefined) return;
@@ -302,20 +403,13 @@ export function MilestoneSchedule({
 
                     <button
                       type="button"
-                      onClick={() => {
-                        if (editingRemarkMilestoneId === ms.id) {
-                          setEditingRemarkMilestoneId(null);
-                        } else {
-                          setEditingRemarkMilestoneId(ms.id);
-                          setRemarkDraft(ms.remarks || ms.notes || '');
-                        }
-                      }}
+                      onClick={() => openRemarkModalForMilestone(ms)}
                       className={`w-7 h-7 sm:h-7.5 flex items-center justify-center rounded-md border transition cursor-pointer shrink-0 ${
-                        ms.remarks || ms.notes
+                        ms.remarks || ms.notes || (ms as any).proof_image_url
                           ? 'bg-amber-100/80 text-amber-700 border-amber-200 hover:bg-amber-200/80'
                           : 'text-slate-400 hover:text-slate-600 border-slate-200 hover:bg-slate-100'
                       }`}
-                      title={ms.remarks || ms.notes ? `Note: ${ms.remarks || ms.notes}` : 'Add Remark / Note'}
+                      title={ms.remarks || ms.notes ? `Note: ${ms.remarks || ms.notes}` : 'Add Remark / Attach Proof'}
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
                     </button>
@@ -348,12 +442,11 @@ export function MilestoneSchedule({
                             type="button"
                             onClick={() => {
                               setOpenActionMenuId(null);
-                              setEditingRemarkMilestoneId(ms.id);
-                              setRemarkDraft(ms.remarks || ms.notes || '');
+                              openRemarkModalForMilestone(ms);
                             }}
                             className="w-full text-left px-3 py-1.5 hover:bg-amber-50 font-bold text-amber-700 flex items-center gap-2"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" /> {ms.remarks || ms.notes ? 'Edit Remark/Note' : 'Add Note'}
+                            <MessageSquare className="w-3.5 h-3.5" /> {ms.remarks || ms.notes || (ms as any).proof_image_url ? 'Edit Remark / Image' : 'Add Remark / Image'}
                           </button>
                           <button
                             type="button"
@@ -457,20 +550,13 @@ export function MilestoneSchedule({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          if (editingRemarkMilestoneId === ms.id) {
-                            setEditingRemarkMilestoneId(null);
-                          } else {
-                            setEditingRemarkMilestoneId(ms.id);
-                            setRemarkDraft(ms.remarks || ms.notes || '');
-                          }
-                        }}
+                        onClick={() => openRemarkModalForMilestone(ms)}
                         className={`p-1 rounded-md border transition cursor-pointer ${
-                          ms.remarks || ms.notes
+                          ms.remarks || ms.notes || (ms as any).proof_image_url
                             ? 'bg-amber-100/80 text-amber-700 border-amber-200'
                             : 'text-slate-400 hover:text-slate-600 border-slate-200'
                         }`}
-                        title="Add / Edit Note"
+                        title="Add / Edit Note & Proof"
                       >
                         <MessageSquare className="w-3.5 h-3.5" />
                       </button>
@@ -606,6 +692,154 @@ export function MilestoneSchedule({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* ── MILESTONE REMARK & <=12KB BACKBLAZE PROOF IMAGE MODAL ── */}
+      {editingRemarkMilestoneId && (() => {
+        const activeMs = milestones.find(m => m.id === editingRemarkMilestoneId);
+        if (!activeMs) return null;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs" onClick={() => setEditingRemarkMilestoneId(null)}>
+            <div
+              className="w-full max-w-md rounded-2xl bg-[#FFFDF9] border border-[#EAE5DA] p-5 shadow-2xl space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-[#EAE5DA] pb-3">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900">Payment Step Remark &amp; Proof</h4>
+                  <p className="text-[11px] font-semibold text-slate-500">{activeMs.step_name || activeMs.title || 'Milestone Step'}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingRemarkMilestoneId(null)}
+                  className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 block">
+                  Remark / Note
+                </label>
+                <textarea
+                  rows={3}
+                  value={remarkDraft}
+                  onChange={(e) => setRemarkDraft(e.target.value)}
+                  placeholder="Add payment note, UTR, or reminder..."
+                  className="w-full px-3 py-2 text-xs font-medium bg-white border border-[#EAE5DA] rounded-xl text-slate-900 focus:outline-none focus:border-amber-500 resize-none"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Attach Screenshot / Receipt (≤12 KB WebP)</span>
+                  </label>
+                  {proofImageDraft && !isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => setProofImageDraft('')}
+                      className="text-[11px] font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" /> Remove
+                    </button>
+                  )}
+                </div>
+
+                {proofImageDraft ? (
+                  <div className="relative rounded-xl border border-[#EAE5DA] bg-white p-2 flex items-center gap-3">
+                    <img
+                      src={proofImageDraft}
+                      alt="Payment Proof"
+                      onClick={() => setLightboxImageUrl(proofImageDraft)}
+                      className="w-16 h-16 rounded-lg object-cover border border-slate-200 cursor-pointer hover:opacity-90"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <p className="text-xs font-bold text-slate-800">Receipt Attached</p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setLightboxImageUrl(proofImageDraft)}
+                          className="text-[11px] font-bold text-amber-700 hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" /> View Photo
+                        </button>
+                        {!isReadOnly && (
+                          <label className="text-[11px] font-bold text-slate-600 hover:text-slate-900 cursor-pointer">
+                            Replace
+                            <input type="file" accept="image/*" onChange={handleProofImageUpload} className="hidden" />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  !isReadOnly && (
+                    <label className="w-full py-3 px-4 rounded-xl border-2 border-dashed border-amber-300/80 bg-amber-50/40 hover:bg-amber-50 text-xs font-bold text-amber-900 flex items-center justify-center gap-2 cursor-pointer transition">
+                      {isUploadingProof ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
+                          <span>Compressing &amp; Uploading...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4 text-amber-600" />
+                          <span>Upload Receipt / Photo</span>
+                        </>
+                      )}
+                      <input type="file" accept="image/*" onChange={handleProofImageUpload} className="hidden" disabled={isUploadingProof} />
+                    </label>
+                  )
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EAE5DA]">
+                <button
+                  type="button"
+                  onClick={() => setEditingRemarkMilestoneId(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    disabled={isUploadingProof}
+                    onClick={() => {
+                      onMilestoneChange(record.id, activeMs.id, 'remarks', remarkDraft.trim());
+                      onMilestoneChange(record.id, activeMs.id, 'proof_image_url', proofImageDraft || null);
+                      setEditingRemarkMilestoneId(null);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-xs font-black text-white cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    Save Remark
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Fullscreen Lightbox for Proof Photo */}
+      {lightboxImageUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxImageUrl(null)}
+        >
+          <div className="relative max-w-2xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setLightboxImageUrl(null)}
+              className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <img src={lightboxImageUrl} alt="Payment Proof Full" className="max-h-[80vh] rounded-2xl shadow-2xl object-contain bg-white" />
+          </div>
         </div>
       )}
     </div>

@@ -42,6 +42,7 @@ export interface UnifiedTeamAssignDropdownProps {
   size?: 'sm' | 'md' | 'lg';
   triggerClassName?: string;
   variant?: 'pill' | 'select-input' | 'minimal';
+  hideRoleInTrigger?: boolean;
 }
 
 export default function UnifiedTeamAssignDropdown({
@@ -60,7 +61,8 @@ export default function UnifiedTeamAssignDropdown({
   align = 'left',
   size = 'md',
   triggerClassName = '',
-  variant = 'pill'
+  variant = 'pill',
+  hideRoleInTrigger = false,
 }: UnifiedTeamAssignDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -220,7 +222,7 @@ export default function UnifiedTeamAssignDropdown({
                   <span className="text-xs font-black text-slate-900 dark:text-stone-100 truncate block">
                     {activeName}
                   </span>
-                  {selectedMember && (
+                  {!hideRoleInTrigger && selectedMember && (
                     <span className="text-[10px] text-slate-400 font-semibold truncate block">
                       {getMemberDisplayRole(selectedMember)}
                     </span>

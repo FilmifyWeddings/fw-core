@@ -4029,14 +4029,14 @@ export default function ClientWorkspaceDetailPage() {
             </div>
           </div>
 
-          {/* Right Action: [Status] -> [Salesperson] -> [Project Manager] -> [History] -> [Share] */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 shrink-0 flex-wrap">
+          {/* Right Action: [Status] -> [Salesperson] -> [Project Manager] -> [History] -> [Share] (Compact Single Line) */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {/* 1. Status Dropdown */}
             <div className="flex items-center">
               <ClientStatusDropdown
                 status={status}
                 clientId={client?.id}
-                size="md"
+                size="sm"
                 disabled={isReadOnly}
                 onStatusChange={async (newStatus) => {
                   const prevStatus = status;
@@ -4073,16 +4073,14 @@ export default function ClientWorkspaceDetailPage() {
               />
             </div>
 
-            {/* 2. Salesperson ("Booked By") Unified Dropdown */}
-            <div className="min-w-[190px] max-w-[240px]">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                <User className="w-3 h-3 text-amber-600" />
-                <span>Salesperson</span>
-              </div>
+            {/* 2. Salesperson ("Booked By") Compact Single-Line Dropdown */}
+            <div className="w-[175px] sm:w-[195px]">
               <UnifiedTeamAssignDropdown
                 selectedId={salespersonId}
                 selectedName={salespersonName}
                 teamMembers={teamMembers}
+                hideRoleInTrigger={true}
+                triggerClassName="h-9 py-1.5 rounded-xl"
                 onSelect={async (mem) => {
                   if (isReadOnly || !client) return;
                   const nextSpId = mem.id || '';
@@ -4141,8 +4139,7 @@ export default function ClientWorkspaceDetailPage() {
                     console.error('Error saving salesperson:', err);
                   }
                 }}
-                labelPrefix="Sales:"
-                placeholder={isReadOnly ? (salespersonName || 'No Salesperson') : 'Assign Salesperson...'}
+                placeholder={isReadOnly ? (salespersonName || 'No Salesperson') : 'Salesperson...'}
                 searchPlaceholder="Search salesperson..."
                 disabled={isReadOnly}
                 variant="select-input"
@@ -4150,12 +4147,8 @@ export default function ClientWorkspaceDetailPage() {
               />
             </div>
 
-            {/* 3. Project Manager Button (Opens Same Multi-Module Popup as Directory) */}
-            <div className="min-w-[200px] max-w-[250px]">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
-                <Users className="w-3 h-3 text-amber-600" />
-                <span>Project Manager</span>
-              </div>
+            {/* 3. Project Manager Compact Single-Line Button */}
+            <div className="w-[175px] sm:w-[195px]">
               {(() => {
                 const activePmName = projectManagerName || extended.project_manager_name || '';
                 const pmMember = teamMembers.find((m: any) =>
@@ -4167,7 +4160,8 @@ export default function ClientWorkspaceDetailPage() {
                     type="button"
                     disabled={isReadOnly}
                     onClick={() => !isReadOnly && setShowPmAssignModal(true)}
-                    className={`w-full h-[42px] px-3 rounded-2xl border border-[#EAE5DA] bg-white hover:bg-amber-50/40 hover:border-amber-300 transition flex items-center justify-between gap-2 text-left shadow-xs ${
+                    title={activePmName ? `Project Manager: ${activePmName}` : 'Assign Project Manager'}
+                    className={`w-full h-9 px-2.5 rounded-xl border border-[#EAE5DA] bg-white hover:bg-amber-50/40 hover:border-amber-300 transition flex items-center justify-between gap-2 text-left shadow-xs ${
                       isReadOnly ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
                     }`}
                   >
@@ -4178,17 +4172,17 @@ export default function ClientWorkspaceDetailPage() {
                             <img
                               src={pmMember.avatar_url}
                               alt={activePmName}
-                              className="w-6 h-6 rounded-full object-cover shrink-0 border border-amber-300"
+                              className="w-5 h-5 rounded-full object-cover shrink-0 border border-amber-300"
                             />
                           ) : (
-                            <span className="w-6 h-6 rounded-full bg-gradient-to-br from-amber-500 to-amber-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                            <span className="w-5 h-5 rounded-full bg-gradient-to-br from-amber-500 to-amber-600 text-white text-[9px] font-black flex items-center justify-center shrink-0">
                               {getMemberInitials(activePmName)}
                             </span>
                           )}
                           <span className="text-xs font-black text-slate-900 truncate">{activePmName}</span>
                         </>
                       ) : (
-                        <span className="text-xs font-bold text-slate-400 truncate">Assign Project Manager...</span>
+                        <span className="text-xs font-bold text-slate-400 truncate">Assign PM...</span>
                       )}
                     </div>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />

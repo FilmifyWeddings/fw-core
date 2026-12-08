@@ -135,6 +135,7 @@ export default function ClientsPage() {
   const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
   const [pmFilter, setPmFilter] = useState<string>('all');
   const [salespersonFilter, setSalespersonFilter] = useState<string>('all');
+  const [dueFilter, setDueFilter] = useState<'all' | 'due_pending' | 'paid_full'>('all');
   const [visibleCount, setVisibleCount] = useState<number>(24);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [quickAssignClient, setQuickAssignClient] = useState<WorkspaceClient | null>(null);
@@ -1397,9 +1398,19 @@ export default function ClientsPage() {
         if (salespersonFilter === 'unassigned') return spTokens.length === 0;
         if (!spTokens.includes(salespersonFilter.toLowerCase())) return false;
       }
+      if (dueFilter !== 'all') {
+        const finRec = financeRecordsMap.get(client.id) || (client.lead_id ? financeRecordsMap.get(client.lead_id) : undefined);
+        const totalAmt = Number(finRec?.final_total_amount) || Number(client.total_package_amount) || 0;
+        const paidAmt = Number(finRec?.received_amount) || Number(client.paid_amount) || 0;
+        const pendAmt = finRec && Number(finRec.final_total_amount) > 0 && finRec.pending_amount !== undefined
+          ? Number(finRec.pending_amount)
+          : Math.max(0, totalAmt - paidAmt);
+        if (dueFilter === 'due_pending' && pendAmt <= 0) return false;
+        if (dueFilter === 'paid_full' && !(totalAmt > 0 && pendAmt <= 0)) return false;
+      }
       return true;
     });
-  }, [scopedNonTrashedClients, clients, financeRecordsMap, searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter]);
+  }, [scopedNonTrashedClients, clients, financeRecordsMap, searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter, dueFilter]);
 
   const salespersonFilterOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
     const seen = new Set<string>();
@@ -1428,7 +1439,7 @@ export default function ClientsPage() {
   // Reset visibleCount when filters/search change, and lazy-load more cards on scroll
   useEffect(() => {
     setVisibleCount(24);
-  }, [searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter, dateScopeMode, dateScopeStartDate, dateScopeEndDate]);
+  }, [searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter, dueFilter, dateScopeMode, dateScopeStartDate, dateScopeEndDate]);
 
   useEffect(() => {
     const el = loadMoreRef.current;
@@ -1451,15 +1462,17 @@ export default function ClientsPage() {
     if (statusFilter !== 'all') count++;
     if (pmFilter !== 'all') count++;
     if (salespersonFilter !== 'all') count++;
+    if (dueFilter !== 'all') count++;
     if (eventTypeFilter !== 'all') count++;
     if (dateScopeMode !== 'all') count++;
     return count;
-  }, [statusFilter, pmFilter, salespersonFilter, eventTypeFilter, dateScopeMode]);
+  }, [statusFilter, pmFilter, salespersonFilter, dueFilter, eventTypeFilter, dateScopeMode]);
 
   const handleResetFilters = () => {
     setStatusFilter('all');
     setPmFilter('all');
     setSalespersonFilter('all');
+    setDueFilter('all');
     setEventTypeFilter('all');
     setDateScopeMode('all');
     setDateScopeYear(new Date().getFullYear());
@@ -2016,6 +2029,35 @@ export default function ClientsPage() {
                       placeholder="All Event Types"
                     />
                   </div>
+
+                  {/* 5. PAYMENT / DUE FILTER */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                      Payment / Due Status
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-center">
+                      {([
+                        { id: 'all', label: 'All' },
+                        { id: 'due_pending', label: 'Due Pending' },
+                        { id: 'paid_full', label: 'Paid Full' },
+                      ] as const).map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDueFilter(opt.id)}
+                          className={`py-1.5 text-[11px] font-black rounded-lg transition cursor-pointer ${
+                            dueFilter === opt.id
+                              ? opt.id === 'due_pending'
+                                ? 'bg-rose-500 text-white shadow-xs'
+                                : 'bg-amber-500 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="pt-2 border-t border-[#EAE5DA] flex items-center justify-end gap-2">
@@ -2167,16 +2209,17 @@ export default function ClientsPage() {
                     </div>
                   </div>
 
-                  {/* Col 6-7 (Span 2): Event Type Badge (Strict Horizontal Start) */}
+                  {/* Col 6-7 (Span 2): Event Type Badge */}
                   <div className="lg:col-span-2 flex items-center">
-                    <span className="px-2.5 py-1 rounded-xl text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 inline-block truncate max-w-full">
+                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-50/90 text-amber-900 border border-amber-200/80 inline-block truncate max-w-full">
                       {client.event_type || 'Wedding & Reception'}
                     </span>
                   </div>
 
-                  {/* Col 8-9 (Span 2): Project Manager (PM) & Salesperson (Finance Handled By) */}
-                  <div className="lg:col-span-2 flex flex-col items-start gap-1.5">
-                    <div
+                  {/* Col 8-9 (Span 2): Uniform PM & Salesperson (Finance Handled By) Pills */}
+                  <div className="lg:col-span-2 flex flex-col items-start gap-1.5 min-w-0">
+                    <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         if (isReadOnly) return;
@@ -2187,7 +2230,7 @@ export default function ClientsPage() {
                           project_manager_name: client.project_manager_name || clientExt.project_manager_name || null,
                         });
                       }}
-                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#EAE5DA] hover:border-indigo-300 bg-white hover:bg-indigo-50/50 transition-all cursor-pointer shadow-2xs group/pm max-w-full"
+                      className="w-full max-w-[190px] h-7 px-2 rounded-lg border border-[#EAE5DA] hover:border-indigo-300 bg-white hover:bg-indigo-50/40 transition flex items-center gap-1.5 cursor-pointer text-left"
                       title="Click to Assign or Change Project Manager"
                     >
                       {(() => {
@@ -2200,32 +2243,33 @@ export default function ClientsPage() {
                           );
                           const initials = pmName.split(/\s+/).filter(Boolean).map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
                           return (
-                            <div className="flex items-center gap-2 min-w-0">
+                            <>
                               {pmMember?.avatar_url ? (
                                 <img
                                   src={pmMember.avatar_url}
                                   alt={pmName}
-                                  className="w-6 h-6 rounded-full object-cover shrink-0 border border-indigo-200 shadow-xs"
+                                  className="w-4.5 h-4.5 rounded-full object-cover shrink-0 border border-indigo-200"
                                 />
                               ) : (
-                                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[10px] font-black flex items-center justify-center shadow-xs shrink-0">
+                                <span className="w-4.5 h-4.5 rounded-full bg-indigo-600 text-white text-[8.5px] font-black flex items-center justify-center shrink-0">
                                   {initials}
                                 </span>
                               )}
-                              <span className="text-xs font-black text-slate-900 group-hover/pm:text-indigo-700 truncate max-w-[110px]">
-                                {pmName}
+                              <span className="text-[11px] font-bold text-slate-800 truncate">
+                                <span className="text-slate-400 font-semibold mr-1">PM:</span>{pmName}
                               </span>
-                            </div>
+                            </>
                           );
                         }
                         return (
-                          <div className="flex items-center gap-1.5 text-slate-400 group-hover/pm:text-indigo-600">
+                          <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500 truncate">
                             <UserPlus className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                            <span className="text-xs font-bold text-slate-600 group-hover/pm:text-indigo-600 whitespace-nowrap">+ Assign PM</span>
-                          </div>
+                            <span>+ Assign PM</span>
+                          </span>
                         );
                       })()}
-                    </div>
+                    </button>
+
                     {(() => {
                       const rawSp = String(
                         (fin as any)?.handled_by ||
@@ -2241,42 +2285,53 @@ export default function ClientsPage() {
                       const spMember = teamMembers.find((m: any) => m.name && m.name.toLowerCase().trim() === firstSp.toLowerCase());
                       const spInitials = firstSp.split(/\s+/).filter(Boolean).map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
                       return (
-                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-50/80 border border-purple-200/70 max-w-full" title={`Salesperson / Handled By: ${spName}`}>
+                        <div
+                          className="w-full max-w-[190px] h-7 px-2 rounded-lg bg-purple-50/70 border border-purple-200/70 flex items-center gap-1.5"
+                          title={`Salesperson / Handled By: ${spName}`}
+                        >
                           {spMember?.avatar_url ? (
-                            <img src={spMember.avatar_url} alt={firstSp} className="w-4 h-4 rounded-full object-cover shrink-0 border border-purple-200" />
+                            <img src={spMember.avatar_url} alt={firstSp} className="w-4.5 h-4.5 rounded-full object-cover shrink-0 border border-purple-200" />
                           ) : (
-                            <span className="w-4 h-4 rounded-full bg-purple-600 text-white text-[8px] font-black flex items-center justify-center shrink-0">
+                            <span className="w-4.5 h-4.5 rounded-full bg-purple-600 text-white text-[8.5px] font-black flex items-center justify-center shrink-0">
                               {spInitials}
                             </span>
                           )}
-                          <span className="text-[10px] font-bold text-purple-900 truncate max-w-[125px]">
-                            Sales: {spName}
+                          <span className="text-[11px] font-bold text-purple-900 truncate">
+                            <span className="text-purple-500 font-semibold mr-1">Sales:</span>{spName}
                           </span>
                         </div>
                       );
                     })()}
                   </div>
 
-                  {/* Col 10-12 (Span 3): Billing Summary + Status Dropdown + Arrow (Aligned Right) */}
-                  <div className="lg:col-span-3 flex items-center justify-between lg:justify-end gap-3.5 w-full pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                  {/* Col 10-12 (Span 3): Billing + Paid/Due Bar + Status + Delete + Open */}
+                  <div className="lg:col-span-3 flex items-center justify-between lg:justify-end gap-3 w-full pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
                     {hasFinanceAccess && (
-                      <div className="text-left lg:text-right space-y-0.5">
-                        <span className="font-mono font-black text-sm text-slate-900 block">
-                          ₹{totalPkg.toLocaleString('en-IN')}
-                        </span>
-                        <p className="text-[11px] font-bold">
+                      <div className="text-left lg:text-right min-w-[140px] flex-1 lg:flex-initial space-y-1">
+                        <div className="flex items-baseline justify-between lg:justify-end gap-2">
+                          <span className="font-mono font-black text-xs text-slate-900">
+                            ₹{totalPkg.toLocaleString('en-IN')}
+                          </span>
                           {isPaidFull ? (
-                            <span className="text-emerald-600 font-extrabold flex items-center gap-1 lg:justify-end">
-                              <Check className="w-3 h-3" /> Paid in Full
+                            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5">
+                              <Check className="w-3 h-3" /> Paid
                             </span>
                           ) : (
-                            <span>
-                              <span className="text-emerald-600 font-extrabold">Paid: ₹{paidAmt.toLocaleString('en-IN')}</span>
-                              <span className="text-stone-400 mx-1.5 font-bold">•</span>
-                              <span className="text-rose-600 font-extrabold">Due: ₹{dueAmount.toLocaleString('en-IN')}</span>
+                            <span className="text-[10px] font-bold whitespace-nowrap">
+                              <span className="text-emerald-600">₹{paidAmt.toLocaleString('en-IN')}</span>
+                              <span className="text-slate-300 mx-1">/</span>
+                              <span className="text-rose-600">Due ₹{dueAmount.toLocaleString('en-IN')}</span>
                             </span>
                           )}
-                        </p>
+                        </div>
+                        {totalPkg > 0 && (
+                          <div className="w-full h-1.5 rounded-full bg-rose-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                              style={{ width: `${Math.min(100, Math.round((paidAmt / totalPkg) * 100))}%` }}
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
 
