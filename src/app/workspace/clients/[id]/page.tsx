@@ -30,7 +30,8 @@ import {
   parseClientExtended, serializeClientExtended, sanitizeWhatsappLink, deriveSixDigitPin,
   type ClientExtendedData, type StudioCommentItem 
 } from '@/components/clients/client-insider-modal';
-import { fetchWorkspaceTeamMembers, isInHouseMember, getGroupedTeamMembers, type WorkspaceMemberOption } from '@/lib/team-helpers';
+import { fetchWorkspaceTeamMembers, isInHouseMember, getGroupedTeamMembers, getMemberInitials, type WorkspaceMemberOption } from '@/lib/team-helpers';
+import { ProjectManagerAssignModal } from '@/components/modals/ProjectManagerAssignModal';
 import PhoneInputWithCountry from '@/components/ui/PhoneInputWithCountry';
 import { extractFinancialsFromQuotation, normalizeSubEventTitle } from '@/lib/quotation-finance-sync';
 import type { 
@@ -391,6 +392,14 @@ export default function ClientWorkspaceDetailPage() {
   const [newClientTaskAssignee, setNewClientTaskAssignee] = useState('');
   const [newClientTaskDesc, setNewClientTaskDesc] = useState('');
   const [isSubmittingTask, setIsSubmittingTask] = useState(false);
+  const [customTaskCategories, setCustomTaskCategories] = useState<string[]>([]);
+  const [isAddingCustomCategory, setIsAddingCustomCategory] = useState(false);
+  const [newCustomCategoryName, setNewCustomCategoryName] = useState('');
+
+  // Overview: Salesperson ("Booked By") & PM Assign Modal state
+  const [salespersonId, setSalespersonId] = useState<string>('');
+  const [salespersonName, setSalespersonName] = useState<string>('');
+  const [showPmAssignModal, setShowPmAssignModal] = useState<boolean>(false);
 
   const formatDateTime = (dateStr?: string | null) => {
     if (!dateStr) return '';
@@ -2131,6 +2140,29 @@ export default function ClientWorkspaceDetailPage() {
       }
 
       const ext = parseClientExtended(foundClient);
+      const resolvedSpName = String(
+        (foundClient as any)?.custom_data?.salesperson_name ||
+        (foundClient as any)?.salesperson_name ||
+        (ext as any)?.salesperson_name ||
+        ''
+      ).trim();
+      const resolvedSpId = String(
+        (foundClient as any)?.custom_data?.salesperson_id ||
+        (foundClient as any)?.salesperson_id ||
+        (ext as any)?.salesperson_id ||
+        ''
+      ).trim();
+      setSalespersonName(resolvedSpName);
+      setSalespersonId(resolvedSpId);
+      if (typeof window !== 'undefined') {
+        try {
+          const rawCats = localStorage.getItem(`sc_task_custom_categories_${effectiveWsId}`);
+          if (rawCats) {
+            const parsedCats = JSON.parse(rawCats);
+            if (Array.isArray(parsedCats)) setCustomTaskCategories(parsedCats);
+          }
+        } catch (_) {}
+      }
 
       // Strict Granular RBAC Check: If ASSIGNED_VIEW or ASSIGNED_EDIT, restrict to PM only
       if (isAssignedOnly) {
@@ -3997,8 +4029,8 @@ export default function ClientWorkspaceDetailPage() {
             </div>
           </div>
 
-          {/* Right Action: [Status] -> [Project Manager] -> [History] -> [Share] */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 shrink-0">
+          {/* Right Action: [Status] -> [Salesperson] -> [Project Manager] -> [History] -> [Share] */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 shrink-0 flex-wrap">
             {/* 1. Status Dropdown */}
             <div className="flex items-center">
               <ClientStatusDropdown
@@ -4041,23 +4073,116 @@ export default function ClientWorkspaceDetailPage() {
               />
             </div>
 
-            {/* 2. Project Manager Unified Dropdown */}
-            <div className="min-w-[210px] max-w-[260px]">
+            {/* 2. Salesperson ("Booked By") Unified Dropdown */}
+            <div className="min-w-[190px] max-w-[240px]">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
+                <User className="w-3 h-3 text-amber-600" />
+                <span>Salesperson</span>
+              </div>
+              <UnifiedTeamAssignDropdown
+                selectedId={salespersonId}
+                selectedName={salespersonName}
+                teamMembers={teamMembers}
+                onSelect={async (mem) => {
+                  if (isReadOnly || !client) return;
+                  const nextSpId = mem.id || '';
+                  const nextSpName = mem.name || '';
+                  const prevSpName = salespersonName || 'Unassigned';
+                  setSalespersonId(nextSpId);
+                  setSalespersonName(nextSpName);
+
+                  const nextCustomData = {
+                    ...((client as any).custom_data || {}),
+                    salesperson_id: nextSpId || null,
+                    salesperson_name: nextSpName || null,
+                  };
+                  const updatedSnap = {
+                    ...client,
+                    custom_data: nextCustomData,
+                    salesperson_id: nextSpId,
+                    salesperson_name: nextSpName,
+                  };
+                  setClient(prev => prev ? { ...prev, ...updatedSnap } : null);
+                  syncClientBrowserCache(updatedSnap as any, activeWorkspace?.workspaceId || currentWsId);
+
+                  try {
+                    const { authFetchJson } = await import('@/lib/client-auth-fetch');
+                    await authFetchJson(`/api/workspace/clients/${encodeURIComponent(client.id)}?workspace_id=${encodeURIComponent(currentWsId || '')}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        clientUpdate: { custom_data: nextCustomData },
+                      }),
+                    });
+                    logClientAudit({
+                      clientId: client.id,
+                      workspaceId: currentWsId,
+                      actorName: userName || userEmail || 'Studio Member',
+                      actorEmail: userEmail,
+                      module: 'overview',
+                      actionType: 'ASSIGN',
+                      title: nextSpName ? `Salesperson assigned: ${nextSpName}` : 'Salesperson cleared',
+                      description: `Booked By / Salesperson updated from "${prevSpName}" to "${nextSpName || 'Unassigned'}".`,
+                      oldValue: prevSpName,
+                      newValue: nextSpName || 'Unassigned',
+                    });
+                  } catch (err) {
+                    console.error('Error saving salesperson:', err);
+                  }
+                }}
+                labelPrefix="Sales:"
+                placeholder={isReadOnly ? (salespersonName || 'No Salesperson') : 'Assign Salesperson...'}
+                searchPlaceholder="Search salesperson..."
+                disabled={isReadOnly}
+                variant="select-input"
+                allowClear
+              />
+            </div>
+
+            {/* 3. Project Manager Button (Opens Same Multi-Module Popup as Directory) */}
+            <div className="min-w-[200px] max-w-[250px]">
               <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1 flex items-center gap-1">
                 <Users className="w-3 h-3 text-amber-600" />
                 <span>Project Manager</span>
               </div>
-              <UnifiedTeamAssignDropdown
-                selectedId={resolvedPmValue}
-                selectedName={projectManagerName || extended.project_manager_name}
-                teamMembers={teamMembers}
-                onSelect={(mem) => !isReadOnly && handleQuickAssignPM(mem.id || '')}
-                labelPrefix="PM:"
-                placeholder={isReadOnly ? (projectManagerName || 'No PM Assigned') : 'Assign Project Manager...'}
-                searchPlaceholder="Search team member..."
-                disabled={isReadOnly}
-                variant="select-input"
-              />
+              {(() => {
+                const activePmName = projectManagerName || extended.project_manager_name || '';
+                const pmMember = teamMembers.find((m: any) =>
+                  (resolvedPmValue && m.id === resolvedPmValue) ||
+                  (activePmName && m.name?.toLowerCase().trim() === activePmName.toLowerCase().trim())
+                );
+                return (
+                  <button
+                    type="button"
+                    disabled={isReadOnly}
+                    onClick={() => !isReadOnly && setShowPmAssignModal(true)}
+                    className={`w-full h-[42px] px-3 rounded-2xl border border-[#EAE5DA] bg-white hover:bg-amber-50/40 hover:border-amber-300 transition flex items-center justify-between gap-2 text-left shadow-xs ${
+                      isReadOnly ? 'opacity-70 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {activePmName ? (
+                        <>
+                          {pmMember?.avatar_url ? (
+                            <img
+                              src={pmMember.avatar_url}
+                              alt={activePmName}
+                              className="w-6 h-6 rounded-full object-cover shrink-0 border border-amber-300"
+                            />
+                          ) : (
+                            <span className="w-6 h-6 rounded-full bg-gradient-to-br from-amber-500 to-amber-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
+                              {getMemberInitials(activePmName)}
+                            </span>
+                          )}
+                          <span className="text-xs font-black text-slate-900 truncate">{activePmName}</span>
+                        </>
+                      ) : (
+                        <span className="text-xs font-bold text-slate-400 truncate">Assign Project Manager...</span>
+                      )}
+                    </div>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                );
+              })()}
             </div>
 
             {/* 3. History Button & 4. Share Client Portal Button */}
@@ -4687,7 +4812,7 @@ export default function ClientWorkspaceDetailPage() {
                           </div>
 
                           <p className="text-xs text-slate-600 font-medium">
-                            Updated: {new Date(doc.updated_at || doc.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • Package Amount: <span className="font-black text-slate-900 font-mono">₹{totalAmt.toLocaleString('en-IN')}</span>
+                            Created / Updated: <span className="font-semibold text-slate-800">{formatDateTime(doc.updated_at || doc.created_at)}</span> • Package Amount: <span className="font-black text-slate-900 font-mono">₹{totalAmt.toLocaleString('en-IN')}</span>
                           </p>
                         </div>
                       </div>
@@ -4699,12 +4824,12 @@ export default function ClientWorkspaceDetailPage() {
                             <button
                               onClick={() => handleSetFinalQuotation(doc)}
                               disabled={settingFinalId === doc.template_id}
-                              className="px-3.5 py-2 text-xs font-black text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-sm active:scale-95"
+                              className="px-3.5 py-2 text-xs font-black text-slate-800 bg-[#FAF8F5] hover:bg-amber-50 border border-[#D8D0C2] hover:border-amber-400 rounded-xl transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
                             >
                               {settingFinalId === doc.template_id ? (
-                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-600" />
                               ) : (
-                                <Crown className="w-3.5 h-3.5 text-amber-200" />
+                                <Crown className="w-3.5 h-3.5 text-amber-600" />
                               )}
                               Finalize Quotation
                             </button>
@@ -5577,8 +5702,8 @@ export default function ClientWorkspaceDetailPage() {
                   )}
                 </div>
 
-                {/* ── BOX-WISE GRID OF ALL MOODBOARDS ── */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
+                {/* ── MINIMALIST MOODBOARD CARDS GRID ── */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {moodboards.map((mb) => {
                     const isSelected = currentMoodboard && mb.id === currentMoodboard.id;
                     const mbProgress = computeMoodboardProgress(mb);
@@ -5589,13 +5714,13 @@ export default function ClientWorkspaceDetailPage() {
                     const statusBadgeStyle = (() => {
                       switch (String(statusStr).toUpperCase()) {
                         case 'APPROVED':
-                          return 'bg-emerald-100 text-emerald-800 border-emerald-300';
-                        case 'SUBMITTED':
                           return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                        case 'SUBMITTED':
+                          return 'bg-teal-50 text-teal-700 border-teal-200';
                         case 'IN_REVIEW':
-                          return 'bg-blue-100 text-blue-800 border-blue-300';
+                          return 'bg-blue-50 text-blue-700 border-blue-200';
                         default:
-                          return 'bg-amber-100 text-amber-900 border-amber-200';
+                          return 'bg-stone-100 text-stone-700 border-stone-200';
                       }
                     })();
 
@@ -5603,54 +5728,36 @@ export default function ClientWorkspaceDetailPage() {
                       <div
                         key={mb.id}
                         onClick={() => setSelectedMoodboardId(mb.id)}
-                        className={`p-5 rounded-3xl border transition-all cursor-pointer flex flex-col justify-between space-y-4 ${
+                        className={`p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${
                           isSelected
-                            ? 'bg-gradient-to-br from-amber-50/90 via-[#FFFDF9] to-amber-50/40 border-amber-400 ring-2 ring-amber-400/50 shadow-md'
-                            : 'bg-[#FFFDF9] border-[#EAE5DA] hover:border-amber-300 hover:shadow-xs'
+                            ? 'bg-[#FFFDF9] border-amber-400 ring-2 ring-amber-400/30 shadow-sm'
+                            : 'bg-[#FFFDF9] border-[#EAE5DA] hover:border-amber-300 hover:shadow-2xs'
                         }`}
                       >
-                        {/* Top: Event Type & Status & Active Pill */}
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 border border-amber-500/20 text-amber-900">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
                               {mb.event_type || 'Shoot Vision'}
                             </span>
-
-                            <div className="flex items-center gap-1.5">
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${statusBadgeStyle}`}>
-                                {statusStr}
-                              </span>
-                              {isSelected && (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-amber-500 text-white shadow-2xs">
-                                  ACTIVE
-                                </span>
-                              )}
-                            </div>
+                            <h4 className="text-sm font-black text-slate-900 truncate mt-0.5">
+                              {mbTitle}
+                            </h4>
                           </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border shrink-0 ${statusBadgeStyle}`}>
+                            {statusStr}
+                          </span>
+                        </div>
 
-                          {/* Title */}
-                          <h4 className="text-sm font-black text-slate-900 line-clamp-1">
-                            {mbTitle}
-                          </h4>
-
-                          {/* Created Date & Time */}
-                          <div className="text-[11px] text-slate-500 font-medium flex items-center gap-1.5">
-                            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                            <span>Created: <strong className="text-slate-700 font-semibold">{formatDateTime(mb.created_at)}</strong></span>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500">
+                            <span>{formatDateTime(mb.created_at)}</span>
+                            <span className="font-black text-slate-700">{mbProgress}%</span>
                           </div>
-
-                          {/* Prep Progress */}
-                          <div className="pt-1">
-                            <div className="flex justify-between text-[10px] font-bold text-slate-600 mb-1">
-                              <span>Prep Progress</span>
-                              <span className="font-mono text-amber-800 font-black">{mbProgress}%</span>
-                            </div>
-                            <div className="w-full h-1.5 bg-amber-100 rounded-full overflow-hidden border border-amber-200">
-                              <div
-                                className="h-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-300"
-                                style={{ width: `${mbProgress}%` }}
-                              />
-                            </div>
+                          <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-amber-400 transition-all duration-300"
+                              style={{ width: `${mbProgress}%` }}
+                            />
                           </div>
                         </div>
 
@@ -7409,22 +7516,66 @@ export default function ClientWorkspaceDetailPage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">Category</label>
-                    <select
-                      value={newClientTaskCategory}
-                      onChange={(e) => setNewClientTaskCategory(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-white border border-[#EAE5DA] rounded-xl font-bold text-slate-800 outline-none"
-                    >
-                      <option value="QUOTATION">Quotation</option>
-                      <option value="SHOOT_EVENTS">Shoot & Events</option>
-                      <option value="POST_PRODUCTION">Post-Production</option>
-                      <option value="VIDEO_REVIEW">Video Review</option>
-                      <option value="STUDIO_STORAGE">Studio Storage</option>
-                      <option value="FINANCE">Finance</option>
-                      <option value="CLIENT_SERVICING">Client Servicing</option>
-                      <option value="DELIVERABLES">Deliverables</option>
-                      <option value="GENERAL">General Task</option>
-                    </select>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700 block">Category</label>
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingCustomCategory(prev => !prev)}
+                        className="text-[10px] font-black text-amber-700 hover:text-amber-800 cursor-pointer"
+                      >
+                        {isAddingCustomCategory ? 'Cancel' : '+ Custom'}
+                      </button>
+                    </div>
+                    {isAddingCustomCategory ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={newCustomCategoryName}
+                          onChange={(e) => setNewCustomCategoryName(e.target.value)}
+                          placeholder="Custom category..."
+                          className="w-full px-2.5 py-2 bg-white border border-amber-300 rounded-xl font-bold text-slate-800 text-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = newCustomCategoryName.trim();
+                            if (!clean) return;
+                            const updated = Array.from(new Set([...customTaskCategories, clean]));
+                            setCustomTaskCategories(updated);
+                            setNewClientTaskCategory(clean);
+                            setNewCustomCategoryName('');
+                            setIsAddingCustomCategory(false);
+                            if (typeof window !== 'undefined') {
+                              try {
+                                localStorage.setItem(`sc_task_custom_categories_${currentWsId || activeWorkspace?.workspaceId || ''}`, JSON.stringify(updated));
+                              } catch (_) {}
+                            }
+                          }}
+                          className="px-2.5 py-2 bg-amber-400 hover:bg-amber-500 text-slate-900 font-black rounded-xl text-xs cursor-pointer shrink-0"
+                        >
+                          Add
+                        </button>
+                      </div>
+                    ) : (
+                      <select
+                        value={newClientTaskCategory}
+                        onChange={(e) => setNewClientTaskCategory(e.target.value)}
+                        className="w-full px-3 py-2.5 bg-white border border-[#EAE5DA] rounded-xl font-bold text-slate-800 outline-none"
+                      >
+                        <option value="QUOTATION">Quotation</option>
+                        <option value="SHOOT_EVENTS">Shoot & Events</option>
+                        <option value="POST_PRODUCTION">Post-Production</option>
+                        <option value="VIDEO_REVIEW">Video Review</option>
+                        <option value="STUDIO_STORAGE">Studio Storage</option>
+                        <option value="FINANCE">Finance</option>
+                        <option value="CLIENT_SERVICING">Client Servicing</option>
+                        <option value="DELIVERABLES">Deliverables</option>
+                        <option value="GENERAL">General Task</option>
+                        {customTaskCategories.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div>
@@ -7542,6 +7693,58 @@ export default function ClientWorkspaceDetailPage() {
         clientId={client?.id || clientIdOrCode}
         clientName={client?.name || 'Client'}
       />
+
+      {/* Project Manager Multi-Module Assign Modal (Same as Outside Client Directory) */}
+      {showPmAssignModal && client && (
+        <ProjectManagerAssignModal
+          isOpen={showPmAssignModal}
+          onClose={() => setShowPmAssignModal(false)}
+          client={{
+            ...client,
+            project_manager_id: projectManagerId || extended.project_manager_id || null,
+            project_manager_name: projectManagerName || extended.project_manager_name || null,
+          } as any}
+          teamMembers={teamMembers.map((m: any) => ({
+            id: m.id,
+            name: m.name,
+            email: m.email || '',
+            phone: m.phone_number || m.phone || '',
+            role: m.primary_role || m.role || '',
+            primary_type: m.primary_type,
+            member_types: m.member_types,
+            avatar_url: m.avatar_url || '',
+            auth_user_id: m.auth_user_id,
+          }))}
+          onAssigned={(pmData) => {
+            const matched = teamMembers.find((m: any) =>
+              (pmData.memberId && m.id === pmData.memberId) ||
+              (pmData.memberName && m.name?.toLowerCase().trim() === pmData.memberName.toLowerCase().trim())
+            );
+            const nextId = pmData.memberId || '';
+            const nextName = pmData.memberName || '';
+            const nextEmail = matched?.email || '';
+            const nextPhone = matched?.phone_number || (matched as any)?.phone || '';
+            setProjectManagerId(nextId);
+            setProjectManagerName(nextName);
+            setProjectManagerEmail(nextEmail);
+            setProjectManagerPhone(nextPhone);
+            setExtended(prev => ({
+              ...prev,
+              project_manager_id: nextId,
+              project_manager_name: nextName,
+              project_manager_email: nextEmail,
+              project_manager_phone: nextPhone,
+            }));
+            setClient(prev => prev ? {
+              ...prev,
+              project_manager_id: nextId || undefined,
+              project_manager_name: nextName || undefined,
+              project_manager_email: nextEmail || undefined,
+              project_manager_phone: nextPhone || undefined,
+            } : null);
+          }}
+        />
+      )}
 
     </div>
   );

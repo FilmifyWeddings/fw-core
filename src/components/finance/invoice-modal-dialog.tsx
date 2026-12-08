@@ -88,6 +88,7 @@ export function InvoiceModalDialog({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
+  const [customQrAmount, setCustomQrAmount] = useState('');
   const qrFileInputRef = useRef<HTMLInputElement | null>(null);
   const logoFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -252,15 +253,58 @@ export function InvoiceModalDialog({
     }
   };
 
-  // Handle QR image file upload to Supabase Storage under User ID
-  const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // Compress QR image to crisp KB-sized WebP/PNG before uploading to Backblaze B2
+  const compressQrToKb = async (file: File): Promise<File> => {
+    return new Promise((resolve) => {
+      const img = new window.Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const maxDim = 800;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(file);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) return resolve(file);
+            const compressed = new File([blob], `invoice_qr_${Date.now()}.webp`, { type: 'image/webp' });
+            resolve(compressed.size < file.size ? compressed : file);
+          },
+          'image/webp',
+          0.86
+        );
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(file);
+      };
+      img.src = url;
+    });
+  };
 
-    if (file.size > 5 * 1024 * 1024) {
-      alert('QR Image file is too large (max 5MB)');
+  // Handle QR image file upload compressed to KB on Backblaze B2 (with Supabase fallback)
+  const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    if (rawFile.size > 10 * 1024 * 1024) {
+      alert('QR Image file is too large (max 10MB)');
       return;
     }
+
+    const file = await compressQrToKb(rawFile);
 
     // Set immediate preview
     const previewUrl = URL.createObjectURL(file);
@@ -268,10 +312,29 @@ export function InvoiceModalDialog({
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
       const userId = session?.user?.id || 'default_user';
-      const ext = file.name.split('.').pop() || 'png';
-      const filePath = `qr_codes/${userId}/invoice_qr_${Date.now()}.${ext}`;
 
+      // 1. Upload compressed KB file to Backblaze B2 via /api/upload/moodboard
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('folder', 'invoice-qr');
+      const b2Res = await fetch('/api/upload/moodboard', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: formData,
+      });
+      if (b2Res.ok) {
+        const b2Json = await b2Res.json();
+        if (b2Json?.url) {
+          setConfig(prev => ({ ...prev, qrCodeImageUrl: b2Json.url }));
+          return;
+        }
+      }
+
+      // 2. Fallback to Supabase Storage if Backblaze is unconfigured
+      const ext = file.name.split('.').pop() || 'webp';
+      const filePath = `qr_codes/${userId}/invoice_qr_${Date.now()}.${ext}`;
       const { error: uploadError } = await supabase.storage
         .from('workspace-assets')
         .upload(filePath, file, { upsert: true });
@@ -283,7 +346,7 @@ export function InvoiceModalDialog({
         setConfig(prev => ({ ...prev, qrCodeImageUrl: publicUrl }));
       }
     } catch (uploadErr) {
-      console.warn('[Supabase QR Upload Notice]:', uploadErr);
+      console.warn('[QR Upload Notice]:', uploadErr);
     }
   };
 
@@ -366,10 +429,33 @@ export function InvoiceModalDialog({
   const activeBoxBg = activeThemeObj?.boxBgColor || '#FAF7F2';
   const activeBorder = activeThemeObj?.borderColor || '#EDE4D5';
 
-  // Dynamic UPI URL if no custom QR image uploaded
+  // Dynamic UPI URL if no custom QR image uploaded (omit &am= by default so payer enters custom amount)
+  const numericCustomQrAmt = Number(customQrAmount);
+  const hasCustomQrAmt = !isNaN(numericCustomQrAmt) && numericCustomQrAmt > 0;
   const upiPayUrl = config.upiId && financeRecord.pending_amount > 0
-    ? `upi://pay?pa=${config.upiId}&pn=${encodeURIComponent(config.companyName)}&am=${financeRecord.pending_amount}&cu=INR&tn=Invoice_${invoiceNumber}`
+    ? `upi://pay?pa=${config.upiId}&pn=${encodeURIComponent(config.companyName)}${hasCustomQrAmt ? `&am=${numericCustomQrAmt}` : ''}&cu=INR&tn=Invoice_${invoiceNumber}`
     : '';
+
+  const handleShareWhatsApp = async () => {
+    if (!client || !financeRecord) return;
+    await handleDownloadPdf();
+    const cleanPhone = String(client.phone || '').replace(/\D/g, '');
+    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const msg = `✨ Hello *${client.name}*,\n\nWarm greetings from *${config.companyName}*! 📸\n\nPlease find your Invoice (*${invoiceNumber}*) for your upcoming event (*${client.event_type || 'Wedding & Events'}*).\n\n💰 *Total Package:* ₹${financeRecord.final_total_amount.toLocaleString('en-IN')}\n✅ *Amount Paid:* ₹${financeRecord.received_amount.toLocaleString('en-IN')}\n⏳ *Balance Due:* ₹${financeRecord.pending_amount.toLocaleString('en-IN')}\n\n📎 We have downloaded the PDF invoice — please attach it right here while sending.\nThank you for choosing *${config.companyName}*! 💛`;
+    const url = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareMail = async () => {
+    if (!client || !financeRecord) return;
+    await handleDownloadPdf();
+    const subject = `Invoice ${invoiceNumber} — ${client.name} | ${config.companyName}`;
+    const body = `Dear ${client.name},\n\nWarm greetings from ${config.companyName}!\n\nPlease find attached your Invoice (${invoiceNumber}) for ${client.event_type || 'your upcoming event'}.\n\nInvoice Summary:\n• Total Package: ₹${financeRecord.final_total_amount.toLocaleString('en-IN')}\n• Amount Received: ₹${financeRecord.received_amount.toLocaleString('en-IN')}\n• Balance Due: ₹${financeRecord.pending_amount.toLocaleString('en-IN')}\n\nNote: Your Invoice PDF has just been downloaded — please attach it to this email before sending.\n\nWarm regards,\n${config.companyName}\n${config.phone || ''}`;
+    const to = client.email ? encodeURIComponent(client.email) : '';
+    window.location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
 
   const dynamicUpiQrUrl = upiPayUrl
     ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiPayUrl)}`
@@ -387,7 +473,18 @@ export function InvoiceModalDialog({
           className="bg-[#FFFDF9] rounded-3xl max-w-4xl w-full border border-[#EBE3D5] shadow-2xl overflow-hidden my-auto flex flex-col max-h-[94vh]"
         >
           {/* ── TOP CONTROL BAR ── */}
-          <div className="p-4 sm:p-5 bg-gradient-to-r from-[#FFFDF9] via-[#FAF6ED] to-[#FFFDF9] border-b border-[#EFE8DA] flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
+          <div className="relative p-4 sm:p-5 pr-12 bg-gradient-to-r from-[#FFFDF9] via-[#FAF6ED] to-[#FFFDF9] border-b border-[#EFE8DA] flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
+            {/* Close Button Pinned Top-Right Corner */}
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close"
+              aria-label="Close Invoice Preview"
+              className="absolute top-3.5 right-3.5 p-2 text-[#7A6950] hover:text-rose-600 hover:bg-rose-50 rounded-xl transition cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
             <div className="flex items-center gap-3">
               <div 
                 className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shadow-sm"
@@ -402,7 +499,7 @@ export function InvoiceModalDialog({
             </div>
 
             {/* View & Action Buttons */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
               {/* Tab Toggle: Preview / Settings */}
               {!isReadOnly && (
                 <div className="p-1 bg-[#F5EEDC] border border-[#E5DAC4] rounded-xl flex items-center gap-1">
@@ -433,36 +530,54 @@ export function InvoiceModalDialog({
                 </div>
               )}
 
-              {/* Download PDF Button */}
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                disabled={exportingPdf}
-                className="px-3.5 py-2 text-xs font-bold text-white bg-[#1E7E45] hover:bg-[#166536] active:scale-95 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                title="Download High-Resolution A4 PDF"
-              >
-                <Download className={`w-3.5 h-3.5 ${exportingPdf ? 'animate-bounce' : ''}`} />
-                <span>{exportingPdf ? (exportProgress || 'Exporting...') : 'Download PDF'}</span>
-              </button>
-
               {/* Print Button */}
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="hidden sm:flex px-3.5 py-2 text-xs font-bold text-[#503E1A] bg-[#FAF3E0] hover:bg-[#F5EBD0] border border-[#E3D3AC] active:scale-95 rounded-xl shadow-2xs transition items-center gap-1.5 cursor-pointer"
+                className="hidden sm:flex px-3 py-2 text-xs font-bold text-[#503E1A] bg-[#FAF3E0] hover:bg-[#F5EBD0] border border-[#E3D3AC] active:scale-95 rounded-xl shadow-2xs transition items-center gap-1.5 cursor-pointer"
                 title="Print Document"
               >
                 <Printer className="w-3.5 h-3.5 text-[#8C6D28]" />
                 Print
               </button>
 
-              {/* Close Button */}
+              {/* Download PDF Button */}
               <button
                 type="button"
-                onClick={onClose}
-                className="p-2 text-[#7A6950] hover:text-[#221B10] hover:bg-[#F5EEDC] rounded-xl transition cursor-pointer"
+                onClick={handleDownloadPdf}
+                disabled={exportingPdf}
+                className="px-3 py-2 text-xs font-bold text-white bg-[#1E7E45] hover:bg-[#166536] active:scale-95 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Download High-Resolution A4 PDF"
               >
-                <X className="w-5 h-5" />
+                <Download className={`w-3.5 h-3.5 ${exportingPdf ? 'animate-bounce' : ''}`} />
+                <span>{exportingPdf ? (exportProgress || 'Exporting...') : 'Download PDF'}</span>
+              </button>
+
+              {/* Share to WhatsApp Button (Original WhatsApp Icon) */}
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                disabled={exportingPdf}
+                title="Share Invoice PDF on WhatsApp"
+                className="px-3 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 active:scale-95 rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 32 32" fill="none">
+                  <path d="M16 3C8.82 3 3 8.82 3 16C3 18.49 3.71 20.89 5.04 22.97L3.15 28.85L9.22 27.01C11.23 28.21 13.56 28.9 16 28.9C23.18 28.9 29 23.08 29 15.9C29 8.72 23.18 3 16 3Z" fill="#25D366"/>
+                  <path d="M22.27 19.33C21.93 19.16 20.25 18.34 19.93 18.22C19.62 18.11 19.39 18.05 19.16 18.39C18.93 18.74 18.27 19.5 18.07 19.73C17.87 19.96 17.67 19.99 17.33 19.82C16.99 19.65 15.89 19.29 14.59 18.13C13.58 17.23 12.9 16.12 12.7 15.77C12.5 15.43 12.68 15.24 12.85 15.07C13 14.92 13.19 14.67 13.36 14.47C13.53 14.27 13.59 14.13 13.7 13.9C13.82 13.67 13.76 13.47 13.67 13.3C13.59 13.13 12.9 11.45 12.62 10.77C12.34 10.11 12.06 10.2 11.85 10.19L11.19 10.18C10.96 10.18 10.59 10.27 10.28 10.61C9.97 10.95 9.08 11.78 9.08 13.46C9.08 15.14 10.31 16.77 10.48 16.99C10.65 17.22 12.89 20.67 16.32 22.15C17.13 22.5 17.77 22.71 18.27 22.87C19.09 23.13 19.83 23.09 20.42 23C21.08 22.9 22.44 22.17 22.73 21.37C23.01 20.57 23.01 19.89 22.93 19.75C22.84 19.61 22.61 19.5 22.27 19.33Z" fill="white"/>
+                </svg>
+                <span>Share WhatsApp</span>
+              </button>
+
+              {/* Share to Mail Button */}
+              <button
+                type="button"
+                onClick={handleShareMail}
+                disabled={exportingPdf}
+                title="Share Invoice PDF via Email"
+                className="px-3 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 active:scale-95 rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Mail className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                <span>Share Mail</span>
               </button>
             </div>
           </div>
@@ -719,6 +834,16 @@ export function InvoiceModalDialog({
                           <span className="text-[9px] font-extrabold uppercase tracking-wider" style={{ color: activeAccentColor }}>
                             Scan to Pay via Any UPI App
                           </span>
+                          {!config.qrCodeImageUrl && !isReadOnly && (
+                            <input
+                              type="number"
+                              min="0"
+                              value={customQrAmount}
+                              onChange={(e) => setCustomQrAmount(e.target.value)}
+                              placeholder="Custom ₹ (optional)"
+                              className="print:hidden w-32 px-2 py-1 text-[10px] font-bold text-center bg-white border border-[#E3D3AC] rounded-lg text-slate-800 focus:outline-none focus:border-amber-500"
+                            />
+                          )}
                         </div>
                       )}
                     </div>

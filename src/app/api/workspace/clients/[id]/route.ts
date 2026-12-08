@@ -87,9 +87,21 @@ export async function GET(
       fwProjectOrParts.push(`lead_id.eq.${initialLeadId}`);
     }
     if (foundClient.name && String(foundClient.name).trim()) {
-      const escapedName = String(foundClient.name).trim().replace(/[,%()]/g, ' ');
+      const rawName = String(foundClient.name).trim();
+      const escapedName = rawName.replace(/[,%()]/g, ' ').trim();
       if (escapedName) {
         fwProjectOrParts.push(`client_name.ilike.%${escapedName}%`);
+        if (escapedName.includes('&')) {
+          const andName = escapedName.replace(/&/g, 'and').replace(/\s+/g, ' ').trim();
+          fwProjectOrParts.push(`client_name.ilike.%${andName}%`);
+        } else if (/\band\b/i.test(escapedName)) {
+          const ampName = escapedName.replace(/\band\b/gi, '&').replace(/\s+/g, ' ').trim();
+          fwProjectOrParts.push(`client_name.ilike.%${ampName}%`);
+        }
+        const firstToken = escapedName.split(/[\s&]+/).filter(Boolean)[0];
+        if (firstToken && firstToken.length >= 3) {
+          fwProjectOrParts.push(`client_name.ilike.%${firstToken}%`);
+        }
       }
     }
 
@@ -168,7 +180,7 @@ export async function GET(
           )
         `)
         .or(fwProjectOrParts.join(','))
-        .neq('status', 'trash')
+        .or('status.is.null,status.neq.trash')
         .order('created_at', { ascending: false }),
 
       // J. Workspace Crew Roles (short codes for crew badges)
@@ -356,9 +368,30 @@ export async function GET(
       }
     });
 
-    const mappedTeamMembers = Array.from(combinedMembersMap.values()).sort((a, b) =>
-      String(a.name || '').localeCompare(String(b.name || ''))
+    const rawTeamMembersList = Array.from(combinedMembersMap.values());
+    const teamEmails = Array.from(
+      new Set(rawTeamMembersList.map((m: any) => String(m.email || '').trim().toLowerCase()).filter(Boolean))
     );
+    const portalAvatarMap = new Map<string, string>();
+    if (teamEmails.length > 0) {
+      const { data: profilesData } = await supabaseAdmin
+        .from('profiles')
+        .select('email, avatar_url, logo_url')
+        .in('email', teamEmails);
+      (profilesData || []).forEach((p: any) => {
+        const em = String(p.email || '').trim().toLowerCase();
+        const pic = p.avatar_url || p.logo_url || '';
+        if (em && pic) portalAvatarMap.set(em, pic);
+      });
+    }
+
+    const mappedTeamMembers = rawTeamMembersList
+      .map((m: any) => {
+        const em = String(m.email || '').trim().toLowerCase();
+        const portalPic = em ? portalAvatarMap.get(em) : undefined;
+        return portalPic ? { ...m, avatar_url: portalPic } : m;
+      })
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 
     // 8. Pick Best Matching fw_projects Record & Hydrate Sub-Events / Assignments
     const clientNameNorm = normalizeNameKey(foundClient.name);
@@ -371,12 +404,12 @@ export async function GET(
 
     const scoreProject = (p: any): number => {
       let score = 0;
+      const subs = Array.isArray(p.fw_sub_events) ? p.fw_sub_events : [];
+      if (subs.length > 0) score += 2000;
       if (p.client_id === foundClient.id) score += 1000;
       if (resolvedLeadId && p.lead_id === resolvedLeadId) score += 500;
       if (clientNameNorm && normalizeNameKey(p.client_name) === clientNameNorm) score += 200;
       if (p.user_id === clientWsId || p.user_id === effectiveWsId) score += 100;
-      const subs = Array.isArray(p.fw_sub_events) ? p.fw_sub_events : [];
-      if (subs.length > 0) score += 50;
       subs.forEach((se: any) => {
         score += (Array.isArray(se.fw_assignments) ? se.fw_assignments.length : 0) * 10;
         score += (Array.isArray(se.roles) ? se.roles.length : 0) * 5;
@@ -511,12 +544,23 @@ export async function GET(
         ? crewRolesRes.data
         : DEFAULT_CREW_ROLES;
 
+    const rawLeadOwner = String(
+      (resolvedLeadRow as any)?.raw_payload?.lead_owner ||
+      (resolvedLeadRow as any)?.assigned_to ||
+      ''
+    ).trim();
+    const cleanLeadOwner = ['unassigned', 'none', 'null', 'undefined', ''].includes(rawLeadOwner.toLowerCase())
+      ? ''
+      : rawLeadOwner;
+
     return NextResponse.json({
       success: true,
       client: {
         ...foundClient,
         lead_id: foundClient.lead_id || resolvedLeadId || null,
         linkedLeadId: resolvedLeadId || foundClient.lead_id || null,
+        salesperson_name: (foundClient as any)?.custom_data?.salesperson_name || (foundClient as any)?.salesperson_name || cleanLeadOwner || '',
+        salesperson_id: (foundClient as any)?.custom_data?.salesperson_id || (foundClient as any)?.salesperson_id || '',
       },
       quotationDocs,
       fwProject: hydratedFwProject,

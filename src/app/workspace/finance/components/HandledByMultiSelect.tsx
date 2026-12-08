@@ -226,18 +226,22 @@ export function HandledByMultiSelect({
     );
   }, [combinedMembers, searchQuery]);
 
-  // Tagged separation: IN-HOUSE TEAM vs FREELANCERS & EXTERNAL VENDORS
-  const { inHouseFinance, freelancerFinance } = useMemo(() => {
+  // Tagged separation: IN-HOUSE TEAM vs FREELANCERS vs PARTNERS / VENDORS
+  const { inHouseFinance, freelancerFinance, vendorFinance } = useMemo(() => {
     const inHouse: FinanceTeamMember[] = [];
     const freelancers: FinanceTeamMember[] = [];
+    const vendors: FinanceTeamMember[] = [];
     filteredMembers.forEach(m => {
-      if (m.isOwner || m.member_type === 'IN_HOUSE' || !m.member_type) {
+      const mType = String(m.member_type || '').toUpperCase();
+      if (m.isOwner || mType === 'IN_HOUSE' || mType === 'INHOUSE' || mType === 'STAFF' || !mType) {
         inHouse.push(m);
+      } else if (mType.includes('VENDOR') || mType.includes('PARTNER') || mType.includes('LAB')) {
+        vendors.push(m);
       } else {
         freelancers.push(m);
       }
     });
-    return { inHouseFinance: inHouse, freelancerFinance: freelancers };
+    return { inHouseFinance: inHouse, freelancerFinance: freelancers, vendorFinance: vendors };
   }, [filteredMembers]);
 
   const toggleMember = (name: string) => {
@@ -287,22 +291,35 @@ export function HandledByMultiSelect({
       >
         <UserCheck className="w-3.5 h-3.5 text-purple-600 shrink-0" />
         <span className="text-[11px] font-semibold text-slate-500 shrink-0">Handled by:</span>
-        <div className="flex items-center gap-1 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           {selectedMembers.length === 0 ? (
-            <span className="text-slate-400 font-semibold italic text-[11px]">Unassigned</span>
-          ) : selectedMembers.length === 1 ? (
-            <span className="text-purple-800 font-extrabold text-[11px] truncate max-w-[140px] sm:max-w-[200px]">
-              {selectedMembers[0]}
-            </span>
-          ) : selectedMembers.length === 2 ? (
-            <span className="text-purple-800 font-extrabold text-[11px] truncate max-w-[180px] sm:max-w-[240px]">
-              {selectedMembers.join(', ')}
-            </span>
-          ) : (
-            <span className="text-purple-800 font-extrabold text-[11px] truncate max-w-[200px]">
-              {selectedMembers[0]} <span className="text-purple-600 font-black">+{selectedMembers.length - 1} more</span>
-            </span>
-          )}
+            <span className="text-rose-600 font-bold text-[11px]">Unassigned</span>
+          ) : (() => {
+            const firstMember = combinedMembers.find(m => m.name.toLowerCase() === selectedMembers[0].toLowerCase());
+            const firstInitials = selectedMembers[0].split(/\s+/).filter(Boolean).map(p => p[0]).join('').slice(0, 2).toUpperCase();
+            return (
+              <span className="inline-flex items-center gap-1.5">
+                {firstMember?.avatar_url ? (
+                  <img
+                    src={firstMember.avatar_url}
+                    alt={selectedMembers[0]}
+                    className="w-4.5 h-4.5 rounded-full object-cover shrink-0 border border-purple-200"
+                  />
+                ) : (
+                  <span className="w-4.5 h-4.5 rounded-full bg-purple-600 text-white text-[9px] font-black inline-flex items-center justify-center shrink-0">
+                    {firstInitials || 'TM'}
+                  </span>
+                )}
+                <span className="text-purple-800 font-extrabold text-[11px] truncate max-w-[140px] sm:max-w-[200px]">
+                  {selectedMembers.length === 1
+                    ? selectedMembers[0]
+                    : selectedMembers.length === 2
+                      ? selectedMembers.join(', ')
+                      : `${selectedMembers[0]} +${selectedMembers.length - 1} more`}
+                </span>
+              </span>
+            );
+          })()}
         </div>
         <ChevronDown className={`w-3.5 h-3.5 text-amber-800 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
       </button>
@@ -378,32 +395,32 @@ export function HandledByMultiSelect({
 
             {/* 3. Scrollable List of Members */}
             <div className="max-h-60 overflow-y-auto divide-y divide-amber-50/70 py-1">
-              {/* Option: Unassigned */}
+              {/* Option: Unassigned (Red Highlighted) */}
               <div
                 onClick={selectUnassigned}
                 className={`px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
                   selectedMembers.length === 0
-                    ? 'bg-amber-100/60'
-                    : 'hover:bg-amber-50/50'
+                    ? 'bg-rose-50 border-y border-rose-200/80'
+                    : 'hover:bg-rose-50/50'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-7 h-7 rounded-full bg-slate-100 text-slate-500 font-black text-[11px] flex items-center justify-center shrink-0 border border-slate-200">
+                  <div className="w-7 h-7 rounded-full bg-rose-100 text-rose-600 font-black text-[11px] flex items-center justify-center shrink-0 border border-rose-200">
                     <UserX className="w-3.5 h-3.5" />
                   </div>
                   <div>
-                    <span className="text-xs font-black text-slate-700 block">
+                    <span className="text-xs font-black text-rose-600 block">
                       Unassigned
                     </span>
-                    <span className="text-[10px] font-semibold text-slate-400 block">
+                    <span className="text-[10px] font-semibold text-rose-400 block">
                       Clear current assignment
                     </span>
                   </div>
                 </div>
                 <div className={`w-4 h-4 rounded-md flex items-center justify-center border transition-all shrink-0 ${
                   selectedMembers.length === 0
-                    ? 'bg-amber-600 border-amber-600 text-white shadow-2xs'
-                    : 'border-slate-300 bg-white hover:border-amber-400'
+                    ? 'bg-rose-600 border-rose-600 text-white shadow-2xs'
+                    : 'border-rose-300 bg-white hover:border-rose-400'
                 }`}>
                   {selectedMembers.length === 0 && <Check className="w-3 h-3 stroke-[3]" />}
                 </div>
@@ -511,13 +528,13 @@ export function HandledByMultiSelect({
                 </div>
               )}
 
-              {/* TAG 2: FREELANCERS & EXTERNAL VENDORS */}
+              {/* TAG 2: FREELANCERS */}
               {freelancerFinance.length > 0 && (
                 <div>
                   <div className="px-3 py-1 bg-amber-50/80 border-y border-amber-100/80 flex items-center justify-between text-[10px] font-black tracking-wider uppercase text-amber-900">
                     <span className="flex items-center gap-1.5">
                       <Users className="w-3 h-3 text-amber-600" />
-                      FREELANCERS & EXTERNAL VENDORS
+                      FREELANCERS
                     </span>
                     <span className="text-[9px] font-bold bg-white text-amber-700 border border-amber-200 px-1.5 py-0.2 rounded-full">
                       {freelancerFinance.length}
@@ -560,6 +577,67 @@ export function HandledByMultiSelect({
                         </div>
 
                         {/* 3D Checkbox */}
+                        <div className={`w-4 h-4 rounded-md flex items-center justify-center border transition-all shrink-0 ${
+                          isSelected
+                            ? 'bg-amber-600 border-amber-600 text-white shadow-2xs'
+                            : 'border-slate-300 bg-white hover:border-amber-400'
+                        }`}>
+                          {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* TAG 3: PARTNERS & VENDORS */}
+              {vendorFinance.length > 0 && (
+                <div>
+                  <div className="px-3 py-1 bg-indigo-50/80 border-y border-indigo-100/80 flex items-center justify-between text-[10px] font-black tracking-wider uppercase text-indigo-900">
+                    <span className="flex items-center gap-1.5">
+                      <Users className="w-3 h-3 text-indigo-600" />
+                      PARTNERS & VENDORS
+                    </span>
+                    <span className="text-[9px] font-bold bg-white text-indigo-700 border border-indigo-200 px-1.5 py-0.2 rounded-full">
+                      {vendorFinance.length}
+                    </span>
+                  </div>
+                  {vendorFinance.map((m) => {
+                    const isSelected = selectedMembers.includes(m.name);
+                    return (
+                      <div
+                        key={m.id || m.name}
+                        onClick={() => toggleMember(m.name)}
+                        className={`px-3 py-2 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-amber-100/50 hover:bg-amber-100/70'
+                            : 'hover:bg-amber-50/50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {m.avatar_url ? (
+                            <img
+                              src={m.avatar_url}
+                              alt={m.name}
+                              className="w-7 h-7 rounded-full object-cover shrink-0 border border-indigo-300 shadow-2xs"
+                            />
+                          ) : (
+                            <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-black text-[11px] flex items-center justify-center shrink-0 shadow-2xs">
+                              {m.name.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-black text-slate-900 truncate">
+                                {m.name}
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-semibold text-slate-400 block truncate">
+                              {m.primary_role || 'Partner / Vendor'}
+                            </span>
+                          </div>
+                        </div>
+
                         <div className={`w-4 h-4 rounded-md flex items-center justify-center border transition-all shrink-0 ${
                           isSelected
                             ? 'bg-amber-600 border-amber-600 text-white shadow-2xs'

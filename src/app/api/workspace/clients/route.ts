@@ -38,6 +38,7 @@ export async function GET(req: NextRequest) {
       leadsRes,
       qRowsRes,
       teamMembersRes,
+      wsMembersRes,
     ] = await Promise.all([
       // 1. Workspace Clients
       supabaseAdmin
@@ -67,24 +68,84 @@ export async function GET(req: NextRequest) {
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false }),
 
-      // 5. FW Team Members (scoped to user_id, using correct phone_number column)
+      // 5. FW Team Members (including avatar_url)
       supabaseAdmin
         .from('fw_team_members')
-        .select('id, name, primary_role, primary_type, member_types, phone_number, email, user_id, auth_user_id')
+        .select('id, name, primary_role, primary_type, member_types, phone_number, email, avatar_url, user_id, auth_user_id')
         .eq('user_id', effectiveWsId),
+
+      // 6. Workspace Members (including avatar_url)
+      supabaseAdmin
+        .from('workspace_members')
+        .select('id, name, email, phone, primary_role, primary_type, member_types, avatar_url, status')
+        .eq('workspace_id', effectiveWsId),
     ]);
 
-    const mappedTeamMembers = (teamMembersRes.data || []).map((m: any) => ({
-      id: m.id,
-      name: m.name,
-      email: m.email || '',
-      phone: m.phone_number || '',
-      role: m.primary_role || '',
-      primary_type: m.primary_type || 'FREELANCER',
-      member_types: Array.isArray(m.member_types) && m.member_types.length > 0 ? m.member_types : [(m.primary_type || 'FREELANCER')],
-      auth_user_id: m.auth_user_id || null,
-      user_id: m.user_id,
-    }));
+    const memberEmails = Array.from(
+      new Set(
+        [...(teamMembersRes.data || []), ...(wsMembersRes.data || [])]
+          .map((m: any) => String(m.email || '').trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+
+    const portalAvatarMap = new Map<string, string>();
+    if (memberEmails.length > 0) {
+      const { data: profilesData } = await supabaseAdmin
+        .from('profiles')
+        .select('email, avatar_url, logo_url')
+        .in('email', memberEmails);
+      (profilesData || []).forEach((p: any) => {
+        const em = String(p.email || '').trim().toLowerCase();
+        const pic = p.avatar_url || p.logo_url || '';
+        if (em && pic) portalAvatarMap.set(em, pic);
+      });
+    }
+
+    const memberMap = new Map<string, any>();
+    (wsMembersRes.data || []).forEach((m: any) => {
+      if (m.status && String(m.status).toUpperCase() === 'REMOVED') return;
+      const em = String(m.email || '').trim().toLowerCase();
+      const portalPic = em ? portalAvatarMap.get(em) : undefined;
+      memberMap.set(m.id, {
+        id: m.id,
+        name: m.name,
+        email: m.email || '',
+        phone: m.phone || '',
+        role: m.primary_role || '',
+        primary_role: m.primary_role || '',
+        primary_type: m.primary_type || 'IN_HOUSE',
+        member_types: Array.isArray(m.member_types) && m.member_types.length > 0 ? m.member_types : [(m.primary_type || 'IN_HOUSE')],
+        avatar_url: portalPic || m.avatar_url || '',
+        auth_user_id: null,
+        user_id: effectiveWsId,
+      });
+    });
+
+    (teamMembersRes.data || []).forEach((m: any) => {
+      const em = String(m.email || '').trim().toLowerCase();
+      const portalPic = em ? portalAvatarMap.get(em) : undefined;
+      const existing = memberMap.get(m.id);
+      const resolvedAvatar = portalPic || m.avatar_url || existing?.avatar_url || '';
+      memberMap.set(m.id, {
+        ...(existing || {}),
+        id: m.id,
+        name: m.name || existing?.name,
+        email: m.email || existing?.email || '',
+        phone: m.phone_number || existing?.phone || '',
+        role: m.primary_role || existing?.role || '',
+        primary_role: m.primary_role || existing?.primary_role || '',
+        primary_type: m.primary_type || existing?.primary_type || 'FREELANCER',
+        member_types: Array.isArray(m.member_types) && m.member_types.length > 0
+          ? m.member_types
+          : (existing?.member_types || [(m.primary_type || 'FREELANCER')]),
+        avatar_url: resolvedAvatar,
+        auth_user_id: m.auth_user_id || null,
+        user_id: m.user_id,
+      });
+    });
+
+    const mappedTeamMembers = Array.from(memberMap.values());
 
     return {
       success: true,

@@ -140,8 +140,8 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
     });
   };
 
-  // Group and deduplicate team members into In-House and Freelancers/Vendors
-  const { inHouse: inHouseList, freelancers: freelancerList } = useMemo(() => {
+  // Group and deduplicate team members into In-House, Freelancers, and Partners/Vendors
+  const { inHouse: inHouseList, freelancers: freelancerList, vendors: vendorList } = useMemo(() => {
     return getGroupedTeamMembers(teamMembers);
   }, [teamMembers]);
 
@@ -166,6 +166,17 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
       (m.email && m.email.toLowerCase().includes(q))
     );
   }, [freelancerList, searchQuery]);
+
+  const filteredVendors = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return vendorList;
+    return vendorList.filter(m => 
+      m.name.toLowerCase().includes(q) || 
+      getMemberDisplayRole(m).toLowerCase().includes(q) ||
+      (m.role && m.role.toLowerCase().includes(q)) ||
+      (m.email && m.email.toLowerCase().includes(q))
+    );
+  }, [vendorList, searchQuery]);
 
   // Execute assignment save via robust server-side endpoint
   const handleSaveAssignment = async () => {
@@ -572,13 +583,13 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
                   </div>
                 )}
 
-                {/* SECTION 2: FREELANCERS & VENDORS (TAGGED) */}
+                {/* SECTION 2: FREELANCERS (TAGGED) */}
                 {filteredFreelancers.length > 0 && (
                   <div className="pt-2 space-y-1">
                     <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-stone-700 bg-stone-100/90 rounded-xl flex items-center justify-between border border-stone-200">
                       <span className="flex items-center gap-1.5">
                         <Users className="w-3 h-3 text-stone-600" />
-                        <span>Freelancers & External Vendors</span>
+                        <span>Freelancers</span>
                       </span>
                       <span className="text-[9px] font-extrabold bg-stone-200 text-stone-800 px-1.5 py-0.2 rounded-full">
                         {filteredFreelancers.length}
@@ -615,6 +626,64 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
                               />
                             ) : (
                               <span className="w-8 h-8 rounded-full bg-slate-200 text-slate-700 font-black text-xs flex items-center justify-center shrink-0 border border-slate-300 shadow-xs">
+                                {initials}
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">{member.name}</p>
+                              <p className="text-[10px] text-slate-500 font-medium truncate">{getMemberDisplayRole(member)}</p>
+                            </div>
+                          </div>
+                          {isSelected && <Check className="w-4 h-4 text-amber-600 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* SECTION 3: PARTNERS / VENDORS (TAGGED) */}
+                {filteredVendors.length > 0 && (
+                  <div className="pt-2 space-y-1">
+                    <div className="px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-indigo-900 bg-indigo-50/90 rounded-xl flex items-center justify-between border border-indigo-200/80">
+                      <span className="flex items-center gap-1.5">
+                        <Users className="w-3 h-3 text-indigo-600" />
+                        <span>Partners & Vendors</span>
+                      </span>
+                      <span className="text-[9px] font-extrabold bg-indigo-100 text-indigo-900 px-1.5 py-0.2 rounded-full">
+                        {filteredVendors.length}
+                      </span>
+                    </div>
+
+                    {filteredVendors.map((member) => {
+                      const isSelected = Boolean(
+                        (selectedMemberId && member.id === selectedMemberId) ||
+                        (selectedMemberName && member.name?.toLowerCase().trim() === selectedMemberName.toLowerCase().trim())
+                      );
+                      const initials = member.name.split(/\s+/).filter(Boolean).map(n => n[0]).join('').slice(0, 2).toUpperCase();
+
+                      return (
+                        <button
+                          key={member.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedMemberId(member.id);
+                            setSelectedMemberName(member.name);
+                          }}
+                          className={`w-full p-2.5 rounded-2xl border text-left flex items-center justify-between transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-amber-50 border-amber-400 text-amber-950 font-black shadow-2xs'
+                              : 'bg-white hover:bg-indigo-50/40 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {member.avatar_url ? (
+                              <img
+                                src={member.avatar_url}
+                                alt={member.name}
+                                className="w-8 h-8 rounded-full object-cover shrink-0 border border-indigo-300 shadow-xs"
+                              />
+                            ) : (
+                              <span className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-800 font-black text-xs flex items-center justify-center shrink-0 border border-indigo-200 shadow-xs">
                                 {initials}
                               </span>
                             )}

@@ -183,7 +183,7 @@ export function ClientFinanceCard({
   const milestoneGap = finalTotal - milestoneSum;
   const isUnsettled = (finalTotal <= 0 && recAmt <= 0) || (record as any).payment_status === 'unsettled';
 
-  const rawHandled = (client as any)?.assigned_team_member || (client as any)?.handled_by || 'Unassigned';
+  const rawHandled = (client as any)?.handled_by || 'Unassigned';
   const handledBy = isPlaceholderName(rawHandled) ? 'Unassigned' : rawHandled;
 
   // 🔍 Calculate matching payment milestone for highlighted badge & accurate dates

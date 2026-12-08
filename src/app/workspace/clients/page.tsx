@@ -133,6 +133,9 @@ export default function ClientsPage() {
   const [isDeletingClient, setIsDeletingClient] = useState(false);
   const [eventTypeFilter, setEventTypeFilter] = useState<string>('all');
   const [pmFilter, setPmFilter] = useState<string>('all');
+  const [salespersonFilter, setSalespersonFilter] = useState<string>('all');
+  const [visibleCount, setVisibleCount] = useState<number>(24);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [quickAssignClient, setQuickAssignClient] = useState<WorkspaceClient | null>(null);
   const [quickPmSearch, setQuickPmSearch] = useState<string>('');
 
@@ -1350,31 +1353,92 @@ export default function ClientsPage() {
             : pmFilter === 'unassigned'
             ? !pmId && !pmName
             : (pmName.toLowerCase() === pmFilter.toLowerCase() || pmId === pmFilter);
+        const spName = String((client as any).salesperson_name || (ext as any).salesperson_name || '').trim();
+        const spId = String((client as any).salesperson_id || (ext as any).salesperson_id || '').trim();
+        const matchesSalesperson =
+          salespersonFilter === 'all'
+            ? true
+            : salespersonFilter === 'unassigned'
+            ? !spName && !spId
+            : (spName.toLowerCase() === salespersonFilter.toLowerCase() || spId === salespersonFilter);
 
-        return matchesSearch && matchesEventType && matchesPm;
+        return matchesSearch && matchesEventType && matchesPm && matchesSalesperson;
       });
     }
 
     return scopedNonTrashedClients.filter(client => {
       if (statusFilter === 'active') return client.status !== 'completed';
       if (statusFilter === 'completed') return client.status === 'completed';
+      if (salespersonFilter !== 'all') {
+        const ext = parseClientExtended(client);
+        const spName = String((client as any).salesperson_name || (ext as any).salesperson_name || '').trim();
+        const spId = String((client as any).salesperson_id || (ext as any).salesperson_id || '').trim();
+        if (salespersonFilter === 'unassigned') return !spName && !spId;
+        if (spName.toLowerCase() !== salespersonFilter.toLowerCase() && spId !== salespersonFilter) return false;
+      }
       return true;
     });
-  }, [scopedNonTrashedClients, clients, searchQuery, statusFilter, eventTypeFilter, pmFilter]);
+  }, [scopedNonTrashedClients, clients, searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter]);
+
+  const salespersonFilterOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: Searchable3DCreamSelectOption[] = [
+      { value: 'all', label: 'All Salespersons' },
+      { value: 'unassigned', label: 'Unassigned' },
+    ];
+    teamMembers.forEach((m: any) => {
+      const n = String(m.name || '').trim();
+      if (n && !seen.has(n.toLowerCase())) {
+        seen.add(n.toLowerCase());
+        opts.push({ value: n, label: n });
+      }
+    });
+    clients.forEach((c: any) => {
+      const ext = parseClientExtended(c);
+      const sp = String(c.salesperson_name || (ext as any).salesperson_name || '').trim();
+      if (sp && !seen.has(sp.toLowerCase())) {
+        seen.add(sp.toLowerCase());
+        opts.push({ value: sp, label: sp });
+      }
+    });
+    return opts;
+  }, [teamMembers, clients]);
+
+  // Reset visibleCount when filters/search change, and lazy-load more cards on scroll
+  useEffect(() => {
+    setVisibleCount(24);
+  }, [searchQuery, statusFilter, eventTypeFilter, pmFilter, salespersonFilter, dateScopeMode, dateScopeStartDate, dateScopeEndDate]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || visibleCount >= filteredClients.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount(prev => Math.min(filteredClients.length, prev + 24));
+        }
+      },
+      { rootMargin: '300px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, filteredClients.length]);
 
   // Active Filter Count & Reset
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (statusFilter !== 'all') count++;
     if (pmFilter !== 'all') count++;
+    if (salespersonFilter !== 'all') count++;
     if (eventTypeFilter !== 'all') count++;
     if (dateScopeMode !== 'all') count++;
     return count;
-  }, [statusFilter, pmFilter, eventTypeFilter, dateScopeMode]);
+  }, [statusFilter, pmFilter, salespersonFilter, eventTypeFilter, dateScopeMode]);
 
   const handleResetFilters = () => {
     setStatusFilter('all');
     setPmFilter('all');
+    setSalespersonFilter('all');
     setEventTypeFilter('all');
     setDateScopeMode('all');
     setDateScopeYear(new Date().getFullYear());
@@ -1735,177 +1799,207 @@ export default function ClientsPage() {
         </div>
 
         {/* ─────────────────────────────────────────────────────────────
-            UNIFIED FILTER DRAWER
+            UNIFIED FILTER POPUP MODAL (Top: Custom Date -> PM -> Salesperson -> Event Type)
         ───────────────────────────────────────────────────────────── */}
         <AnimatePresence>
           {isFilterDrawerOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2 }}
-              className="relative z-30 overflow-visible rounded-2xl border border-[#EAE5DA] bg-[#FFFDF9] p-5 shadow-sm space-y-4"
-            >
-              <div className="flex items-center justify-between border-b border-[#EAE5DA] pb-3">
-                <div className="flex items-center gap-2">
-                  <Filter className="w-4 h-4 text-amber-600" />
-                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-800">
-                    Filter Clients Directory
-                  </h4>
-                </div>
-                <div className="flex items-center gap-3">
-                  {activeFilterCount > 0 && (
-                    <button
-                      onClick={handleResetFilters}
-                      className="text-xs font-bold text-rose-600 hover:text-rose-700 cursor-pointer flex items-center gap-1"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Reset Filters</span>
-                    </button>
-                  )}
-                  <span suppressHydrationWarning className="text-[11px] font-bold text-slate-500">
-                    {filteredClients.length} of {clients.length} Clients
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative z-20 overflow-visible">
-                {/* 1. PM FILTER */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                    Project Manager (PM)
-                  </label>
-                  <Searchable3DCreamSelect
-                    value={pmFilter}
-                    onChange={(val) => setPmFilter(val)}
-                    options={pmFilterOptions}
-                    searchable={true}
-                    searchPlaceholder="🔍 Search PM..."
-                    placeholder="All Managers"
-                  />
-                </div>
-
-                {/* 2. STATUS FILTER */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                    Client Status
-                  </label>
-                  <Searchable3DCreamSelect
-                    value={statusFilter}
-                    onChange={(val) => setStatusFilter(val as any)}
-                    options={statusFilterOptions}
-                    searchable={false}
-                    placeholder="All Statuses"
-                  />
-                </div>
-
-                {/* 3. EVENT TYPE FILTER */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                    Event Type
-                  </label>
-                  <Searchable3DCreamSelect
-                    value={eventTypeFilter}
-                    onChange={(val) => setEventTypeFilter(val)}
-                    options={eventTypeFilterOptions}
-                    searchable={true}
-                    searchPlaceholder="🔍 Search event type..."
-                    placeholder="All Event Types"
-                  />
-                </div>
-
-                {/* 4. DATE SCOPE PICKER */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
-                    Date Scope
-                  </label>
-                  <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-center">
-                    {(['all', 'year', 'month', 'custom'] as const).map(mode => (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setIsFilterDrawerOpen(false)}
+                className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 10 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                className="relative z-10 w-full max-w-md rounded-3xl border border-[#EAE5DA] bg-[#FFFDF9] p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+              >
+                <div className="flex items-center justify-between border-b border-[#EAE5DA] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Filter className="w-4 h-4 text-amber-600" />
+                    <div>
+                      <h4 className="text-sm font-black text-slate-900">
+                        Filter Clients Directory
+                      </h4>
+                      <span suppressHydrationWarning className="text-[11px] font-bold text-slate-500">
+                        {filteredClients.length} of {clients.length} Clients
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {activeFilterCount > 0 && (
                       <button
-                        key={mode}
                         type="button"
-                        onClick={() => setDateScopeMode(mode)}
-                        className={`py-1 text-[10px] font-black rounded-lg transition capitalize cursor-pointer ${
-                          dateScopeMode === mode
-                            ? 'bg-amber-500 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        onClick={handleResetFilters}
+                        className="text-xs font-bold text-rose-600 hover:text-rose-700 cursor-pointer flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-rose-50"
                       >
-                        {mode}
+                        <X className="w-3.5 h-3.5" />
+                        <span>Reset</span>
                       </button>
-                    ))}
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsFilterDrawerOpen(false)}
+                      className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
-              </div>
 
-              {/* DATE SCOPE SUB-CONTROLS */}
-              {dateScopeMode !== 'all' && (
-                <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80 flex flex-wrap items-center gap-4 text-xs">
-                  {(dateScopeMode === 'year' || dateScopeMode === 'month') && (
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-700">Year:</span>
-                      <select
-                        value={dateScopeYear}
-                        onChange={(e) => setDateScopeYear(parseInt(e.target.value, 10))}
-                        className="px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-800 cursor-pointer"
-                      >
-                        <option value={2025}>2025</option>
-                        <option value={2026}>2026</option>
-                        <option value={2027}>2027</option>
-                      </select>
+                <div className="space-y-4">
+                  {/* 1. TOP: CUSTOM DATE SELECTOR */}
+                  <div className="space-y-2 p-3 rounded-2xl bg-amber-50/50 border border-amber-200/70">
+                    <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Custom Date Range / Scope</span>
+                    </label>
+                    <div className="grid grid-cols-4 gap-1 bg-white p-1 rounded-xl border border-amber-200/80 text-center">
+                      {(['all', 'year', 'month', 'custom'] as const).map(mode => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setDateScopeMode(mode)}
+                          className={`py-1.5 text-[11px] font-black rounded-lg transition capitalize cursor-pointer ${
+                            dateScopeMode === mode
+                              ? 'bg-amber-500 text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {mode}
+                        </button>
+                      ))}
                     </div>
-                  )}
 
-                  {dateScopeMode === 'month' && (
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-700">Month:</span>
-                      <select
-                        value={dateScopeMonth}
-                        onChange={(e) => setDateScopeMonth(e.target.value)}
-                        className="px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-800 cursor-pointer"
-                      >
-                        <option value="All">All Months</option>
-                        <option value="0">January</option>
-                        <option value="1">February</option>
-                        <option value="2">March</option>
-                        <option value="3">April</option>
-                        <option value="4">May</option>
-                        <option value="5">June</option>
-                        <option value="6">July</option>
-                        <option value="7">August</option>
-                        <option value="8">September</option>
-                        <option value="9">October</option>
-                        <option value="10">November</option>
-                        <option value="11">December</option>
-                      </select>
-                    </div>
-                  )}
+                    {dateScopeMode !== 'all' && (
+                      <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
+                        {(dateScopeMode === 'year' || dateScopeMode === 'month') && (
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-700">Year:</span>
+                            <select
+                              value={dateScopeYear}
+                              onChange={(e) => setDateScopeYear(parseInt(e.target.value, 10))}
+                              className="px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-800 cursor-pointer"
+                            >
+                              <option value={2025}>2025</option>
+                              <option value={2026}>2026</option>
+                              <option value={2027}>2027</option>
+                            </select>
+                          </div>
+                        )}
 
-                  {dateScopeMode === 'custom' && (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-slate-700 text-xs">From:</span>
-                        <input
-                          type="date"
-                          value={dateScopeStartDate}
-                          onChange={(e) => setDateScopeStartDate(e.target.value)}
-                          className="px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-900"
-                        />
+                        {dateScopeMode === 'month' && (
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-700">Month:</span>
+                            <select
+                              value={dateScopeMonth}
+                              onChange={(e) => setDateScopeMonth(e.target.value)}
+                              className="px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-800 cursor-pointer"
+                            >
+                              <option value="All">All Months</option>
+                              <option value="0">January</option>
+                              <option value="1">February</option>
+                              <option value="2">March</option>
+                              <option value="3">April</option>
+                              <option value="4">May</option>
+                              <option value="5">June</option>
+                              <option value="6">July</option>
+                              <option value="7">August</option>
+                              <option value="8">September</option>
+                              <option value="9">October</option>
+                              <option value="10">November</option>
+                              <option value="11">December</option>
+                            </select>
+                          </div>
+                        )}
+
+                        {dateScopeMode === 'custom' && (
+                          <div className="grid grid-cols-2 gap-2 w-full">
+                            <div className="space-y-1">
+                              <span className="font-bold text-slate-600 text-[10px] uppercase block">From Date</span>
+                              <input
+                                type="date"
+                                value={dateScopeStartDate}
+                                onChange={(e) => setDateScopeStartDate(e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-900"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <span className="font-bold text-slate-600 text-[10px] uppercase block">To Date</span>
+                              <input
+                                type="date"
+                                value={dateScopeEndDate}
+                                onChange={(e) => setDateScopeEndDate(e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-900"
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-slate-700 text-xs">To:</span>
-                        <input
-                          type="date"
-                          value={dateScopeEndDate}
-                          onChange={(e) => setDateScopeEndDate(e.target.value)}
-                          className="px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-slate-900"
-                        />
-                      </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
+
+                  {/* 2. PROJECT MANAGER (PM) */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                      Project Manager
+                    </label>
+                    <Searchable3DCreamSelect
+                      value={pmFilter}
+                      onChange={(val) => setPmFilter(val)}
+                      options={pmFilterOptions}
+                      searchable={true}
+                      searchPlaceholder="🔍 Search PM..."
+                      placeholder="All Project Managers"
+                    />
+                  </div>
+
+                  {/* 3. SALESPERSON */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                      Salesperson
+                    </label>
+                    <Searchable3DCreamSelect
+                      value={salespersonFilter}
+                      onChange={(val) => setSalespersonFilter(val)}
+                      options={salespersonFilterOptions}
+                      searchable={true}
+                      searchPlaceholder="🔍 Search salesperson..."
+                      placeholder="All Salespersons"
+                    />
+                  </div>
+
+                  {/* 4. TYPE OF EVENT */}
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                      Type of Event
+                    </label>
+                    <Searchable3DCreamSelect
+                      value={eventTypeFilter}
+                      onChange={(val) => setEventTypeFilter(val)}
+                      options={eventTypeFilterOptions}
+                      searchable={true}
+                      searchPlaceholder="🔍 Search event type..."
+                      placeholder="All Event Types"
+                    />
+                  </div>
                 </div>
-              )}
-            </motion.div>
+
+                <div className="pt-2 border-t border-[#EAE5DA] flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsFilterDrawerOpen(false)}
+                    className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black transition cursor-pointer shadow-xs"
+                  >
+                    Apply Filters ({filteredClients.length})
+                  </button>
+                </div>
+              </motion.div>
+            </div>
           )}
         </AnimatePresence>
 
@@ -1930,7 +2024,7 @@ export default function ClientsPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {filteredClients.map((client) => {
+            {filteredClients.slice(0, visibleCount).map((client) => {
               const ext = parseClientExtended(client);
               const fin = financeRecordsMap.get(client.id) || (client.lead_id ? financeRecordsMap.get(client.lead_id) : undefined);
               const clName = (client.name || '').toLowerCase().trim();
@@ -1968,6 +2062,8 @@ export default function ClientsPage() {
                 <div
                   key={client.id}
                   onClick={() => openClientCard(client)}
+                  onMouseEnter={() => router.prefetch(`/workspace/clients/${client.id}`)}
+                  onTouchStart={() => router.prefetch(`/workspace/clients/${client.id}`)}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
@@ -2067,13 +2163,26 @@ export default function ClientsPage() {
                     >
                       {(() => {
                         const pmName = client.project_manager_name || ext.project_manager_name;
+                        const pmId = client.project_manager_id || ext.project_manager_id;
                         if (pmName) {
+                          const pmMember = teamMembers.find((m: any) =>
+                            (pmId && m.id === pmId) ||
+                            (m.name && m.name.toLowerCase().trim() === pmName.toLowerCase().trim())
+                          );
                           const initials = pmName.split(/\s+/).filter(Boolean).map((n: string) => n[0]).join('').slice(0, 2).toUpperCase();
                           return (
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-6 h-6 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[10px] font-black flex items-center justify-center shadow-xs shrink-0">
-                                {initials}
-                              </span>
+                              {pmMember?.avatar_url ? (
+                                <img
+                                  src={pmMember.avatar_url}
+                                  alt={pmName}
+                                  className="w-6 h-6 rounded-full object-cover shrink-0 border border-indigo-200 shadow-xs"
+                                />
+                              ) : (
+                                <span className="w-6 h-6 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-[10px] font-black flex items-center justify-center shadow-xs shrink-0">
+                                  {initials}
+                                </span>
+                              )}
                               <span className="text-xs font-black text-slate-900 group-hover/pm:text-indigo-700 truncate max-w-[110px]">
                                 {pmName}
                               </span>
@@ -2168,6 +2277,17 @@ export default function ClientsPage() {
                 </div>
               );
             })}
+            {visibleCount < filteredClients.length && (
+              <div ref={loadMoreRef} className="pt-2 pb-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(prev => Math.min(filteredClients.length, prev + 24))}
+                  className="px-4 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EAE5DA] text-xs font-bold text-slate-700 cursor-pointer shadow-2xs transition"
+                >
+                  Load More Clients ({filteredClients.length - visibleCount} remaining)
+                </button>
+              </div>
+            )}
           </div>
         )}
 
