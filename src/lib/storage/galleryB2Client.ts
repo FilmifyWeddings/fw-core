@@ -9,6 +9,7 @@ import {
   PutBucketCorsCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { fetchGDriveImageBuffer, isGDriveKey } from '@/lib/gallery/googleDriveGallery';
 
 const clean = (val?: string) => (val ? val.replace(/^["'\\]+|["'\\]+$/g, '').trim() : '');
 
@@ -84,6 +85,10 @@ export async function getGalleryObjectBuffer(
 ): Promise<Buffer | null> {
   try {
     const cleanKey = key.replace(/^\/+/, '');
+    if (isGDriveKey(cleanKey)) {
+      const driveObj = await fetchGDriveImageBuffer(cleanKey, { forFaceAi: true });
+      return driveObj?.buffer || null;
+    }
     const command = new GetObjectCommand({
       Bucket: bucketName,
       Key: cleanKey,
@@ -255,7 +260,7 @@ export async function deleteGalleryObjects(
     new Set(
       keys
         .map((k) => normalizeStorageKey(k, bucketName))
-        .filter((k): k is string => typeof k === 'string' && k.length > 0)
+        .filter((k): k is string => typeof k === 'string' && k.length > 0 && !isGDriveKey(k))
     )
   );
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { galleryB2Client, B2_GALLERY_BUCKET_NAME, getGalleryPresignedDownloadUrl } from '@/lib/storage/galleryB2Client';
+import { fetchGDriveImageBuffer, isGDriveKey, parseGDriveKey } from '@/lib/gallery/googleDriveGallery';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,66 @@ export async function GET(req: NextRequest) {
     const hashIdx = cleanKey.indexOf('#');
     if (hashIdx !== -1) {
       cleanKey = cleanKey.substring(0, hashIdx);
+    }
+
+    // ── HIGH-SPEED GOOGLE DRIVE ZERO-STORAGE STREAMING PATH ──
+    if (isGDriveKey(cleanKey)) {
+      const parsedDrive = parseGDriveKey(cleanKey);
+      const isDownload = searchParams.get('download') === '1';
+      const reqFormat = searchParams.get('format')?.toLowerCase();
+      const shouldConvertToJpg = isDownload || reqFormat === 'jpg' || reqFormat === 'jpeg';
+      const driveEtag = parsedDrive ? `"gd-${parsedDrive.fileId}-${isDownload ? 'orig' : parsedDrive.variant}"` : undefined;
+      const clientEtag = req.headers.get('if-none-match');
+
+      if (!isDownload && driveEtag && clientEtag === driveEtag) {
+        return new NextResponse(null, {
+          status: 304,
+          headers: {
+            ETag: driveEtag,
+            'Cache-Control': 'public, max-age=31536000, s-maxage=31536000, immutable',
+            'CDN-Cache-Control': 'public, max-age=31536000, immutable',
+            'Cloudflare-CDN-Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        });
+      }
+
+      const driveObj = await fetchGDriveImageBuffer(cleanKey, { isDownload });
+      if (!driveObj || !driveObj.buffer) {
+        return new NextResponse('Google Drive image not found or access restricted', { status: 404 });
+      }
+
+      let outBuffer: Buffer = driveObj.buffer;
+      let outContentType = driveObj.contentType || 'image/jpeg';
+
+      if (shouldConvertToJpg && !outContentType.includes('jpeg') && !outContentType.includes('jpg')) {
+        try {
+          const sharp = (await import('sharp')).default;
+          outBuffer = await sharp(outBuffer)
+            .jpeg({ quality: 95, chromaSubsampling: '4:4:4', mozjpeg: true })
+            .toBuffer();
+          outContentType = 'image/jpeg';
+        } catch (_) {}
+      }
+
+      const headers = new Headers();
+      headers.set('Content-Type', outContentType);
+      headers.set('Content-Length', String(outBuffer.length));
+      headers.set('Access-Control-Allow-Origin', '*');
+      if (driveEtag) headers.set('ETag', driveEtag);
+
+      if (isDownload) {
+        let dlName = searchParams.get('name') || parsedDrive?.filename || 'photo.jpg';
+        if (shouldConvertToJpg && !/\.jpe?g$/i.test(dlName)) {
+          dlName = dlName.replace(/\.[a-z0-9]+$/i, '') + '.jpg';
+        }
+        headers.set('Content-Disposition', `attachment; filename="${dlName.replace(/["\r\n]/g, '').trim()}"`);
+      } else {
+        headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
+        headers.set('CDN-Cache-Control', 'public, max-age=31536000, immutable');
+        headers.set('Cloudflare-CDN-Cache-Control', 'public, max-age=31536000, immutable');
+      }
+
+      return new NextResponse(new Uint8Array(outBuffer), { status: 200, headers });
     }
 
     const notFoundTs = notFoundKeyCache.get(cleanKey);

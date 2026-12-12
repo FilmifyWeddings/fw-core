@@ -71,7 +71,7 @@ import { ProgressiveSmoothImage } from '@/components/gallery/ProgressiveSmoothIm
 import GalleryDesignStudio from '@/components/gallery/GalleryDesignStudio';
 import GalleryShareModal from '@/components/gallery/GalleryShareModal';
 import { FaceAiFocusIcon } from '@/components/gallery/CoverPresetEffects';
-import { UploadSettingsModal } from '@/components/gallery/UploadSettingsModal';
+import { UploadSettingsModal, UploadSourceTab } from '@/components/gallery/UploadSettingsModal';
 
 interface EventGallery {
   id: string;
@@ -260,6 +260,18 @@ function AlbumStudioContent() {
 
   // Modals
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
+  const [uploadInitialTab, setUploadInitialTab] = useState<UploadSourceTab>('local');
+
+  // Auto-open Google Drive Explorer tab when returning from Google Drive OAuth callback (?open_gdrive=1)
+  useEffect(() => {
+    if (searchParams?.get('open_gdrive') === '1') {
+      setUploadInitialTab('gdrive');
+      setIsUploadModalOpen(true);
+      if (galleryId) {
+        router.replace(`/workspace/gallery/${galleryId}`, { scroll: false });
+      }
+    }
+  }, [searchParams, galleryId, router]);
   const [isAddCollectionModalOpen, setIsAddCollectionModalOpen] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
   const [isEditCollectionModalOpen, setIsEditCollectionModalOpen] = useState(false);
@@ -3980,9 +3992,13 @@ function AlbumStudioContent() {
         isOpen={isUploadModalOpen}
         onClose={() => {
           setIsUploadModalOpen(false);
+          setUploadInitialTab('local');
           setShowDuplicatePrompt(false);
           setDuplicateFiles([]);
         }}
+        galleryId={gallery?.id || galleryId}
+        workspaceId={gallery?.workspace_id || effectiveWsId}
+        initialSourceTab={uploadInitialTab}
         collections={collections}
         targetCollection={uploadTargetCollection}
         setTargetCollection={setUploadTargetCollection}
@@ -3994,6 +4010,9 @@ function AlbumStudioContent() {
           setDuplicateFiles([]);
         }}
         onStartUpload={handleStartUpload}
+        onDriveImportSuccess={() => {
+          loadData();
+        }}
         isDesktopEngineActive={isDesktopEngineActive}
         duplicateFiles={duplicateFiles}
         showDuplicatePrompt={showDuplicatePrompt}
