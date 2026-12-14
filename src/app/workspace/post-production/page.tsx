@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Film, Filter, Search, RefreshCw, User, Layers, CheckCircle2, 
-  Clock, AlertTriangle, RotateCcw, Trash2, Lock, ShieldAlert
+  Clock, AlertTriangle, RotateCcw, Trash2, Lock, ShieldAlert, X, Calendar
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
@@ -15,9 +15,23 @@ import PostProductionFilterModal, { PostProductionFilters } from './components/P
 import DeliverableCommentDrawer from './components/DeliverableCommentDrawer';
 import PostProductionOverdueModal, { OverdueDeliverableItem } from './components/PostProductionOverdueModal';
 import { PostProductionDeliverable } from './components/DeliverableCategorySection';
-import { autoSyncClientDeliverables, persistDeliverablesDecoupled, isDemoDeliverables, findClientFinalQuotation, cleanDeliverableTitle } from '@/lib/services/postProductionSyncService';
+import {
+  autoSyncClientDeliverables,
+  persistDeliverablesDecoupled,
+  isDemoDeliverables,
+  findClientFinalQuotation,
+  cleanDeliverableTitle,
+  mergeDeliverablesNonDestructive,
+} from '@/lib/services/postProductionSyncService';
 import { Searchable3DCreamSelectOption } from '@/components/ui/Searchable3DCreamSelect';
 import { fetchWorkspaceEventTypes } from '@/lib/workspace-settings';
+import {
+  fetchPostProductionSettings,
+  getCachedPostProductionSettings,
+  normalizePreset,
+  normalizeStatusGroup,
+  PostProductionSettingsData,
+} from '@/lib/post-production-settings';
 
 export interface PostProductionTeamMember {
   id: string;
@@ -86,9 +100,14 @@ export default function PostProductionPage() {
 
   // Filter Drawer / Modal State
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [ppSettings, setPpSettings] = useState<PostProductionSettingsData>(() =>
+    getCachedPostProductionSettings(workspaceId || undefined)
+  );
   const [filters, setFilters] = useState<PostProductionFilters>({
     pm: 'all',
     status: 'all',
+    deliverable: 'all',
+    deadlineFilter: 'all',
     dateScopeMode: 'all',
     dateScopeYear: new Date().getFullYear(),
     dateScopeMonth: 'All',
@@ -99,6 +118,7 @@ export default function PostProductionPage() {
 
   // Active Comment / Activity Drawer state
   const [activeDrawerDeliverable, setActiveDrawerDeliverable] = useState<PostProductionDeliverable | null>(null);
+  const [activeDrawerProject, setActiveDrawerProject] = useState<PostProductionProjectData | null>(null);
   const [drawerInitialTab, setDrawerInitialTab] = useState<'comments' | 'links'>('comments');
 
   // Safety: If user has assigned-only access, they must never see or stay on the Trash tab
@@ -158,7 +178,15 @@ export default function PostProductionPage() {
     }
     fetchPostProductionData();
 
+    const refreshSettingsOnly = () => {
+      fetchPostProductionSettings(workspaceId || undefined, true)
+        .then((s) => setPpSettings(s))
+        .catch(() => {});
+    };
+    refreshSettingsOnly();
+
     const handleSettingsUpdated = () => {
+      refreshSettingsOnly();
       memCachedPostProdProjects = [];
       try {
         localStorage.removeItem('sc_cached_pp_projects');
@@ -252,11 +280,11 @@ export default function PostProductionPage() {
         [jsonMembers, evTypes] = await Promise.all([wsMembersPromise, evTypesPromise]);
         fwRes = { data: apiData.teamMembers || [] };
         qRes = { data: apiData.quotations || [] };
-        qDocRes = { data: [] };
+        qDocRes = { data: apiData.quotationDocs || [] };
         clientRes = { data: apiData.clients || [] };
         leadsRes = { data: apiData.leads || [] };
         fwProjectsRes = { data: apiData.fwProjects || [] };
-        pppRes = { data: apiData.pppData || [] };
+        pppRes = { data: apiData.postProductionProjects || apiData.pppData || [] };
         ppDelivRes = { data: apiData.deliverables || [] };
         configRes = { data: apiData.configs || [] };
       } else {
@@ -495,11 +523,12 @@ export default function PostProductionPage() {
               name: coupleName,
               phone: lead.phone,
               email: lead.email,
-              event_date: lead.event_date || lead.created_at,
-              event_type: lead.event_type || 'Wedding',
+              event_date: lead.event_date || lead.raw_payload?.event_date || null,
+              event_type: lead.event_type || lead.raw_payload?.event_type || 'Wedding',
               status: lead.status || 'booked',
               created_at: lead.created_at,
               notes: lead.notes,
+              raw_payload: lead.raw_payload,
               final_quotation_id: lead.final_quotation_id
             });
           }
@@ -534,6 +563,37 @@ export default function PostProductionPage() {
           if (p.id) pppMap.set(p.id, p);
         });
       }
+
+      // Finance records lookup by client_id for authoritative Salesperson (`handled_by`)
+      const financeByClientId = new Map<string, any>();
+      if (Array.isArray(apiData?.financeRecords)) {
+        apiData.financeRecords.forEach((fr: any) => {
+          if (fr?.client_id && fr?.handled_by) {
+            financeByClientId.set(fr.client_id, fr);
+          }
+        });
+      }
+
+      const leadByIdMap = new Map<string, any>();
+      if (Array.isArray(leadsData)) {
+        leadsData.forEach((l: any) => {
+          if (l?.id) leadByIdMap.set(l.id, l);
+          if (l?.client_id) leadByIdMap.set(l.client_id, l);
+        });
+      }
+
+      const formatCleanDate = (rawDate?: string | null): string | null => {
+        if (!rawDate) return null;
+        const s = String(rawDate).trim();
+        if (!s) return null;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+        const d = new Date(s);
+        if (isNaN(d.getTime())) return null;
+        const yyyy = d.getFullYear();
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        return `${yyyy}-${mm}-${dd}`;
+      };
 
       // 6. Build Consolidated Project Cards List
       const cards: PostProductionProjectData[] = [];
@@ -662,37 +722,97 @@ export default function PostProductionPage() {
           ? ppp.project_manager_id
           : (matchedFwProject?.project_manager_id || client.project_manager_id || matchedPMId || null);
 
-        // Reliably match client's true final quotation
-        const clientFinalQuote = findClientFinalQuotation(client, qList);
-        let quotationId: string | null = clientFinalQuote ? (clientFinalQuote.template_id || clientFinalQuote.id) : null;
-        let quotationTitle: string | null = clientFinalQuote ? (clientFinalQuote.title || clientFinalQuote.quotation_number || 'Final Quotation') : null;
+        // Reliably match client's true final quotation (including version & direct view URL)
+        const matchedLeadForClient =
+          (client.lead_id && leadByIdMap.get(client.lead_id)) || leadByIdMap.get(client.id) || null;
+        const explicitFinalTid = client.final_quotation_id || matchedLeadForClient?.final_quotation_id || null;
+
+        const clientFinalQuote =
+          (explicitFinalTid
+            ? qList.find(
+                (q: any) =>
+                  q.template_id === explicitFinalTid ||
+                  q.id === explicitFinalTid ||
+                  q.quotation_number === explicitFinalTid
+              )
+            : null) || findClientFinalQuotation(client, qList);
+
+        let quotationId: string | null = clientFinalQuote
+          ? clientFinalQuote.template_id || clientFinalQuote.quotation_number || clientFinalQuote.id
+          : null;
+        let quotationTitle: string | null = clientFinalQuote
+          ? clientFinalQuote.title || clientFinalQuote.quotation_number || 'Final Quotation'
+          : null;
+        let quotationVersion: string | number | null = clientFinalQuote?.version || null;
+        let quotationViewUrl: string | null = clientFinalQuote?.view_url || null;
 
         // If client has no matched final quote, only use stored notes if they genuinely belong to this client
         if (!quotationId && ppp?.notes?.includes('quotation_id:')) {
           const storedQId = ppp.notes.split('quotation_id:')[1]?.split(';')[0];
           const storedQTitle = ppp.notes.includes('quotation_title:') ? ppp.notes.split('quotation_title:')[1]?.split(';')[0] : null;
-          // Validate stored quote against qList to ensure it doesn't belong to another client
-          const foundQuote = qList.find(q => q.id === storedQId || q.template_id === storedQId);
-          if (foundQuote && (foundQuote.client_id === client.id || (client.name && foundQuote.client_name && foundQuote.client_name.toLowerCase().trim() === client.name.toLowerCase().trim()))) {
+          const foundQuote = qList.find(q => q.id === storedQId || q.template_id === storedQId || q.quotation_number === storedQId);
+          if (foundQuote && (foundQuote.client_id === client.id || foundQuote.lead_id === client.lead_id || (client.name && foundQuote.client_name && foundQuote.client_name.toLowerCase().trim() === client.name.toLowerCase().trim()))) {
             quotationId = storedQId;
-            quotationTitle = storedQTitle;
+            quotationTitle = foundQuote.title || storedQTitle;
+            quotationVersion = foundQuote.version || null;
+            quotationViewUrl = foundQuote.view_url || null;
           }
         }
 
-        // Section & Segment Configuration
+        if (!quotationViewUrl && quotationId) {
+          quotationViewUrl = `/workspace/quotations/builder/templet/${encodeURIComponent(quotationId)}?preview=public&token=${encodeURIComponent(quotationId)}&internal=true`;
+        }
+
+        // Section & Segment Configuration + Stored Salesperson override
         const projConfig = (matchedFwProject && configByProjectId.get(matchedFwProject.id)) || configByProjectId.get(client.id) || (ppp && configByProjectId.get(ppp.id)) || null;
         let enabledSegments: string[] | undefined = projConfig?.enabled_segments;
         let disabledCategories: Record<string, string[]> | undefined = projConfig?.disabled_categories;
+        let storedSalespersonId: string | null = null;
+        let storedSalespersonName: string | null = null;
 
-        if (!enabledSegments && ppp?.notes?.includes('pp_config:')) {
+        if (ppp?.notes?.includes('pp_config:')) {
           try {
             const raw = ppp.notes.split('pp_config:')[1]?.split(';')[0];
             if (raw) {
               const parsed = JSON.parse(decodeURIComponent(raw));
-              enabledSegments = parsed.enabled_segments;
-              disabledCategories = parsed.disabled_categories;
+              if (!enabledSegments) enabledSegments = parsed.enabled_segments;
+              if (!disabledCategories) disabledCategories = parsed.disabled_categories;
+              if (parsed.salesperson_id !== undefined) storedSalespersonId = parsed.salesperson_id;
+              if (parsed.salesperson_name !== undefined) storedSalespersonName = parsed.salesperson_name;
             }
           } catch (_) {}
+        }
+
+        // Resolve Salesperson (Profile Picture + Name):
+        // Priority: 1. Explicit card Salesperson -> 2. Finance `handled_by` -> 3. Client `salesperson_name` / `handled_by` -> 4. Lead CRM assigned salesperson
+        const finRec = financeByClientId.get(client.id) || (client.lead_id ? financeByClientId.get(client.lead_id) : null);
+        const rawSalesCandidate =
+          (storedSalespersonName !== null ? storedSalespersonName : undefined) ??
+          finRec?.handled_by ??
+          (client as any).salesperson_name ??
+          client.handled_by ??
+          matchedLeadForClient?.raw_payload?.salesperson_name ??
+          matchedLeadForClient?.raw_payload?.salesperson ??
+          matchedLeadForClient?.raw_payload?.assigned_to_name ??
+          matchedLeadForClient?.raw_payload?.handled_by ??
+          null;
+
+        let effectiveSalespersonName: string | null = rawSalesCandidate ? String(rawSalesCandidate).trim() || null : null;
+        let effectiveSalespersonId: string | null = storedSalespersonId || (client as any).salesperson_id || null;
+
+        if (effectiveSalespersonId) {
+          const sm = members.find((tm) => tm.id === effectiveSalespersonId);
+          if (sm) effectiveSalespersonName = sm.name;
+        } else if (effectiveSalespersonName && effectiveSalespersonName.toLowerCase() !== 'unassigned') {
+          const sm = members.find(
+            (tm) =>
+              tm.name.toLowerCase() === effectiveSalespersonName!.toLowerCase() ||
+              tm.id === effectiveSalespersonName
+          );
+          if (sm) {
+            effectiveSalespersonName = sm.name;
+            effectiveSalespersonId = sm.id;
+          }
         }
 
         // Auto-sync deliverables from client's approved / final quotation ONLY if this client legitimately has one
@@ -700,19 +820,27 @@ export default function PostProductionPage() {
         const shouldSync = (projectDeliverables.length === 0 || hasDemo) && Boolean(clientFinalQuote);
 
         if (shouldSync) {
-          const syncResult = autoSyncClientDeliverables(client, qList, projectDeliverables);
-          if (syncResult.wasSynced && syncResult.deliverables.length > 0) {
-            projectDeliverables = syncResult.deliverables;
-            quotationId = syncResult.quotationId || null;
-            quotationTitle = syncResult.quotationTitle || null;
+          const preParsedList = Array.isArray(clientFinalQuote?.parsed_deliverables) && clientFinalQuote.parsed_deliverables.length > 0
+            ? {
+                wasSynced: true,
+                deliverables: clientFinalQuote.parsed_deliverables,
+                enabledSegments: clientFinalQuote.enabled_segments || ['Wedding'],
+                quotationId: quotationId,
+                quotationTitle: quotationTitle,
+              }
+            : autoSyncClientDeliverables(client, qList, projectDeliverables);
 
-            if (syncResult.enabledSegments && syncResult.enabledSegments.length > 0) {
-              enabledSegments = syncResult.enabledSegments;
+          if (preParsedList.wasSynced && preParsedList.deliverables.length > 0) {
+            projectDeliverables = preParsedList.deliverables;
+            quotationId = preParsedList.quotationId || quotationId;
+            quotationTitle = preParsedList.quotationTitle || quotationTitle;
+
+            if (preParsedList.enabledSegments && preParsedList.enabledSegments.length > 0) {
+              enabledSegments = preParsedList.enabledSegments;
             }
 
-            const ppNotes = `quotation_id:${quotationId || ''};quotation_title:${quotationTitle || ''};pp_config:${encodeURIComponent(JSON.stringify({ enabled_segments: enabledSegments }))};`;
+            const ppNotes = `quotation_id:${quotationId || ''};quotation_title:${quotationTitle || ''};pp_config:${encodeURIComponent(JSON.stringify({ enabled_segments: enabledSegments, disabled_categories: disabledCategories }))};`;
 
-            // Persist decoupled auto-sync in background to permanently clean up database
             persistDeliverablesDecoupled({
               workspaceId: workspaceId || effectiveWsId || 'ws_default',
               clientId: client.id,
@@ -723,24 +851,45 @@ export default function PostProductionPage() {
               overallStatus: ppp?.overall_status || 'active',
               notes: ppNotes,
             });
-
-            const targetConfigIds = [matchedFwProject?.id, client.id].filter(Boolean) as string[];
-            if (targetConfigIds.length > 0 && enabledSegments) {
-              try {
-                for (const pid of targetConfigIds) {
-                  await supabase
-                    .from('post_production_project_config')
-                    .upsert({
-                      project_id: pid,
-                      enabled_segments: enabledSegments,
-                      updated_at: new Date().toISOString()
-                    }, { onConflict: 'project_id' });
-                }
-              } catch (_) {}
-            }
+          }
+        } else if (
+          projectDeliverables.length > 0 &&
+          Array.isArray(clientFinalQuote?.parsed_deliverables) &&
+          clientFinalQuote.parsed_deliverables.length > 0
+        ) {
+          // Non-destructive Special Gifts & Final Quotation Deliverable Backfill!
+          const deletedTitles = disabledCategories?.__deleted_titles__ || [];
+          const { merged: backfilled, addedCount } = mergeDeliverablesNonDestructive(
+            projectDeliverables,
+            clientFinalQuote.parsed_deliverables,
+            deletedTitles
+          );
+          if (addedCount > 0) {
+            projectDeliverables = backfilled;
+            const ppNotes = `quotation_id:${quotationId || ''};quotation_title:${quotationTitle || ''};pp_config:${encodeURIComponent(
+              JSON.stringify({
+                enabled_segments: enabledSegments,
+                disabled_categories: disabledCategories,
+                salesperson_id: effectiveSalespersonId,
+                salesperson_name: effectiveSalespersonName,
+              })
+            )};`;
+            persistDeliverablesDecoupled({
+              workspaceId: workspaceId || effectiveWsId || 'ws_default',
+              clientId: client.id,
+              projectId: matchedFwProject?.id,
+              deliverables: projectDeliverables,
+              projectManagerId: effectivePMId,
+              projectManagerName: effectivePM,
+              overallStatus: ppp?.overall_status || 'active',
+              notes: ppNotes,
+            });
           }
         }
 
+        const resolvedTrueEventDate = formatCleanDate(
+          client.event_date || matchedFwProject?.main_date || matchedLeadForClient?.event_date || matchedLeadForClient?.raw_payload?.event_date || null
+        );
 
         cards.push({
           id: ppp?.id || `proj_${client.id}`,
@@ -750,14 +899,18 @@ export default function PostProductionPage() {
           lead_id: client.lead_id || null,
           client_name: client.name,
           couple_names: null,
-          event_date: client.event_date || matchedFwProject?.main_date || client.created_at,
+          event_date: resolvedTrueEventDate,
           event_type: client.event_type || 'Wedding',
           project_manager_id: effectivePMId,
           project_manager_name: effectivePM,
+          salesperson_id: effectiveSalespersonId,
+          salesperson_name: effectiveSalespersonName,
           overall_status: isCardTrash ? 'trash' : (ppp?.overall_status || (client.status === 'completed' ? 'completed' : 'active')),
           deliverables: projectDeliverables,
           quotation_id: quotationId,
           quotation_title: quotationTitle,
+          quotation_version: quotationVersion,
+          quotation_view_url: quotationViewUrl,
           enabled_segments: enabledSegments,
           disabled_categories: disabledCategories,
           is_trash: isCardTrash,
@@ -813,8 +966,8 @@ export default function PostProductionPage() {
               client_id: p.client_id,
               client_name: resolvedClientName,
               couple_names: p.couple_names || null,
-              event_date: p.created_at,
-              event_type: 'Wedding',
+              event_date: formatCleanDate(matchedClientRec?.event_date || matchedFw?.main_date || matchedLeadRec?.event_date || null),
+              event_type: matchedClientRec?.event_type || 'Wedding',
               project_manager_id: p.project_manager_id || null,
               project_manager_name: p.project_manager_name || null,
               overall_status: p.overall_status || 'active',
@@ -999,7 +1152,7 @@ export default function PostProductionPage() {
             const { data: { session } } = await supabase.auth.getSession();
             const workspaceId = session?.user?.id || 'ws_demo';
 
-            // If PM changed, synchronize immediately to workspace_clients, fw_projects, and leads
+            // If PM changed, synchronize immediately to workspace_clients, fw_projects, and leads (NEVER overwrite handled_by / Salesperson!)
             if (updated.project_manager_name !== undefined || updated.project_manager_id !== undefined) {
               const pmName = updated.project_manager_name ?? null;
               const pmId = updated.project_manager_id ?? null;
@@ -1011,7 +1164,6 @@ export default function PostProductionPage() {
                     .update({
                       project_manager_name: pmName,
                       project_manager_id: pmId,
-                      handled_by: pmName,
                       updated_at: new Date().toISOString(),
                     })
                     .eq('id', merged.client_id);
@@ -1023,7 +1175,6 @@ export default function PostProductionPage() {
                     .update({
                       project_manager_name: pmName,
                       project_manager_id: pmId,
-                      handled_by: pmName,
                       updated_at: new Date().toISOString(),
                     })
                     .eq('id', merged.client_id);
@@ -1044,9 +1195,37 @@ export default function PostProductionPage() {
               }
             }
 
+            // If Salesperson changed, synchronize immediately to client_finance_records.handled_by & workspace_clients.handled_by!
+            if (updated.salesperson_name !== undefined || updated.salesperson_id !== undefined) {
+              const spName = updated.salesperson_name ?? null;
+              if (merged.client_id) {
+                try {
+                  await supabase
+                    .from('workspace_clients')
+                    .update({
+                      handled_by: spName,
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', merged.client_id);
+                } catch (_) {}
+
+                try {
+                  await supabase
+                    .from('client_finance_records')
+                    .update({
+                      handled_by: spName,
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('client_id', merged.client_id);
+                } catch (_) {}
+              }
+            }
+
             const configEncoded = encodeURIComponent(JSON.stringify({
               enabled_segments: merged.enabled_segments,
               disabled_categories: merged.disabled_categories,
+              salesperson_id: merged.salesperson_id ?? null,
+              salesperson_name: merged.salesperson_name ?? null,
             }));
 
             const payload: any = {
@@ -1280,81 +1459,6 @@ export default function PostProductionPage() {
     return projects.filter(p => p.overall_status !== 'trash' && !(p as any).is_trash).length;
   }, [projects]);
 
-  // Filtered Projects based on Search & Global Filter Modal
-  const filteredProjects = useMemo(() => {
-    return projects.filter(p => {
-      // 0. Active vs Trash Tab
-      const isTrash = p.overall_status === 'trash' || (p as any).is_trash === true;
-      if (isAssignedOnly && isTrash) return false;
-      if (postProdTab === 'trash') {
-        if (!isTrash) return false;
-      } else {
-        if (isTrash) return false;
-      }
-
-      // 1. Text Search
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch = !q ||
-        p.client_name?.toLowerCase().includes(q) ||
-        p.couple_names?.toLowerCase().includes(q) ||
-        p.project_manager_name?.toLowerCase().includes(q) ||
-        p.event_type?.toLowerCase().includes(q);
-
-      if (!matchesSearch) return false;
-
-      // 2. PM Filter
-      if (filters.pm !== 'all') {
-        if (filters.pm === 'unassigned') {
-          if (p.project_manager_name && p.project_manager_name !== 'unassigned') return false;
-        } else {
-          const pmName = (p.project_manager_name || '').toLowerCase();
-          const targetPM = filters.pm.toLowerCase();
-          if (pmName !== targetPM && p.project_manager_id !== filters.pm) return false;
-        }
-      }
-
-      // 3. Status Filter
-      if (filters.status !== 'all') {
-        const hasMatchingDeliverable = (p.deliverables || []).some(d => {
-          const s = (d.status || '').toLowerCase();
-          const target = filters.status.toLowerCase();
-          if (target === 'done' || target === 'completed') return s.includes('done') || s.includes('complete');
-          if (target === 'under review') return s.includes('review');
-          if (target === 'in progress') return s.includes('progress');
-          if (target === 'upcoming') return s.includes('upcoming') || s.includes('pending');
-          return s === target;
-        });
-
-        if (!hasMatchingDeliverable && p.overall_status !== filters.status.toLowerCase()) {
-          return false;
-        }
-      }
-
-      // 4. Date Scope Filter
-      if (filters.dateScopeMode !== 'all') {
-        if (!p.event_date) return false;
-        const d = new Date(p.event_date);
-        if (isNaN(d.getTime())) return false;
-
-        if (filters.dateScopeMode === 'year') {
-          if (d.getFullYear() !== filters.dateScopeYear) return false;
-        } else if (filters.dateScopeMode === 'month') {
-          if (d.getFullYear() !== filters.dateScopeYear) return false;
-          if (filters.dateScopeMonth !== 'All' && d.getMonth() !== parseInt(filters.dateScopeMonth, 10)) {
-            return false;
-          }
-        } else if (filters.dateScopeMode === 'custom') {
-          const t = d.getTime();
-          const start = filters.dateScopeStartDate ? new Date(filters.dateScopeStartDate).getTime() : 0;
-          const end = filters.dateScopeEndDate ? new Date(filters.dateScopeEndDate).getTime() + 86400000 : Infinity;
-          if (t < start || t > end) return false;
-        }
-      }
-
-      return true;
-    });
-  }, [projects, searchQuery, filters, postProdTab]);
-
   // Overdue Deliverables & Delayed Calculation
   const isDeliverableOverdue = (dueDateStr: string | null | undefined, status?: string): boolean => {
     if (!dueDateStr) return false;
@@ -1370,6 +1474,187 @@ export default function PostProductionPage() {
 
     return due < today;
   };
+
+  const hasDeliverableLevelFilter =
+    filters.status !== 'all' ||
+    filters.deliverable !== 'all' ||
+    filters.deadlineFilter !== 'all';
+
+  // Exact Deliverable-Level Matcher (used both for filtering cards AND highlighting matched rows inside cards!)
+  const doesDeliverableMatchActiveFilters = (d: PostProductionDeliverable): boolean => {
+    if (filters.deliverable !== 'all') {
+      const targetTitle = filters.deliverable.trim().toLowerCase();
+      const dClean = cleanDeliverableTitle(d.title || '').trim().toLowerCase();
+      const dRaw = String(d.title || '').trim().toLowerCase();
+      if (dClean !== targetTitle && dRaw !== targetTitle) return false;
+    }
+
+    if (filters.status !== 'all') {
+      const rawStatus = String(d.status || '').trim();
+      const sLow = rawStatus.toLowerCase();
+      if (filters.status === '__NONE__') {
+        const isUnset = !rawStatus || sLow === 'none' || sLow === 'unset';
+        if (!isUnset) return false;
+      } else {
+        const target = filters.status.trim().toLowerCase();
+        if (sLow !== target) return false;
+      }
+    }
+
+    if (filters.deadlineFilter !== 'all') {
+      const due = String(d.due_date || d.deadline || '').trim();
+      if (filters.deadlineFilter === 'not_selected') {
+        if (due !== '') return false;
+      } else if (filters.deadlineFilter === 'has_deadline') {
+        if (due === '') return false;
+      } else if (filters.deadlineFilter === 'overdue') {
+        if (!isDeliverableOverdue(due, d.status)) return false;
+      }
+    }
+
+    return true;
+  };
+
+  // Parse YYYY-MM-DD / ISO date string into local midnight timestamp for exact chronological day/month/year sorting
+  const parseEventDayStart = (dateStr?: string | null): number | null => {
+    if (!dateStr) return null;
+    const s = String(dateStr).trim();
+    if (!s) return null;
+    const ymd = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (ymd) {
+      const d = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 0, 0, 0, 0);
+      return isNaN(d.getTime()) ? null : d.getTime();
+    }
+    const parsed = new Date(s);
+    if (isNaN(parsed.getTime())) return null;
+    parsed.setHours(0, 0, 0, 0);
+    return parsed.getTime();
+  };
+
+  // Filtered & Chronologically Sorted Projects based on Search & Global Filter Modal
+  const filteredProjects = useMemo(() => {
+    const matched = projects.filter(p => {
+      // 0. Active vs Trash Tab
+      const isTrash = p.overall_status === 'trash' || (p as any).is_trash === true;
+      if (isAssignedOnly && isTrash) return false;
+      if (postProdTab === 'trash') {
+        if (!isTrash) return false;
+      } else {
+        if (isTrash) return false;
+      }
+
+      // 1. Text Search
+      const q = searchQuery.toLowerCase().trim();
+      const matchesSearch = !q ||
+        p.client_name?.toLowerCase().includes(q) ||
+        p.couple_names?.toLowerCase().includes(q) ||
+        p.project_manager_name?.toLowerCase().includes(q) ||
+        p.salesperson_name?.toLowerCase().includes(q) ||
+        p.event_type?.toLowerCase().includes(q) ||
+        (p.deliverables || []).some(d => d.title?.toLowerCase().includes(q));
+
+      if (!matchesSearch) return false;
+
+      // 2. PM Filter
+      if (filters.pm !== 'all') {
+        if (filters.pm === 'unassigned') {
+          if (p.project_manager_name && p.project_manager_name !== 'unassigned') return false;
+        } else {
+          const pmName = (p.project_manager_name || '').toLowerCase();
+          const targetPM = filters.pm.toLowerCase();
+          if (pmName !== targetPM && p.project_manager_id !== filters.pm) return false;
+        }
+      }
+
+      // 3. Deliverable-Level Filters (Specific Deliverable, Workflow Status / None, Deadline Not Selected / Overdue)
+      if (hasDeliverableLevelFilter) {
+        const hasMatchingDeliverable = (p.deliverables || []).some(doesDeliverableMatchActiveFilters);
+        if (!hasMatchingDeliverable) return false;
+      }
+
+      // 4. Event Date Scope Filter
+      if (filters.dateScopeMode !== 'all') {
+        const dayTs = parseEventDayStart(p.event_date);
+        if (dayTs === null) return false;
+        const d = new Date(dayTs);
+
+        if (filters.dateScopeMode === 'year') {
+          if (d.getFullYear() !== filters.dateScopeYear) return false;
+        } else if (filters.dateScopeMode === 'month') {
+          if (d.getFullYear() !== filters.dateScopeYear) return false;
+          if (filters.dateScopeMonth !== 'All' && d.getMonth() !== parseInt(filters.dateScopeMonth, 10)) {
+            return false;
+          }
+        } else if (filters.dateScopeMode === 'custom') {
+          const startTs = filters.dateScopeStartDate ? parseEventDayStart(filters.dateScopeStartDate) ?? 0 : 0;
+          const endTs = filters.dateScopeEndDate
+            ? (parseEventDayStart(filters.dateScopeEndDate) ?? Infinity) + 86399999
+            : Infinity;
+          if (dayTs < startTs || dayTs > endTs) return false;
+        }
+      }
+
+      return true;
+    });
+
+    // 5. Chronological Event Date Sorting (R1)
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayTs = today.getTime();
+
+    return [...matched].sort((a, b) => {
+      const dayA = parseEventDayStart(a.event_date);
+      const dayB = parseEventDayStart(b.event_date);
+      const nameCompare = (a.client_name || '').localeCompare(b.client_name || '', undefined, { sensitivity: 'base' });
+
+      if (filters.dateScopeMode !== 'all') {
+        if (dayA === null && dayB === null) return nameCompare;
+        if (dayA === null) return 1;
+        if (dayB === null) return -1;
+        if (dayA !== dayB) return dayA - dayB;
+        return nameCompare;
+      }
+
+      const bucketA = dayA === null ? 2 : dayA >= todayTs ? 0 : 1;
+      const bucketB = dayB === null ? 2 : dayB >= todayTs ? 0 : 1;
+      if (bucketA !== bucketB) return bucketA - bucketB;
+
+      if (bucketA === 0 && dayA !== null && dayB !== null) {
+        if (dayA !== dayB) return dayA - dayB;
+        return nameCompare;
+      }
+
+      if (bucketA === 1 && dayA !== null && dayB !== null) {
+        if (dayA !== dayB) return dayB - dayA;
+        return nameCompare;
+      }
+
+      return nameCompare;
+    });
+  }, [projects, searchQuery, filters, postProdTab, isAssignedOnly, hasDeliverableLevelFilter]);
+
+  // Map of highlighted deliverable IDs per project whenever a deliverable-level filter is active
+  const highlightedDeliverablesByProject = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    if (!hasDeliverableLevelFilter) return map;
+    for (const p of filteredProjects) {
+      const matchedIds = (p.deliverables || [])
+        .filter(doesDeliverableMatchActiveFilters)
+        .map((d) => d.id);
+      if (matchedIds.length > 0) {
+        map.set(p.id, new Set(matchedIds));
+      }
+    }
+    return map;
+  }, [filteredProjects, hasDeliverableLevelFilter, filters.deliverable, filters.status, filters.deadlineFilter]);
+
+  useEffect(() => {
+    if (!hasDeliverableLevelFilter) return;
+    const idsToExpand = filteredProjects.slice(0, 12).map((p) => p.id);
+    if (idsToExpand.length > 0) {
+      setExpandedCards((prev) => new Set([...Array.from(prev), ...idsToExpand]));
+    }
+  }, [filters.deliverable, filters.status, filters.deadlineFilter, hasDeliverableLevelFilter]);
 
   const getDaysOverdue = (dueDateStr: string): number => {
     const due = new Date(dueDateStr);
@@ -1450,9 +1735,96 @@ export default function PostProductionPage() {
     let c = 0;
     if (filters.pm !== 'all') c++;
     if (filters.status !== 'all') c++;
+    if (filters.deliverable !== 'all') c++;
+    if (filters.deadlineFilter !== 'all') c++;
     if (filters.dateScopeMode !== 'all') c++;
     return c;
   }, [filters]);
+
+  // Dynamic Workflow Status Filter Options (includes None + all Studio Configured Statuses)
+  const statusFilterOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
+    const opts: Searchable3DCreamSelectOption[] = [
+      { value: 'all', label: 'All Workflow Statuses' },
+      {
+        value: '__NONE__',
+        label: 'None (Status Not Set)',
+        badge: 'Unset',
+        badgeClassName: 'bg-stone-100 text-stone-700 border border-stone-300',
+      },
+    ];
+    const seenNames = new Set<string>();
+    for (const st of ppSettings.statuses || []) {
+      const cleanName = (st.name || '').trim();
+      if (!cleanName) continue;
+      const key = cleanName.toLowerCase();
+      if (seenNames.has(key)) continue;
+      seenNames.add(key);
+      const grp = normalizeStatusGroup(st.group, st.name);
+      opts.push({
+        value: cleanName,
+        label: cleanName,
+        badge: grp,
+        badgeClassName:
+          grp === 'Photos'
+            ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+            : grp === 'Videos'
+            ? 'bg-rose-50 text-rose-800 border border-rose-200'
+            : 'bg-amber-50 text-amber-800 border border-amber-200',
+      });
+    }
+    return opts;
+  }, [ppSettings.statuses]);
+
+  // Dynamic Deliverable Filter Options (from Studio Settings + Active Project Cards)
+  const deliverableFilterOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
+    const opts: Searchable3DCreamSelectOption[] = [
+      { value: 'all', label: 'All Deliverables' },
+    ];
+    const titleToCat = new Map<string, { title: string; category: string }>();
+
+    for (const cat of ppSettings.categories || []) {
+      for (const p of cat.presets || []) {
+        const norm = normalizePreset(p);
+        if (!norm.title) continue;
+        const key = norm.title.toLowerCase();
+        if (!titleToCat.has(key)) {
+          titleToCat.set(key, { title: norm.title, category: cat.name });
+        }
+      }
+    }
+
+    for (const proj of projects) {
+      if (proj.overall_status === 'trash' || proj.is_trash) continue;
+      for (const d of proj.deliverables || []) {
+        const clean = (d.title || '').trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (!titleToCat.has(key)) {
+          titleToCat.set(key, { title: clean, category: d.category || 'Photos' });
+        }
+      }
+    }
+
+    const sortedItems = Array.from(titleToCat.values()).sort((a, b) =>
+      a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+    );
+
+    for (const item of sortedItems) {
+      opts.push({
+        value: item.title,
+        label: item.title,
+        badge: item.category,
+        badgeClassName:
+          item.category === 'Photos'
+            ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+            : item.category === 'Videos'
+            ? 'bg-rose-50 text-rose-800 border border-rose-200'
+            : 'bg-amber-50 text-amber-800 border border-amber-200',
+      });
+    }
+
+    return opts;
+  }, [ppSettings.categories, projects]);
 
   // Derived PM Options strictly from In-House team members
   const pmOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
@@ -1587,6 +1959,7 @@ export default function PostProductionPage() {
       const d = (p.deliverables || []).find(item => item.id === itemId);
       if (d) {
         setDrawerInitialTab('comments');
+        setActiveDrawerProject(p);
         setActiveDrawerDeliverable(d);
         break;
       }
@@ -1599,6 +1972,7 @@ export default function PostProductionPage() {
       const d = (p.deliverables || []).find(item => item.id === itemId);
       if (d) {
         setDrawerInitialTab('links');
+        setActiveDrawerProject(p);
         setActiveDrawerDeliverable(d);
         break;
       }
@@ -1902,6 +2276,132 @@ export default function PostProductionPage() {
           </div>
         </div>
 
+        {/* Active Filter Highlight Strip (Pulsing Chips + One-Click Reset) */}
+        {activeFilterCount > 0 && (
+          <div className="bg-[#FFF9E6] dark:bg-amber-950/30 px-4 py-2.5 rounded-2xl border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                <span>Active Filters ({filteredProjects.length} Matched):</span>
+              </span>
+
+              {filters.pm !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-950">
+                  PM: {filters.pm}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, pm: 'all' }))}
+                    className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {filters.deliverable !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-950">
+                  Deliverable: {filters.deliverable}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, deliverable: 'all' }))}
+                    className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {filters.status !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-950">
+                  Status: {filters.status === '__NONE__' ? 'None (Not Set)' : filters.status}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, status: 'all' }))}
+                    className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {filters.deadlineFilter !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-950">
+                  Deadline:{' '}
+                  {filters.deadlineFilter === 'not_selected'
+                    ? 'Not Selected'
+                    : filters.deadlineFilter === 'overdue'
+                    ? 'Overdue'
+                    : 'Deadline Set'}
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, deadlineFilter: 'all' }))}
+                    className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+
+              {filters.dateScopeMode !== 'all' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold bg-white border border-amber-300 text-amber-950">
+                  <Calendar className="w-3 h-3 text-amber-600" />
+                  <span>
+                    {filters.dateScopeMode === 'year'
+                      ? `Year ${filters.dateScopeYear}`
+                      : filters.dateScopeMode === 'month'
+                      ? `${
+                          filters.dateScopeMonth === 'All'
+                            ? 'All Months'
+                            : [
+                                'Jan',
+                                'Feb',
+                                'Mar',
+                                'Apr',
+                                'May',
+                                'Jun',
+                                'Jul',
+                                'Aug',
+                                'Sep',
+                                'Oct',
+                                'Nov',
+                                'Dec',
+                              ][Number(filters.dateScopeMonth)] || 'Month'
+                        } ${filters.dateScopeYear}`
+                      : `${filters.dateScopeStartDate || '...'} → ${filters.dateScopeEndDate || '...'}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, dateScopeMode: 'all' }))}
+                    className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setFilters({
+                  pm: 'all',
+                  status: 'all',
+                  deliverable: 'all',
+                  deadlineFilter: 'all',
+                  dateScopeMode: 'all',
+                  dateScopeYear: new Date().getFullYear(),
+                  dateScopeMonth: 'All',
+                  dateScopeStartDate: '',
+                  dateScopeEndDate: '',
+                })
+              }
+              className="text-xs font-black text-rose-600 hover:text-rose-700 hover:underline cursor-pointer shrink-0"
+            >
+              Clear All
+            </button>
+          </div>
+        )}
+
         {/* ─────────────────────────────────────────────────────────────
             CLIENT POST-PRODUCTION CARDS LIST
         ───────────────────────────────────────────────────────────── */}
@@ -1930,6 +2430,8 @@ export default function PostProductionPage() {
                 onClick={() => setFilters({
                   pm: 'all',
                   status: 'all',
+                  deliverable: 'all',
+                  deadlineFilter: 'all',
                   dateScopeMode: 'all',
                   dateScopeYear: new Date().getFullYear(),
                   dateScopeMonth: 'All',
@@ -1952,7 +2454,12 @@ export default function PostProductionPage() {
                 quotations={quotations}
                 eventTypes={eventTypes}
                 isExpanded={expandedCards.has(project.id)}
-                isHighlighted={highlightedCardId === project.id}
+                isHighlighted={
+                  highlightedCardId === project.id ||
+                  (hasDeliverableLevelFilter &&
+                    (highlightedDeliverablesByProject.get(project.id)?.size || 0) > 0)
+                }
+                highlightedDeliverableIds={highlightedDeliverablesByProject.get(project.id)}
                 canManage={canManagePostProduction}
                 isAllView={isAllView}
                 isAssignedView={isAssignedOnly}
@@ -1982,6 +2489,8 @@ export default function PostProductionPage() {
           filters={filters}
           onChangeFilters={setFilters}
           pmOptions={pmOptions}
+          statusOptions={statusFilterOptions}
+          deliverableOptions={deliverableFilterOptions}
           totalProjectsCount={projects.length}
           filteredProjectsCount={filteredProjects.length}
         />
@@ -2001,8 +2510,14 @@ export default function PostProductionPage() {
         ───────────────────────────────────────────────────────────── */}
         <DeliverableCommentDrawer
           isOpen={Boolean(activeDrawerDeliverable)}
-          onClose={() => setActiveDrawerDeliverable(null)}
+          onClose={() => {
+            setActiveDrawerDeliverable(null);
+            setActiveDrawerProject(null);
+          }}
           deliverable={activeDrawerDeliverable}
+          projectId={activeDrawerProject?.id}
+          clientId={activeDrawerProject?.client_id}
+          workspaceId={activeDrawerProject?.workspace_id || workspaceId || undefined}
           initialTab={drawerInitialTab}
           canManage={canManagePostProduction}
           isAllView={isAllView}

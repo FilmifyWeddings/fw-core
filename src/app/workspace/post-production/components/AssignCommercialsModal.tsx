@@ -67,7 +67,16 @@ export default function AssignCommercialsModal({
         setAgreedAmount(String(deliverable.printing_agreed_amount || 0));
         setPaidAmount(String(deliverable.printing_paid_amount || 0));
         const pDue = deliverable.printing_due_date || deliverable.printing_deadline || '';
-        setDueDate(pDue || new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
+        if (pDue) {
+          try {
+            const d = new Date(pDue);
+            setDueDate(!isNaN(d.getTime()) ? d.toISOString().split('T')[0] : pDue);
+          } catch (_) {
+            setDueDate(pDue);
+          }
+        } else {
+          setDueDate('');
+        }
       } else {
         const initialId = deliverable.assigned_member_id || '';
         setSelectedMemberId(initialId);
@@ -93,7 +102,7 @@ export default function AssignCommercialsModal({
             setDueDate(due);
           }
         } else {
-          setDueDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
+          setDueDate('');
         }
       }
 
@@ -298,16 +307,32 @@ export default function AssignCommercialsModal({
             {/* 3. Due Date & Payment Mode */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-bold text-stone-600 flex items-center gap-1 block mb-1">
-                  <Calendar className="w-3.5 h-3.5 text-amber-700" />
-                  <span>Deliverable Due Date</span>
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-stone-600 flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Deliverable Due Date (Optional)</span>
+                  </label>
+                  {dueDate && (
+                    <button
+                      type="button"
+                      onClick={() => setDueDate('')}
+                      className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Clear Date
+                    </button>
+                  )}
+                </div>
                 <input
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                   className="w-full p-2 bg-white border border-stone-200 rounded-xl text-xs font-mono font-bold text-stone-900 focus:outline-none focus:border-amber-500 shadow-2xs"
                 />
+                {!dueDate && (
+                  <span className="text-[10px] text-stone-400 italic mt-0.5 block">
+                    No deadline selected (will show &quot;Not Selected&quot;)
+                  </span>
+                )}
               </div>
 
               <div>

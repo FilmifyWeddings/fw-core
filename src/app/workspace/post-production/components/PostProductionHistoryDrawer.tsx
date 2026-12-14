@@ -31,6 +31,7 @@ interface PostProductionHistoryDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   projectId: string;
+  clientId?: string;
   clientName: string;
   workspaceId?: string;
 }
@@ -39,6 +40,7 @@ export default function PostProductionHistoryDrawer({
   isOpen,
   onClose,
   projectId,
+  clientId,
   clientName,
   workspaceId
 }: PostProductionHistoryDrawerProps) {
@@ -78,11 +80,18 @@ export default function PostProductionHistoryDrawer({
     { value: 'status_changed', label: 'Status Changes' },
     { value: 'assignee_changed', label: 'Editor Assignments' },
     { value: 'due_date_changed', label: 'Due Date Updates' },
+    { value: 'deliverable_added', label: 'Deliverables Added' },
+    { value: 'deliverable_deleted', label: 'Deliverables Deleted' },
+    { value: 'item_updated', label: 'Title & Specs Edits' },
+    { value: 'commercials_updated', label: 'Commercials & Payouts' },
+    { value: 'segment_added', label: 'Segments Added' },
+    { value: 'segment_deleted', label: 'Segments Deleted' },
+    { value: 'category_added', label: 'Categories Added' },
+    { value: 'category_removed', label: 'Categories Removed' },
     { value: 'comment_added', label: 'Notes & Comments' },
-    { value: 'link_added', label: 'Drive Links' },
-    { value: 'deliverable_added', label: 'Items Added' },
-    { value: 'deliverable_deleted', label: 'Items Deleted' },
-    { value: 'pm_assigned', label: 'PM Assignments' },
+    { value: 'link_added', label: 'Attached Links' },
+    { value: 'pm_assigned', label: 'Project Manager' },
+    { value: 'salesperson_assigned', label: 'Salesperson' },
   ];
 
   useEffect(() => {
@@ -95,6 +104,7 @@ export default function PostProductionHistoryDrawer({
     try {
       const params = new URLSearchParams();
       params.set('project_id', projectId);
+      if (clientId) params.set('client_id', clientId);
       if (workspaceId) params.set('workspace_id', workspaceId);
       if (selectedMonth !== 'all') params.set('month', selectedMonth);
       if (selectedYear !== 'all') params.set('year', selectedYear);
@@ -337,9 +347,9 @@ export default function PostProductionHistoryDrawer({
             ) : (
               groupedLogs.map(group => (
                 <div key={group.dateHeader} className="space-y-3">
-                  {/* Sticky Date Header (Leads CRM standard) */}
+                  {/* Sticky Date Header (Warm Luxury Cream Theme — No Black Pill) */}
                   <div className="sticky top-0 z-10 flex items-center gap-2 py-1 bg-[#FDFBF7]/90 backdrop-blur-xs">
-                    <span className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-slate-900 text-white shadow-xs">
+                    <span className="px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-amber-100 text-amber-950 border border-amber-300 shadow-2xs">
                       {group.dateHeader}
                     </span>
                     <div className="flex-1 h-px bg-[#EAE5DA]" />

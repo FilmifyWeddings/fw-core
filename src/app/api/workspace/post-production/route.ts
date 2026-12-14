@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { verifyMetaAuth } from '@/lib/meta-auth';
 import { getSwrCached, invalidateWorkspaceCache } from '@/lib/server-swr-cache';
+import { parseQuotationDeliverables } from '@/lib/services/postProductionSyncService';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,10 @@ export async function GET(req: NextRequest) {
       ppDelivRes,
       configRes,
       teamMembersRes,
+      wsMembersRes,
+      financeRes,
       qRes,
+      qDocsByWsRes,
     ] = await Promise.all([
       // Clients
       supabaseAdmin
@@ -52,7 +56,7 @@ export async function GET(req: NextRequest) {
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false }),
 
-      // FW Projects (Shoot Calendar Projects â€” valid schema columns only: no lead_id / workspace_id)
+      // FW Projects (Shoot Calendar Projects — valid schema columns only)
       supabaseAdmin
         .from('fw_projects')
         .select('id, client_id, client_name, project_manager_id, project_manager_name, main_date, status, user_id')
@@ -77,18 +81,37 @@ export async function GET(req: NextRequest) {
         .select('*')
         .eq('workspace_id', effectiveWsId),
 
-      // Team Members (valid schema columns only: phone_number, user_id)
+      // Team Members
       supabaseAdmin
         .from('fw_team_members')
         .select('id, name, primary_role, primary_type, member_types, phone_number, email, avatar_url, user_id')
         .eq('user_id', effectiveWsId),
 
+      // Workspace Members (for avatars & additional team entries)
+      supabaseAdmin
+        .from('workspace_members')
+        .select('id, name, email, phone, primary_role, primary_type, member_types, avatar_url, status')
+        .eq('workspace_id', effectiveWsId),
+
+      // Client Finance Records (authoritative `handled_by` Salesperson source)
+      supabaseAdmin
+        .from('client_finance_records')
+        .select('id, client_id, handled_by')
+        .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`),
+
       // Quotations
       supabaseAdmin
         .from('quotations')
-        .select('id, quotation_number, title, total_amount, status, client_name')
+        .select('id, quotation_number, title, total_amount, status, is_final, client_id, client_name')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false }),
+
+      // Quotation Documents scoped to workspace_id/user_id
+      supabaseAdmin
+        .from('quotation_documents')
+        .select('id, template_id, lead_id, version, lead_version, content_json, updated_at, created_at')
+        .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
+        .order('updated_at', { ascending: false }),
     ]);
 
     const clients = clientsRes.data || [];
@@ -97,8 +120,164 @@ export async function GET(req: NextRequest) {
     const pppData = pppRes.data || [];
     const deliverables = ppDelivRes.data || [];
     const configs = configRes.data || [];
-    const teamMembers = (teamMembersRes.data || []).map((m: any) => ({ ...m, phone: m.phone || m.phone_number || '' }));
+    const financeRecords = financeRes.data || [];
     const quotations = qRes.data || [];
+
+    // Also fetch any quotation_documents linked by lead_id (for legacy rows where workspace_id wasn't stamped on quotation_documents)
+    const allRawDocs = [...(qDocsByWsRes.data || [])];
+    const seenDocIds = new Set(allRawDocs.map((d: any) => d.id));
+    const knownLeadIds = Array.from(
+      new Set(
+        [
+          ...leads.map((l: any) => l.id),
+          ...clients.map((c: any) => c.lead_id).filter(Boolean),
+        ].filter(Boolean)
+      )
+    );
+    const knownFinalTemplateIds = Array.from(
+      new Set(
+        leads.map((l: any) => l.final_quotation_id).filter(Boolean)
+      )
+    );
+
+    if (knownLeadIds.length > 0 || knownFinalTemplateIds.length > 0) {
+      const extraQueries: Promise<any>[] = [];
+      if (knownLeadIds.length > 0) {
+        extraQueries.push(
+          Promise.resolve(
+            supabaseAdmin
+              .from('quotation_documents')
+              .select('id, template_id, lead_id, version, lead_version, content_json, updated_at, created_at')
+              .in('lead_id', knownLeadIds.slice(0, 150))
+          )
+        );
+      }
+      if (knownFinalTemplateIds.length > 0) {
+        extraQueries.push(
+          Promise.resolve(
+            supabaseAdmin
+              .from('quotation_documents')
+              .select('id, template_id, lead_id, version, lead_version, content_json, updated_at, created_at')
+              .in('template_id', knownFinalTemplateIds.slice(0, 150))
+          )
+        );
+      }
+      const extraResults = await Promise.all(extraQueries);
+      for (const res of extraResults) {
+        for (const doc of res?.data || []) {
+          if (doc?.id && !seenDocIds.has(doc.id)) {
+            seenDocIds.add(doc.id);
+            allRawDocs.push(doc);
+          }
+        }
+      }
+    }
+
+    // Hydrate real user profile avatars by email so PM & Salesperson always show their synced profile picture
+    const combinedRawMembers = [...(teamMembersRes.data || []), ...(wsMembersRes.data || [])];
+    const memberEmails = Array.from(
+      new Set(
+        combinedRawMembers
+          .map((m: any) => String(m.email || '').trim().toLowerCase())
+          .filter(Boolean)
+      )
+    );
+    const profileAvatarByEmail = new Map<string, string>();
+    if (memberEmails.length > 0) {
+      try {
+        const { data: profs } = await supabaseAdmin
+          .from('profiles')
+          .select('email, avatar_url')
+          .in('email', memberEmails);
+        for (const p of profs || []) {
+          if (p?.email && p?.avatar_url) {
+            profileAvatarByEmail.set(String(p.email).trim().toLowerCase(), p.avatar_url);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Also include Studio Owner's own profile in case Owner is assigned as Salesperson or PM
+    let ownerProfile: any = null;
+    try {
+      const { data: op } = await supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, business_name, email, avatar_url')
+        .eq('id', effectiveWsId)
+        .maybeSingle();
+      ownerProfile = op;
+    } catch (_) {}
+
+    const teamMemberByKey = new Map<string, any>();
+    for (const m of combinedRawMembers) {
+      if (!m?.name && !m?.email) continue;
+      const emailKey = String(m.email || '').trim().toLowerCase();
+      const syncedAvatar = (emailKey && profileAvatarByEmail.get(emailKey)) || m.avatar_url || null;
+      const key = emailKey || String(m.id || m.name).toLowerCase();
+      const existing = teamMemberByKey.get(key);
+      teamMemberByKey.set(key, {
+        ...(existing || {}),
+        ...m,
+        phone: m.phone || m.phone_number || existing?.phone || '',
+        avatar_url: syncedAvatar || existing?.avatar_url || null,
+      });
+    }
+    if (ownerProfile && (ownerProfile.full_name || ownerProfile.business_name)) {
+      const ownerEmail = String(ownerProfile.email || '').trim().toLowerCase();
+      const ownerKey = ownerEmail || String(ownerProfile.id).toLowerCase();
+      if (!teamMemberByKey.has(ownerKey)) {
+        teamMemberByKey.set(ownerKey, {
+          id: ownerProfile.id,
+          name: ownerProfile.full_name || ownerProfile.business_name,
+          email: ownerProfile.email || '',
+          primary_role: 'Studio Owner',
+          primary_type: 'IN_HOUSE',
+          member_types: ['IN_HOUSE'],
+          avatar_url: ownerProfile.avatar_url || null,
+        });
+      }
+    }
+    const teamMembers = Array.from(teamMemberByKey.values());
+
+    // Build lightweight quotationDocs summaries (parsing deliverables + Special Gifts server-side so zero multi-MB base64 images cross the network!)
+    const finalTemplateSet = new Set(knownFinalTemplateIds.map((x: any) => String(x)));
+    const quotationDocs = allRawDocs.map((doc: any) => {
+      const cj = doc.content_json && typeof doc.content_json === 'object' ? doc.content_json : {};
+      const isFinal = Boolean(
+        cj.is_final === true ||
+          (doc.template_id && finalTemplateSet.has(String(doc.template_id))) ||
+          (doc.id && finalTemplateSet.has(String(doc.id)))
+      );
+      const exactTid = doc.template_id ? encodeURIComponent(doc.template_id) : '';
+      const viewUrl = exactTid
+        ? `/workspace/quotations/builder/templet/${exactTid}?preview=public&token=${exactTid}&internal=true`
+        : `/p/quotation/${doc.id}?internal=true`;
+
+      const parsed = isFinal ? parseQuotationDeliverables(doc) : null;
+      const verNum = doc.lead_version || doc.version || cj.version || 1;
+      const rawTitle =
+        cj?.meta?.project_name ||
+        cj?.cover?.coupleName ||
+        doc.template_id ||
+        `Quotation V${verNum}`;
+
+      return {
+        id: doc.id,
+        template_id: doc.template_id || null,
+        quotation_number: doc.template_id || null,
+        lead_id: doc.lead_id || cj?.lead_id || cj?.meta?.lead_id || null,
+        client_id: cj?.client_id || null,
+        client_name: cj?.cover?.coupleName || cj?.meta?.project_name || '',
+        title: rawTitle,
+        version: verNum,
+        is_final: isFinal,
+        status: isFinal ? 'final' : 'draft',
+        view_url: viewUrl,
+        parsed_deliverables: parsed?.deliverables || undefined,
+        enabled_segments: parsed?.enabledSegments || undefined,
+        updated_at: doc.updated_at || doc.created_at || null,
+      };
+    });
 
     // Lookup Maps
     const leadMap = new Map<string, any>();
@@ -157,7 +336,9 @@ export async function GET(req: NextRequest) {
       deliverables,
       configs,
       teamMembers,
+      financeRecords,
       quotations,
+      quotationDocs,
       resolveTrueClientNameHelper: true
     };
       },
@@ -282,6 +463,8 @@ export async function POST(req: NextRequest) {
         }]);
       } catch (_) {}
     }
+
+    invalidateWorkspaceCache(effectiveWsId);
 
     return NextResponse.json({
       success: true,

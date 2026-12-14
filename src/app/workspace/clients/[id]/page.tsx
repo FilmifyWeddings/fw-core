@@ -39,7 +39,7 @@ import type {
 } from '@/types';
 import ClientStatusDropdown from '@/app/workspace/clients/components/ClientStatusDropdown';
 import { compressMoodboardImage } from '@/lib/compressor';
-import { parseQuotationDeliverables, isDemoDeliverables, persistDeliverablesDecoupled } from '@/lib/services/postProductionSyncService';
+import { parseQuotationDeliverables, isDemoDeliverables, persistDeliverablesDecoupled, mergeDeliverablesNonDestructive } from '@/lib/services/postProductionSyncService';
 
 const InvoiceModalDialog = dynamic(
   () => import('@/components/finance/invoice-modal-dialog').then((m) => m.InvoiceModalDialog),
@@ -871,10 +871,16 @@ export default function ClientWorkspaceDetailPage() {
   // ── Effective PostProductionProjectData for PostProductionCard ──
   const postProdProjectData: PostProductionProjectData = useMemo(() => {
     let clientDelivs: any[] = Array.isArray(postProductionProject?.deliverables) ? (postProductionProject.deliverables as any[]) : [];
-    if ((clientDelivs.length === 0 || isDemoDeliverables(clientDelivs)) && finalQuotationDoc) {
+    if (finalQuotationDoc) {
       const parsed = parseQuotationDeliverables(finalQuotationDoc);
       if (parsed.deliverables.length > 0) {
-        clientDelivs = parsed.deliverables;
+        if (clientDelivs.length === 0 || isDemoDeliverables(clientDelivs)) {
+          clientDelivs = parsed.deliverables;
+        } else {
+          const deletedTitles = (postProductionProject as any)?.disabled_categories?.__deleted_titles__ || [];
+          const { merged } = mergeDeliverablesNonDestructive(clientDelivs, parsed.deliverables, deletedTitles);
+          clientDelivs = merged;
+        }
       }
     }
     const normalizedDelivs = (clientDelivs || []).filter(Boolean).map((d: any) => ({
@@ -903,6 +909,19 @@ export default function ClientWorkspaceDetailPage() {
       if (d.segment) segmentsSet.add(d.segment);
     });
 
+    const exactTid = finalQuotationDoc?.template_id ? encodeURIComponent(finalQuotationDoc.template_id) : '';
+    const finalViewUrl = exactTid
+      ? `/workspace/quotations/builder/templet/${exactTid}?preview=public&token=${exactTid}&internal=true`
+      : finalQuotationDoc?.id
+      ? `/p/quotation/${finalQuotationDoc.public_token || finalQuotationDoc.id}?internal=true`
+      : null;
+
+    const resolvedSpName =
+      salespersonName ||
+      (financeRecord as any)?.handled_by ||
+      (client as any)?.handled_by ||
+      null;
+
     return {
       id: postProductionProject?.id || `pp_${client?.id || 'temp'}`,
       project_id: (postProductionProject as any)?.project_id,
@@ -914,14 +933,22 @@ export default function ClientWorkspaceDetailPage() {
       event_type: client?.event_type || eventType,
       project_manager_id: projectManagerId || null,
       project_manager_name: projectManagerName || null,
+      salesperson_id: salespersonId || null,
+      salesperson_name: resolvedSpName,
       overall_status: (postProductionProject?.overall_status as any) || 'active',
       deliverables: normalizedDelivs,
-      quotation_id: finalQuotationDoc?.template_id || null,
-      quotation_title: null,
+      quotation_id: finalQuotationDoc?.template_id || finalQuotationDoc?.id || null,
+      quotation_title:
+        finalQuotationDoc?.title ||
+        finalQuotationDoc?.content_json?.meta?.project_name ||
+        finalQuotationDoc?.template_id ||
+        null,
+      quotation_version: finalQuotationDoc?.lead_version || finalQuotationDoc?.version || null,
+      quotation_view_url: finalViewUrl,
       enabled_segments: Array.from(segmentsSet),
       disabled_categories: (postProductionProject as any)?.disabled_categories || {}
     };
-  }, [client, postProductionProject, projectManagerId, projectManagerName, finalQuotationDoc, name, eventDate, eventType]);
+  }, [client, postProductionProject, projectManagerId, projectManagerName, salespersonId, salespersonName, financeRecord, finalQuotationDoc, name, eventDate, eventType]);
 
   // ── Instant 1-Click Header PM Assignment ──
   const handleQuickAssignPM = async (newPmId: string) => {
@@ -1886,6 +1913,23 @@ export default function ClientWorkspaceDetailPage() {
               updated_at: new Date().toISOString()
             }, { onConflict: 'project_id' });
         }
+      }
+
+      if (updated.salesperson_name !== undefined || updated.salesperson_id !== undefined) {
+        const nextSpName = updated.salesperson_name ?? null;
+        const nextSpId = updated.salesperson_id ?? null;
+        setSalespersonName(nextSpName || '');
+        setSalespersonId(nextSpId || '');
+        try {
+          await supabase
+            .from('workspace_clients')
+            .update({ handled_by: nextSpName, updated_at: new Date().toISOString() })
+            .eq('id', client.id);
+          await supabase
+            .from('client_finance_records')
+            .update({ handled_by: nextSpName, updated_at: new Date().toISOString() })
+            .eq('client_id', client.id);
+        } catch (_) {}
       }
 
       if (typeof window !== 'undefined') {
@@ -5588,6 +5632,9 @@ export default function ClientWorkspaceDetailPage() {
                       isOpen={!!activeDrawerDeliverable}
                       onClose={() => setActiveDrawerDeliverable(null)}
                       deliverable={activeDrawerDeliverable}
+                      projectId={postProdProjectData.id}
+                      clientId={client?.id}
+                      workspaceId={client?.workspace_id || workspaceId || undefined}
                       onUpdateDeliverable={(delivId, updates) => {
                         const updatedDelivs = postProdProjectData.deliverables.map(d => {
                           if (d.id === delivId) {

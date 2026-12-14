@@ -12,7 +12,10 @@ import {
   PostProductionStatusSetting,
   PostProductionPreset,
   PostProductionPresetItem,
+  StatusCategoryGroup,
   normalizePreset,
+  normalizeStatusGroup,
+  ensureGroupedStatuses,
   DEFAULT_POST_PRODUCTION_SETTINGS,
   fetchPostProductionSettings,
   savePostProductionSettings
@@ -57,24 +60,44 @@ export default function PostProductionSettingsTab({
   const [editPresetSpecs, setEditPresetSpecs] = useState('');
 
   // Status form states
+  const [activeStatusGroupTab, setActiveStatusGroupTab] = useState<'ALL' | StatusCategoryGroup>('ALL');
   const [newStatusName, setNewStatusName] = useState('');
   const [newStatusColor, setNewStatusColor] = useState('#6366f1');
+  const [newStatusGroup, setNewStatusGroup] = useState<StatusCategoryGroup>('Photos');
   const [isAddingStatus, setIsAddingStatus] = useState(false);
 
   // Status editing state
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null);
   const [editStatusName, setEditStatusName] = useState('');
   const [editStatusColor, setEditStatusColor] = useState('');
+  const [editStatusGroup, setEditStatusGroup] = useState<StatusCategoryGroup>('Photos');
 
   useEffect(() => {
     loadSettings();
   }, [workspaceId]);
 
+  useEffect(() => {
+    const handleLiveUpdate = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.settings) {
+        setSettings({
+          categories: detail.settings.categories || DEFAULT_POST_PRODUCTION_SETTINGS.categories,
+          statuses: ensureGroupedStatuses(detail.settings.statuses),
+        });
+      }
+    };
+    window.addEventListener('post_production_settings_updated', handleLiveUpdate);
+    return () => window.removeEventListener('post_production_settings_updated', handleLiveUpdate);
+  }, []);
+
   const loadSettings = async () => {
     setLoading(true);
     try {
-      const data = await fetchPostProductionSettings(workspaceId);
-      setSettings(data);
+      const data = await fetchPostProductionSettings(workspaceId, true);
+      setSettings({
+        categories: data.categories,
+        statuses: ensureGroupedStatuses(data.statuses),
+      });
       if (data.categories.length > 0) {
         setActiveCategoryTab(data.categories[0].id);
       }
@@ -83,12 +106,15 @@ export default function PostProductionSettingsTab({
     }
   };
 
-  const handleSave = async (updated: PostProductionSettingsData) => {
+  const handleSave = async (
+    updated: PostProductionSettingsData,
+    newDeliverableSync?: { category: string; title: string; specs?: string }
+  ) => {
     setSettings(updated);
     setSaving(true);
     try {
-      await savePostProductionSettings(workspaceId, updated);
-      onShowToast('Post-Production settings updated & synced!');
+      await savePostProductionSettings(workspaceId, updated, newDeliverableSync);
+      onShowToast('Post-Production settings saved to Supabase & synced!');
     } finally {
       setSaving(false);
     }
@@ -173,7 +199,12 @@ export default function PostProductionSettingsTab({
       categories: updatedCategories,
     };
 
-    handleSave(updated);
+    const targetCategoryObj = settings.categories.find(c => c.id === catId);
+    handleSave(updated, {
+      category: targetCategoryObj?.name || 'Photos',
+      title: cleanTitle,
+      specs: cleanSpecs || undefined,
+    });
     setNewPresetTitle('');
     setNewPresetSpecs('');
   };
@@ -262,15 +293,19 @@ export default function PostProductionSettingsTab({
     const clean = newStatusName.trim();
     if (!clean) return;
 
+    const targetGroup: StatusCategoryGroup =
+      activeStatusGroupTab !== 'ALL' ? activeStatusGroupTab : newStatusGroup;
+
     const newStatus: PostProductionStatusSetting = {
-      id: 'st_' + Date.now(),
+      id: `st_${targetGroup.toLowerCase().slice(0, 3)}_${Date.now()}`,
       name: clean,
       color: newStatusColor,
+      group: targetGroup,
     };
 
     const updated: PostProductionSettingsData = {
       ...settings,
-      statuses: [...settings.statuses, newStatus],
+      statuses: [...ensureGroupedStatuses(settings.statuses), newStatus],
     };
 
     handleSave(updated);
@@ -296,6 +331,7 @@ export default function PostProductionSettingsTab({
     setEditingStatusId(status.id);
     setEditStatusName(status.name);
     setEditStatusColor(status.color || '#6366f1');
+    setEditStatusGroup(normalizeStatusGroup(status.group, status.name));
   };
 
   const handleCancelEditStatus = () => {
@@ -314,6 +350,7 @@ export default function PostProductionSettingsTab({
           ...s,
           name: clean,
           color: editStatusColor || s.color,
+          group: editStatusGroup,
         };
       }
       return s;
@@ -644,24 +681,29 @@ export default function PostProductionSettingsTab({
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
-          SECTION 2: WORKFLOW PIPELINE STATUSES
+          SECTION 2: WORKFLOW PIPELINE STATUSES (GROUPED BY PHOTOS / VIDEOS / ALBUMS)
       ───────────────────────────────────────────────────────────── */}
       <div className="space-y-4 pt-4 border-t border-amber-100">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <label className="text-xs font-black text-amber-950 uppercase tracking-wider block">
-              2. Custom Post-Production Workflow Statuses
+              2. Category-Grouped Workflow Statuses (Photos · Videos · Albums)
             </label>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Customize the status options (e.g. Upcoming, Color Grading, Client Review, Done) that editors select on deliverables.
+              Customize unlimited workflow status stages for Photos, Videos, and Albums. Synced live with Post-Production cards in Supabase.
             </p>
           </div>
 
           {!isAddingStatus && (
             <button
               type="button"
-              onClick={() => setIsAddingStatus(true)}
-              className="px-3 py-1.5 text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              onClick={() => {
+                if (activeStatusGroupTab !== 'ALL') {
+                  setNewStatusGroup(activeStatusGroupTab);
+                }
+                setIsAddingStatus(true);
+              }}
+              className="px-3 py-1.5 text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl transition flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Custom Status</span>
@@ -669,9 +711,43 @@ export default function PostProductionSettingsTab({
           )}
         </div>
 
+        {/* Status Category Group Filter Tabs */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {(['ALL', 'Photos', 'Videos', 'Albums'] as const).map((tab) => {
+            const isSelected = activeStatusGroupTab === tab;
+            const count =
+              tab === 'ALL'
+                ? settings.statuses.length
+                : settings.statuses.filter((s) => normalizeStatusGroup(s.group, s.name) === tab).length;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => {
+                  setActiveStatusGroupTab(tab);
+                  if (tab !== 'ALL') setNewStatusGroup(tab);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                  isSelected
+                    ? 'bg-amber-100/90 border-amber-400 text-amber-950 shadow-2xs'
+                    : 'bg-[#FAF8F5] border-amber-200/70 text-zinc-600 hover:bg-amber-50/50'
+                }`}
+              >
+                {tab === 'Photos' && <Camera className="w-3.5 h-3.5 text-indigo-600" />}
+                {tab === 'Videos' && <Video className="w-3.5 h-3.5 text-rose-600" />}
+                {tab === 'Albums' && <BookOpen className="w-3.5 h-3.5 text-amber-700" />}
+                <span>{tab === 'ALL' ? 'All Groups' : `${tab} Statuses`}</span>
+                <span className="px-1.5 py-0.2 rounded-full bg-white border border-amber-200/70 text-[10px] font-black text-amber-900">
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Add Status Form */}
         {isAddingStatus && (
-          <div className="p-4 bg-[#FEFDF8] rounded-2xl border border-amber-300 space-y-3 shadow-sm max-w-lg">
+          <div className="p-4 bg-[#FEFDF8] rounded-2xl border border-amber-300 space-y-3 shadow-sm max-w-xl">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black text-amber-950">Add New Status Stage</span>
               <button
@@ -683,13 +759,42 @@ export default function PostProductionSettingsTab({
               </button>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(['Photos', 'Videos', 'Albums'] as StatusCategoryGroup[]).map((grp) => {
+                const selectedGrp = activeStatusGroupTab !== 'ALL' ? activeStatusGroupTab : newStatusGroup;
+                return (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => {
+                      if (activeStatusGroupTab !== 'ALL') setActiveStatusGroupTab(grp);
+                      setNewStatusGroup(grp);
+                    }}
+                    className={`py-1.5 px-2.5 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      selectedGrp === grp
+                        ? 'bg-amber-100 border-amber-400 text-amber-950 font-black'
+                        : 'bg-white border-amber-200/70 text-zinc-600 hover:bg-amber-50'
+                    }`}
+                  >
+                    {grp === 'Photos' && <Camera className="w-3.5 h-3.5 text-indigo-600" />}
+                    {grp === 'Videos' && <Video className="w-3.5 h-3.5 text-rose-600" />}
+                    {grp === 'Albums' && <BookOpen className="w-3.5 h-3.5 text-amber-700" />}
+                    <span>{grp} Status</span>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="flex items-center gap-2">
               <input
                 type="text"
                 autoFocus
-                placeholder="Status Name (e.g. Color Grading, Rough Cut, Client Revisions)..."
+                placeholder="Status Name (e.g. Color Grading, Sheet Designing, Sent for Printing)..."
                 value={newStatusName}
                 onChange={(e) => setNewStatusName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddStatus();
+                }}
                 className="flex-1 px-3 py-1.5 text-xs bg-white border border-amber-200 rounded-lg text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500"
               />
             </div>
@@ -727,109 +832,167 @@ export default function PostProductionSettingsTab({
           </div>
         )}
 
-        {/* Existing Statuses List - Vertical Stack */}
-        <div className="space-y-2">
-          {settings.statuses.map((st, sIdx) => {
-            const isEditing = editingStatusId === st.id;
+        {/* Existing Statuses Grouped by Photos / Videos / Albums */}
+        <div className="space-y-5">
+          {(['Photos', 'Videos', 'Albums'] as StatusCategoryGroup[])
+            .filter((grp) => activeStatusGroupTab === 'ALL' || activeStatusGroupTab === grp)
+            .map((grp) => {
+              const groupList = settings.statuses.filter(
+                (st) => normalizeStatusGroup(st.group, st.name) === grp
+              );
+              const headerTheme =
+                grp === 'Photos'
+                  ? 'bg-[#F4F7FF] border-[#DCE6FA] text-indigo-950'
+                  : grp === 'Videos'
+                  ? 'bg-[#FFF5F7] border-[#FADCE1] text-rose-950'
+                  : 'bg-[#FEF9EE] border-[#F5E2B8] text-amber-950';
 
-            if (isEditing) {
               return (
-                <div key={st.id} className="p-3.5 bg-white rounded-xl border-2 border-amber-400 shadow-sm space-y-3">
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input
-                      type="text"
-                      autoFocus
-                      value={editStatusName}
-                      onChange={(e) => setEditStatusName(e.target.value)}
-                      placeholder="Status Name"
-                      className="flex-1 px-3 py-1.5 text-xs bg-[#FEFDF8] border border-amber-200 rounded-lg text-amber-950 font-bold focus:outline-none focus:ring-1 focus:ring-amber-500"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleSaveEditStatus(st.id);
-                        if (e.key === 'Escape') handleCancelEditStatus();
-                      }}
-                    />
-                    <div className="flex items-center gap-1.5 justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveEditStatus(st.id)}
-                        disabled={!editStatusName.trim()}
-                        className="px-3 py-1.5 text-xs font-bold bg-[#0F9D58] hover:bg-[#0B8043] disabled:opacity-50 text-white rounded-lg transition flex items-center gap-1 cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Save</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCancelEditStatus}
-                        className="px-2.5 py-1.5 text-xs font-bold text-zinc-600 hover:text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition cursor-pointer"
-                      >
-                        Cancel
-                      </button>
+                <div key={grp} className="space-y-2">
+                  <div
+                    className={`px-3.5 py-2 rounded-xl border flex items-center justify-between ${headerTheme}`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider">
+                      {grp === 'Photos' && <Camera className="w-4 h-4 text-indigo-600" />}
+                      {grp === 'Videos' && <Video className="w-4 h-4 text-rose-600" />}
+                      {grp === 'Albums' && <BookOpen className="w-4 h-4 text-amber-700" />}
+                      <span>{grp} Statuses</span>
+                      <span className="px-2 py-0.5 rounded-full bg-white/90 text-[10px] font-extrabold border border-black/5">
+                        {groupList.length}
+                      </span>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewStatusGroup(grp);
+                        setIsAddingStatus(true);
+                      }}
+                      className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white border border-black/10 transition flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add {grp} Status</span>
+                    </button>
                   </div>
 
-                  {/* Color Picker Swatches */}
-                  <div className="flex items-center gap-2 pt-1 border-t border-amber-100">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-zinc-500">Color:</span>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {PRESET_COLORS.map((col) => (
-                        <button
-                          key={col}
-                          type="button"
-                          onClick={() => setEditStatusColor(col)}
-                          className={`w-5 h-5 rounded-full cursor-pointer transition flex items-center justify-center ${
-                            editStatusColor === col ? 'ring-2 ring-amber-950 ring-offset-1 scale-110' : 'hover:scale-105'
-                          }`}
-                          style={{ backgroundColor: col }}
-                        >
-                          {editStatusColor === col && <Check className="w-3 h-3 text-white" />}
-                        </button>
-                      ))}
+                  {groupList.length === 0 ? (
+                    <div className="p-3 rounded-xl border border-dashed border-amber-200 text-xs text-zinc-400 italic">
+                      No custom statuses in {grp} yet.
                     </div>
-                  </div>
+                  ) : (
+                    groupList.map((st, sIdx) => {
+                      const isEditing = editingStatusId === st.id;
+
+                      if (isEditing) {
+                        return (
+                          <div key={st.id} className="p-3.5 bg-white rounded-xl border-2 border-amber-400 shadow-sm space-y-3">
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                              <input
+                                type="text"
+                                autoFocus
+                                value={editStatusName}
+                                onChange={(e) => setEditStatusName(e.target.value)}
+                                placeholder="Status Name"
+                                className="flex-1 px-3 py-1.5 text-xs bg-[#FEFDF8] border border-amber-200 rounded-lg text-amber-950 font-bold focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleSaveEditStatus(st.id);
+                                  if (e.key === 'Escape') handleCancelEditStatus();
+                                }}
+                              />
+                              <select
+                                value={editStatusGroup}
+                                onChange={(e) => setEditStatusGroup(e.target.value as StatusCategoryGroup)}
+                                className="px-2.5 py-1.5 text-xs font-bold bg-[#FEFDF8] border border-amber-200 rounded-lg text-amber-950"
+                              >
+                                <option value="Photos">Photos Group</option>
+                                <option value="Videos">Videos Group</option>
+                                <option value="Albums">Albums Group</option>
+                              </select>
+                              <div className="flex items-center gap-1.5 justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditStatus(st.id)}
+                                  disabled={!editStatusName.trim()}
+                                  className="px-3 py-1.5 text-xs font-bold bg-[#0F9D58] hover:bg-[#0B8043] disabled:opacity-50 text-white rounded-lg transition flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Save</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleCancelEditStatus}
+                                  className="px-2.5 py-1.5 text-xs font-bold text-zinc-600 hover:text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Color Picker Swatches */}
+                            <div className="flex items-center gap-2 pt-1 border-t border-amber-100">
+                              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-500">Color:</span>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {PRESET_COLORS.map((col) => (
+                                  <button
+                                    key={col}
+                                    type="button"
+                                    onClick={() => setEditStatusColor(col)}
+                                    className={`w-5 h-5 rounded-full cursor-pointer transition flex items-center justify-center ${
+                                      editStatusColor === col ? 'ring-2 ring-amber-950 ring-offset-1 scale-110' : 'hover:scale-105'
+                                    }`}
+                                    style={{ backgroundColor: col }}
+                                  >
+                                    {editStatusColor === col && <Check className="w-3 h-3 text-white" />}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={st.id}
+                          className="p-3 bg-[#FAF8F5] rounded-xl border border-amber-200/90 hover:border-amber-400 transition-all flex items-center justify-between gap-3 shadow-2xs group"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center font-bold shrink-0 border border-amber-200/60 text-[11px]">
+                              {sIdx + 1}
+                            </div>
+                            <span
+                              className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs ring-1 ring-black/10"
+                              style={{ backgroundColor: st.color }}
+                            />
+                            <span className="text-xs font-black text-amber-950 truncate">
+                              {st.name}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditStatus(st)}
+                              className="p-1.5 text-zinc-500 hover:text-amber-800 hover:bg-amber-100/60 rounded-lg transition cursor-pointer"
+                              title={`Edit "${st.name}"`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteStatus(st.id)}
+                              className="p-1.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                              title={`Delete status "${st.name}"`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               );
-            }
-
-            return (
-              <div
-                key={st.id}
-                className="p-3 bg-[#FAF8F5] rounded-xl border border-amber-200/90 hover:border-amber-400 transition-all flex items-center justify-between gap-3 shadow-2xs group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center font-bold shrink-0 border border-amber-200/60 text-[11px]">
-                    {sIdx + 1}
-                  </div>
-                  <span
-                    className="w-3.5 h-3.5 rounded-full shrink-0 shadow-2xs ring-1 ring-black/10"
-                    style={{ backgroundColor: st.color }}
-                  />
-                  <span className="text-xs font-black text-amber-950 truncate">
-                    {st.name}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleStartEditStatus(st)}
-                    className="p-1.5 text-zinc-500 hover:text-amber-800 hover:bg-amber-100/60 rounded-lg transition cursor-pointer"
-                    title={`Edit "${st.name}"`}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteStatus(st.id)}
-                    className="p-1.5 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                    title={`Delete status "${st.name}"`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+            })}
         </div>
       </div>
     </div>

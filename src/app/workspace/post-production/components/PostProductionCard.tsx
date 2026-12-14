@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  ChevronDown, Calendar, Layers, FileCheck, Plus, Sparkles, UserCheck, Search, X, Trash2, RotateCcw, History,
+  ChevronDown, Calendar, Layers, FileCheck, Plus, Sparkles, UserCheck, Search, X, Trash2, RotateCcw, History, Eye,
   Heart, Crown, Wine, Sun, Flower2, Music, Gem, Martini
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -29,10 +29,14 @@ export interface PostProductionProjectData {
   event_type?: string | null;
   project_manager_id?: string | null;
   project_manager_name?: string | null;
+  salesperson_id?: string | null;
+  salesperson_name?: string | null;
   overall_status: 'active' | 'delayed' | 'completed' | 'trash';
   deliverables: PostProductionDeliverable[];
   quotation_id?: string | null;
   quotation_title?: string | null;
+  quotation_version?: string | number | null;
+  quotation_view_url?: string | null;
   enabled_segments?: string[];
   disabled_categories?: Record<string, string[]>;
   is_trash?: boolean;
@@ -45,6 +49,7 @@ interface PostProductionCardProps {
   eventTypes?: { id?: string; name: string; category?: string }[];
   isExpanded: boolean;
   isHighlighted?: boolean;
+  highlightedDeliverableIds?: Set<string>;
   canManage?: boolean;
   isAllView?: boolean;
   isAssignedView?: boolean;
@@ -69,6 +74,7 @@ export default function PostProductionCard({
   eventTypes,
   isExpanded,
   isHighlighted = false,
+  highlightedDeliverableIds,
   canManage: propCanManage,
   isAllView = false,
   isAssignedView = false,
@@ -98,10 +104,15 @@ export default function PostProductionCard({
   // ONLY visible for Studio Owner, ALL_VIEW (All Projects View Only), and ALL_MANAGE (Full Manage Access).
   const canViewHistory = isOwner || (!isAssignedView && (canManage || isAllView));
   const [localPM, setLocalPM] = useState<string | null>(project.project_manager_name || null);
+  const [localSalesperson, setLocalSalesperson] = useState<string | null>(project.salesperson_name || null);
 
   useEffect(() => {
     setLocalPM(project.project_manager_name || null);
   }, [project.project_manager_name]);
+
+  useEffect(() => {
+    setLocalSalesperson(project.salesperson_name || null);
+  }, [project.salesperson_name]);
 
   const deliverables = useMemo(() => project.deliverables || [], [project.deliverables]);
 
@@ -371,6 +382,111 @@ export default function PostProductionCard({
       });
     }
 
+    if (targetItem && fields.title !== undefined && fields.title !== targetItem.title) {
+      logAudit({
+        actionType: 'item_updated',
+        title: `Renamed deliverable "${targetItem.title}"`,
+        deliverableId: itemId,
+        deliverableTitle: fields.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: targetItem.title,
+        newValue: fields.title,
+        details: `Deliverable title changed from "${targetItem.title}" to "${fields.title}"`
+      });
+    }
+
+    if (targetItem && fields.specs !== undefined && (fields.specs || '') !== (targetItem.specs || targetItem.count || '')) {
+      logAudit({
+        actionType: 'item_updated',
+        title: `Updated specs for ${targetItem.title}`,
+        deliverableId: itemId,
+        deliverableTitle: targetItem.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: String(targetItem.specs || targetItem.count || 'None'),
+        newValue: String(fields.specs || 'None'),
+        details: `Specs updated from "${targetItem.specs || targetItem.count || 'None'}" to "${fields.specs || 'None'}"`
+      });
+    }
+
+    if (
+      targetItem &&
+      ((fields.agreed_amount !== undefined && Number(fields.agreed_amount) !== Number(targetItem.agreed_amount || 0)) ||
+        (fields.paid_amount !== undefined && Number(fields.paid_amount) !== Number(targetItem.paid_amount || 0)))
+    ) {
+      logAudit({
+        actionType: 'commercials_updated',
+        title: `Updated commercials for ${targetItem.title}`,
+        deliverableId: itemId,
+        deliverableTitle: targetItem.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: `Agreed ₹${Number(targetItem.agreed_amount || 0)} · Paid ₹${Number(targetItem.paid_amount || 0)}`,
+        newValue: `Agreed ₹${Number(fields.agreed_amount ?? targetItem.agreed_amount ?? 0)} · Paid ₹${Number(fields.paid_amount ?? targetItem.paid_amount ?? 0)}`,
+        details: `Commercial ledger updated for ${fields.assigned_to || targetItem.assigned_to || 'Specialist'}`
+      });
+    }
+
+    if (targetItem && fields.printer_name !== undefined && fields.printer_name !== targetItem.printer_name) {
+      logAudit({
+        actionType: 'assignee_changed',
+        title: `Assigned Printing Lab for ${targetItem.title}`,
+        deliverableId: itemId,
+        deliverableTitle: targetItem.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: targetItem.printer_name || 'Unassigned',
+        newValue: fields.printer_name || 'Unassigned',
+        details: `Printing Lab set to ${fields.printer_name || 'Unassigned'}`
+      });
+    }
+
+    if (targetItem && fields.printing_status !== undefined && fields.printing_status !== targetItem.printing_status) {
+      logAudit({
+        actionType: 'status_changed',
+        title: `Updated printing status for ${targetItem.title}`,
+        deliverableId: itemId,
+        deliverableTitle: targetItem.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: targetItem.printing_status || 'Pending',
+        newValue: fields.printing_status || 'Pending',
+        details: `Printing status changed to "${fields.printing_status || 'Pending'}"`
+      });
+    }
+
+    if (targetItem && fields.printing_due_date !== undefined && (fields.printing_due_date || '') !== (targetItem.printing_due_date || '')) {
+      logAudit({
+        actionType: 'due_date_changed',
+        title: `Updated printing due date for ${targetItem.title}`,
+        deliverableId: itemId,
+        deliverableTitle: targetItem.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: targetItem.printing_due_date || 'Not Selected',
+        newValue: fields.printing_due_date || 'Not Selected',
+        details: `Printing due date changed to "${fields.printing_due_date || 'Not Selected'}"`
+      });
+    }
+
+    if (targetItem && fields.drive_links !== undefined) {
+      const prevCount = targetItem.drive_links?.length || 0;
+      const nextCount = fields.drive_links?.length || 0;
+      const latestUrl = fields.drive_links?.[nextCount - 1]?.url || fields.drive_link || '';
+      logAudit({
+        actionType: 'link_added',
+        title: `Updated attached links on ${targetItem.title}`,
+        deliverableId: itemId,
+        deliverableTitle: targetItem.title,
+        category: targetItem.category,
+        segment: targetItem.segment,
+        oldValue: `${prevCount} link(s)`,
+        newValue: `${nextCount} link(s)`,
+        details: latestUrl ? `Attached link: ${latestUrl}` : `Updated attached links (${nextCount})`
+      });
+    }
+
     onUpdateProject(project.id, {
       deliverables: updated,
       overall_status: newStatus as any,
@@ -393,7 +509,15 @@ export default function PostProductionCard({
       });
     }
     const updated = deliverables.filter(item => item.id !== itemId);
-    onUpdateProject(project.id, { deliverables: updated });
+    const currentDisabled = project.disabled_categories || {};
+    const prevDeletedTitles = currentDisabled.__deleted_titles__ || [];
+    const nextDisabled = targetItem?.title
+      ? {
+          ...currentDisabled,
+          __deleted_titles__: Array.from(new Set([...prevDeletedTitles, targetItem.title])),
+        }
+      : currentDisabled;
+    onUpdateProject(project.id, { deliverables: updated, disabled_categories: nextDisabled });
   };
 
   // Handle Add Item to Category with Specs
@@ -430,6 +554,15 @@ export default function PostProductionCard({
 
   // Handle Remove / Hide Category in a Segment
   const handleRemoveCategory = (segment: string, category: string) => {
+    logAudit({
+      actionType: 'category_removed',
+      title: `Removed category "${category}" from ${segment}`,
+      category,
+      segment,
+      oldValue: category,
+      newValue: 'Removed',
+      details: `Removed "${category}" category from ${segment} segment`
+    });
     const currentDisabled = project.disabled_categories || {};
     const segDisabled = currentDisabled[segment] || [];
     const nextDisabled = {
@@ -442,6 +575,14 @@ export default function PostProductionCard({
 
   // Handle Add / Restore Category in a Segment
   const handleAddCategory = (segment: string, category: string) => {
+    logAudit({
+      actionType: 'category_added',
+      title: `Added category "${category}" in ${segment}`,
+      category,
+      segment,
+      newValue: category,
+      details: `Added "${category}" category to ${segment} segment`
+    });
     const currentDisabled = project.disabled_categories || {};
     const segDisabled = (currentDisabled[segment] || []).filter(c => c !== category);
     const nextDisabled = {
@@ -491,6 +632,13 @@ export default function PostProductionCard({
       return;
     }
     const next = [...enabledSegments, trimmed];
+    logAudit({
+      actionType: 'segment_added',
+      title: `Added segment "${trimmed}"`,
+      segment: trimmed,
+      newValue: trimmed,
+      details: `Added new event segment "${trimmed}" to project`
+    });
     onUpdateProject(project.id, { enabled_segments: next });
     setActiveSegmentTab(trimmed);
     setIsAddingSegment(false);
@@ -499,6 +647,15 @@ export default function PostProductionCard({
 
   // Handle Remove Entire Segment
   const handleRemoveSegment = (segName: string) => {
+    const removedCount = deliverables.filter(d => d.segment === segName).length;
+    logAudit({
+      actionType: 'segment_deleted',
+      title: `Deleted segment "${segName}"`,
+      segment: segName,
+      oldValue: segName,
+      newValue: 'Deleted',
+      details: `Removed "${segName}" segment (${removedCount} deliverable${removedCount === 1 ? '' : 's'})`
+    });
     const nextSegments = enabledSegments.filter(s => s !== segName);
     // Hide or filter deliverables of this segment
     const updatedDeliverables = deliverables.filter(d => d.segment !== segName);
@@ -889,9 +1046,10 @@ export default function PostProductionCard({
                   </div>
                 </div>
 
-                {/* PM & Final Quotation Info Card (No Sync Button — Clean Name & Version) */}
+                {/* PM, Salesperson & Clickable Final Quotation Info Card */}
                 <div className="p-3 rounded-2xl bg-white/95 dark:bg-stone-900/90 border border-[#EAE2D3] dark:border-stone-800 space-y-2.5 shadow-2xs">
-                  <div className="space-y-1.5">
+                  {/* 1. Project Manager */}
+                  <div className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
                         Project Manager
@@ -938,22 +1096,104 @@ export default function PostProductionCard({
                     />
                   </div>
 
-                  {project.quotation_title && (
-                    <div className="pt-2.5 border-t border-[#F4EFE5] dark:border-stone-800 flex items-start gap-2">
-                      <FileCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-                          Selected Quotation
+                  {/* 2. Salesperson (Profile Picture + Name, Synced with Finance Handled By / CRM) */}
+                  <div className="pt-2 border-t border-[#F4EFE5] dark:border-stone-800 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                        Salesperson
+                      </span>
+                    </div>
+                    <UnifiedTeamAssignDropdown
+                      selectedId={project.salesperson_id}
+                      selectedName={localSalesperson}
+                      disabled={isReadOnly}
+                      teamMembers={teamMembers}
+                      hideRoleInTrigger={true}
+                      triggerClassName="h-9 py-1.5 rounded-xl w-full"
+                      placeholder={localSalesperson && localSalesperson !== 'unassigned' ? localSalesperson : 'Assign Salesperson'}
+                      searchPlaceholder="Search salesperson..."
+                      variant="select-input"
+                      onSelect={(mem) => {
+                        if (isReadOnly) return;
+                        const nextName = mem.name || null;
+                        const nextId = mem.id || null;
+                        if (localSalesperson !== nextName) {
+                          logAudit({
+                            actionType: 'salesperson_assigned',
+                            title: 'Changed Salesperson',
+                            oldValue: localSalesperson || 'Unassigned',
+                            newValue: nextName || 'Unassigned',
+                            details: `Salesperson set to ${nextName || 'Unassigned'}`
+                          });
+                        }
+                        setLocalSalesperson(nextName);
+                        onUpdateProject(project.id, {
+                          salesperson_id: nextId,
+                          salesperson_name: nextName,
+                        });
+                      }}
+                    />
+                  </div>
+
+                  {/* 3. Selected Final Quotation (Version Badge + Clickable View Action) */}
+                  {(project.quotation_title || project.quotation_id) && (() => {
+                    const resolvedViewUrl =
+                      project.quotation_view_url ||
+                      (project.quotation_id
+                        ? `/workspace/quotations/builder/templet/${encodeURIComponent(project.quotation_id)}?preview=public&token=${encodeURIComponent(project.quotation_id)}&internal=true`
+                        : null);
+                    const verLabel = project.quotation_version
+                      ? String(project.quotation_version).toUpperCase().startsWith('V')
+                        ? String(project.quotation_version).toUpperCase()
+                        : `V${project.quotation_version}`
+                      : 'FINAL';
+
+                    return (
+                      <div className="pt-2 border-t border-[#F4EFE5] dark:border-stone-800">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500">
+                            Final Quotation
+                          </span>
+                          <span className="px-1.5 py-0.2 rounded-md text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            {verLabel}
+                          </span>
                         </div>
+
                         <div
-                          className="text-xs font-bold text-emerald-800 dark:text-emerald-300 leading-snug break-words"
-                          title={project.quotation_title}
+                          onClick={() => {
+                            if (resolvedViewUrl) {
+                              window.open(resolvedViewUrl, '_blank', 'noopener,noreferrer');
+                            }
+                          }}
+                          className={`group/quote p-2 rounded-xl border border-emerald-200/90 bg-emerald-50/50 hover:bg-emerald-50 hover:border-emerald-400 transition flex items-center justify-between gap-2 ${
+                            resolvedViewUrl ? 'cursor-pointer' : ''
+                          }`}
+                          title={resolvedViewUrl ? 'Click to view Final Quotation' : project.quotation_title || ''}
                         >
-                          {project.quotation_title}
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <FileCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            <span className="text-xs font-bold text-emerald-900 dark:text-emerald-300 truncate group-hover/quote:underline">
+                              {project.quotation_title || project.quotation_id}
+                            </span>
+                          </div>
+
+                          {resolvedViewUrl && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                window.open(resolvedViewUrl, '_blank', 'noopener,noreferrer');
+                              }}
+                              title="View Final Quotation"
+                              className="h-6 w-6 rounded-lg bg-white hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 transition flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {/* Vertical Segment Switcher (Crisp Lucide Icons, Click Active to Minimize/Expand) */}
@@ -1205,6 +1445,11 @@ export default function PostProductionCard({
 
                     const disabledCats = project.disabled_categories?.[segName] || [];
 
+                    const hasHighlightedInSeg = Boolean(
+                      highlightedDeliverableIds &&
+                        segDeliverables.some((d) => highlightedDeliverableIds.has(d.id))
+                    );
+
                     return (
                       <SegmentContainer
                         key={segName}
@@ -1214,13 +1459,14 @@ export default function PostProductionCard({
                         clientName={project.client_name}
                         workspaceId={project.workspace_id}
                         disabledCategories={disabledCats}
-                        isCollapsed={Boolean(collapsedSegments[segName])}
+                        isCollapsed={hasHighlightedInSeg ? false : Boolean(collapsedSegments[segName])}
                         onToggleCollapse={() => toggleSegmentCollapsed(segName)}
                         canManage={canManage}
                         isAllView={isAllView}
                         isAssignedView={isAssignedView}
                         isReadOnly={isReadOnly}
                         currentUser={currentUser}
+                        highlightedDeliverableIds={highlightedDeliverableIds}
                         onUpdateItem={handleUpdateItem}
                         onUpdateItemFields={handleUpdateItemFields}
                         onDeleteItem={handleDeleteItem}
@@ -1285,6 +1531,15 @@ export default function PostProductionCard({
         }}
         teamMembers={teamMembers}
         onAssigned={({ memberId, memberName }) => {
+          if (localPM !== memberName) {
+            logAudit({
+              actionType: 'pm_assigned',
+              title: 'Changed Project Manager',
+              oldValue: localPM || 'Unassigned',
+              newValue: memberName || 'Unassigned',
+              details: `Project Manager set to ${memberName || 'Unassigned'}`
+            });
+          }
           setLocalPM(memberName);
           onUpdateProject(project.id, {
             project_manager_id: memberId,
@@ -1299,6 +1554,7 @@ export default function PostProductionCard({
         isOpen={showHistoryDrawer}
         onClose={() => setShowHistoryDrawer(false)}
         projectId={project.id}
+        clientId={project.client_id}
         clientName={project.client_name}
         workspaceId={project.workspace_id}
       />

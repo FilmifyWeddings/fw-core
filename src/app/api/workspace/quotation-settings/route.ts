@@ -80,7 +80,10 @@ function mergeWithDefaults(rawSettings: any): WorkspaceQuotationSettings {
           shortcuts: Array.isArray(s.aiRules.shortcuts) ? s.aiRules.shortcuts : [],
         }
       : { customInstructions: '', shortcuts: [] },
-  };
+    ...(s.postProductionSettings && typeof s.postProductionSettings === 'object'
+      ? { postProductionSettings: s.postProductionSettings }
+      : {}),
+  } as WorkspaceQuotationSettings;
 }
 
 /**

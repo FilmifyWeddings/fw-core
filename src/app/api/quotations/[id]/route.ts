@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { extractFinancialsFromQuotation, extractCoupleNameFromQuotation, syncQuotationToTeamManagerEvents } from '@/lib/quotation-finance-sync';
+import { parseQuotationDeliverables, mergeDeliverablesNonDestructive } from '@/lib/services/postProductionSyncService';
 import { clearLeadSummaryCache } from '@/lib/quotation-summary-cache';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -49,7 +50,7 @@ export async function GET(
         .eq('workspace_id', userId)
         .order('updated_at', { ascending: false })
         .limit(1);
-      
+
       if (userQuotes && userQuotes.length > 0) {
         quotation = userQuotes[0];
       }
@@ -156,7 +157,7 @@ export async function PUT(
           updated_at: new Date().toISOString()
         }, { onConflict: 'template_id' });
 
-      // Auto-sync with Finance & Team Manager if quotation is final
+      // Auto-sync with Finance, Team Manager & Post-Production if quotation is final
       try {
         const { data: currentDoc } = await supabaseAdmin
           .from('quotation_documents')
@@ -244,6 +245,47 @@ export async function PUT(
             venue,
             wsClientId
           );
+
+          // Non-destructively sync Deliverables & Special Gifts into Post-Production if this quotation is Final
+          try {
+            const parsedPP = parseQuotationDeliverables({ content_json });
+            if (parsedPP.deliverables.length > 0) {
+              const targetPPClientId = wsClientId || targetLeadOrClientId;
+              const { data: existingPPPs } = await supabaseAdmin
+                .from('post_production_projects')
+                .select('id, deliverables, notes')
+                .or(`client_id.eq.${targetPPClientId},client_id.eq.${targetLeadOrClientId}`);
+
+              if (existingPPPs && existingPPPs.length > 0) {
+                const ppp = existingPPPs[0];
+                let deletedTitles: string[] = [];
+                try {
+                  const cfgMatch = String(ppp.notes || '').match(/pp_config:([^;]+);/);
+                  if (cfgMatch?.[1]) {
+                    const parsedCfg = JSON.parse(decodeURIComponent(cfgMatch[1]));
+                    deletedTitles = parsedCfg?.disabled_categories?.__deleted_titles__ || [];
+                  }
+                } catch (_) {}
+
+                const { merged, addedCount } = mergeDeliverablesNonDestructive(
+                  ppp.deliverables,
+                  parsedPP.deliverables,
+                  deletedTitles
+                );
+                if (addedCount > 0) {
+                  await supabaseAdmin
+                    .from('post_production_projects')
+                    .update({
+                      deliverables: merged,
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', ppp.id);
+                }
+              }
+            }
+          } catch (ppSyncErr) {
+            console.warn('[API quotations/[id]] Non-destructive Post-Production sync warning:', ppSyncErr);
+          }
         }
       } catch (syncErr) {
         console.error('[API quotations/[id]] Error syncing to finance/team manager:', syncErr);

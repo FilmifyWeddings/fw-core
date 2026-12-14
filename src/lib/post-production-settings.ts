@@ -2,6 +2,8 @@
 
 import { supabase } from '@/lib/supabase';
 
+export type StatusCategoryGroup = 'Photos' | 'Videos' | 'Albums';
+
 export interface PostProductionPresetItem {
   id?: string;
   title: string;
@@ -21,6 +23,7 @@ export interface PostProductionStatusSetting {
   id: string;
   name: string;
   color: string;
+  group?: StatusCategoryGroup;
 }
 
 export interface PostProductionSettingsData {
@@ -37,6 +40,29 @@ export function normalizePreset(preset: PostProductionPreset): { id?: string; ti
     title: (preset.title || '').trim(),
     specs: (preset.specs || preset.count || '').toString().trim(),
   };
+}
+
+export function normalizeStatusGroup(rawGroup?: string | null, statusName?: string | null): StatusCategoryGroup {
+  const g = (rawGroup || '').trim().toLowerCase();
+  if (g === 'videos' || g === 'video') return 'Videos';
+  if (g === 'albums' || g === 'album' || g === 'print') return 'Albums';
+  if (g === 'photos' || g === 'photo') return 'Photos';
+
+  const n = (statusName || '').toLowerCase();
+  if (/sheet|album|print|dispatch|bind|layout|proof/i.test(n)) return 'Albums';
+  if (/footage|cut|sound|render|film|reel|sync/i.test(n)) return 'Videos';
+  return 'Photos';
+}
+
+export function getOrderedStatusGroups(activeCategory?: string | null): StatusCategoryGroup[] {
+  const c = (activeCategory || '').trim().toLowerCase();
+  if (c.includes('video') || c.includes('film')) {
+    return ['Videos', 'Photos', 'Albums'];
+  }
+  if (c.includes('album') || c.includes('book') || c.includes('gift') || c.includes('print')) {
+    return ['Albums', 'Photos', 'Videos'];
+  }
+  return ['Photos', 'Videos', 'Albums'];
 }
 
 export const DEFAULT_POST_PRODUCTION_CATEGORIES: PostProductionCategorySetting[] = [
@@ -75,10 +101,27 @@ export const DEFAULT_POST_PRODUCTION_CATEGORIES: PostProductionCategorySetting[]
 ];
 
 export const DEFAULT_POST_PRODUCTION_STATUSES: PostProductionStatusSetting[] = [
-  { id: 'st_upcoming', name: 'Upcoming', color: '#f59e0b' },
-  { id: 'st_progress', name: 'In Progress', color: '#0ea5e9' },
-  { id: 'st_review', name: 'Under Review', color: '#a855f7' },
-  { id: 'st_done', name: 'Done', color: '#10b981' },
+  // Photos Statuses
+  { id: 'st_ph_upcoming', name: 'Upcoming', color: '#f59e0b', group: 'Photos' },
+  { id: 'st_ph_raw', name: 'Raw Data Received', color: '#6366f1', group: 'Photos' },
+  { id: 'st_ph_progress', name: 'In Progress', color: '#0ea5e9', group: 'Photos' },
+  { id: 'st_ph_review', name: 'Under Review', color: '#a855f7', group: 'Photos' },
+  { id: 'st_ph_done', name: 'Done', color: '#10b981', group: 'Photos' },
+  // Videos Statuses
+  { id: 'st_vid_upcoming', name: 'Upcoming', color: '#f59e0b', group: 'Videos' },
+  { id: 'st_vid_sync', name: 'Footage Synced', color: '#6366f1', group: 'Videos' },
+  { id: 'st_vid_progress', name: 'In Progress', color: '#0ea5e9', group: 'Videos' },
+  { id: 'st_vid_review', name: 'Under Review', color: '#a855f7', group: 'Videos' },
+  { id: 'st_vid_revision', name: 'Revision In Progress', color: '#ec4899', group: 'Videos' },
+  { id: 'st_vid_done', name: 'Done', color: '#10b981', group: 'Videos' },
+  // Albums Statuses
+  { id: 'st_alb_upcoming', name: 'Upcoming', color: '#f59e0b', group: 'Albums' },
+  { id: 'st_alb_selection', name: 'Photo Selection Pending', color: '#f97316', group: 'Albums' },
+  { id: 'st_alb_design', name: 'Sheet Designing', color: '#0ea5e9', group: 'Albums' },
+  { id: 'st_alb_approval', name: 'Client Approval Pending', color: '#a855f7', group: 'Albums' },
+  { id: 'st_alb_print', name: 'Sent for Printing', color: '#6366f1', group: 'Albums' },
+  { id: 'st_alb_dispatched', name: 'Dispatched', color: '#14b8a6', group: 'Albums' },
+  { id: 'st_alb_done', name: 'Done', color: '#10b981', group: 'Albums' },
 ];
 
 export const DEFAULT_POST_PRODUCTION_SETTINGS: PostProductionSettingsData = {
@@ -86,195 +129,259 @@ export const DEFAULT_POST_PRODUCTION_SETTINGS: PostProductionSettingsData = {
   statuses: DEFAULT_POST_PRODUCTION_STATUSES,
 };
 
-const STORAGE_KEY = 'fw_post_production_settings';
-const CACHE_TTL_MS = 120000; // 2 minutes
+export function ensureGroupedStatuses(rawStatuses?: PostProductionStatusSetting[] | null): PostProductionStatusSetting[] {
+  if (!Array.isArray(rawStatuses) || rawStatuses.length === 0) {
+    return DEFAULT_POST_PRODUCTION_STATUSES;
+  }
 
-// In-memory module-level cache & in-flight promise deduplication
+  // Normalize existing statuses
+  const normalized = rawStatuses
+    .filter((s) => s && typeof s.name === 'string' && s.name.trim())
+    .map((s, idx) => ({
+      id: s.id || `st_${idx}_${Date.now()}`,
+      name: s.name.trim(),
+      color: s.color || '#6366f1',
+      group: normalizeStatusGroup(s.group, s.name),
+    }));
+
+  // If legacy workspace only had ungrouped flat statuses (e.g. 4 defaults in Photos only),
+  // seed Videos & Albums groups non-destructively so all 3 category groups exist out of the box!
+  const hasVideos = normalized.some((s) => s.group === 'Videos');
+  const hasAlbums = normalized.some((s) => s.group === 'Albums');
+
+  const result = [...normalized];
+  if (!hasVideos) {
+    result.push(...DEFAULT_POST_PRODUCTION_STATUSES.filter((s) => s.group === 'Videos'));
+  }
+  if (!hasAlbums) {
+    result.push(...DEFAULT_POST_PRODUCTION_STATUSES.filter((s) => s.group === 'Albums'));
+  }
+  return result;
+}
+
+const STORAGE_KEY = 'fw_post_production_settings';
+const CACHE_TTL_MS = 90000;
+
 const memoryCache: Record<string, PostProductionSettingsData | undefined> = {};
 const inFlightPromise: Record<string, Promise<PostProductionSettingsData> | undefined> = {};
 const lastFetchTime: Record<string, number | undefined> = {};
 
 function resolveTargetWsId(workspaceId?: string): string {
   let targetWsId: string = workspaceId || '';
-
   if (!targetWsId && typeof window !== 'undefined') {
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      targetWsId = urlParams.get('studio') || urlParams.get('workspace_id') || localStorage.getItem('active_workspace_id') || '';
+      targetWsId =
+        urlParams.get('studio') ||
+        urlParams.get('workspace_id') ||
+        localStorage.getItem('active_workspace_id') ||
+        '';
     } catch (_) {}
   }
-
   return targetWsId || 'ws_demo';
 }
 
-/**
- * Synchronously get cached post-production settings in 0ms (memory-first, then localStorage fallback).
- */
 export function getCachedPostProductionSettings(workspaceId?: string): PostProductionSettingsData {
   const finalWsId = resolveTargetWsId(workspaceId);
-
-  // 1. Check in-memory cache
   if (memoryCache[finalWsId]) {
-    return memoryCache[finalWsId];
+    return memoryCache[finalWsId]!;
   }
-
-  // 2. Check localStorage
   if (typeof window !== 'undefined') {
     try {
       const cached = localStorage.getItem(`${STORAGE_KEY}_${finalWsId}`);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed.categories && parsed.statuses) {
-          memoryCache[finalWsId] = parsed;
-          return parsed;
+          const normalized: PostProductionSettingsData = {
+            categories: parsed.categories,
+            statuses: ensureGroupedStatuses(parsed.statuses),
+          };
+          memoryCache[finalWsId] = normalized;
+          return normalized;
         }
       }
     } catch (_) {}
   }
-
   return DEFAULT_POST_PRODUCTION_SETTINGS;
 }
 
-/**
- * Fetch Post-Production Settings from Supabase with Strict Multi-Tenant Isolation.
- * Strictly queries the requested workspace_id. Deduplicates in-flight calls and uses in-memory cache.
- */
-export async function fetchPostProductionSettings(workspaceId?: string): Promise<PostProductionSettingsData> {
+export async function fetchPostProductionSettings(
+  workspaceId?: string,
+  forceFresh = false
+): Promise<PostProductionSettingsData> {
   const finalWsId = resolveTargetWsId(workspaceId);
-
-  // 1. Check in-memory cache (fresh within TTL)
   const cachedMem = memoryCache[finalWsId];
   const lastTime = lastFetchTime[finalWsId] || 0;
-  const isFresh = cachedMem && (Date.now() - lastTime < CACHE_TTL_MS);
 
-  if (isFresh) {
+  if (!forceFresh && cachedMem && Date.now() - lastTime < CACHE_TTL_MS) {
     return cachedMem;
   }
 
-  // 2. If memory cache exists but is stale, return it immediately and revalidate in background
-  if (cachedMem) {
-    if (!inFlightPromise[finalWsId]) {
-      inFlightPromise[finalWsId] = syncFromSupabase(finalWsId).finally(() => {
-        delete inFlightPromise[finalWsId];
-      });
-    }
-    return cachedMem;
+  if (!forceFresh && inFlightPromise[finalWsId]) {
+    return inFlightPromise[finalWsId]!;
   }
 
-  // 3. Check localStorage
-  if (typeof window !== 'undefined') {
-    try {
-      const cached = localStorage.getItem(`${STORAGE_KEY}_${finalWsId}`);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed.categories && parsed.statuses) {
-          memoryCache[finalWsId] = parsed;
-          lastFetchTime[finalWsId] = Date.now();
-          // Revalidate in background if not already in flight
-          if (!inFlightPromise[finalWsId]) {
-            inFlightPromise[finalWsId] = syncFromSupabase(finalWsId).finally(() => {
-              delete inFlightPromise[finalWsId];
-            });
-          }
-          return parsed;
-        }
-      }
-    } catch (_) {}
-  }
-
-  // 4. If request is already in-flight, await the same promise (prevents 200+ concurrent requests!)
-  if (inFlightPromise[finalWsId]) {
-    return inFlightPromise[finalWsId];
-  }
-
-  // 5. Fetch directly from Supabase with deduplication
-  inFlightPromise[finalWsId] = syncFromSupabase(finalWsId).finally(() => {
+  inFlightPromise[finalWsId] = syncFromBackend(finalWsId).finally(() => {
     delete inFlightPromise[finalWsId];
   });
 
-  return inFlightPromise[finalWsId];
+  return inFlightPromise[finalWsId]!;
 }
 
-async function syncFromSupabase(workspaceId: string): Promise<PostProductionSettingsData> {
-  if (!workspaceId) {
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      return {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      };
+    }
+  } catch (_) {}
+  return { 'Content-Type': 'application/json' };
+}
+
+async function syncFromBackend(workspaceId: string): Promise<PostProductionSettingsData> {
+  if (!workspaceId || workspaceId === 'ws_demo') {
     return DEFAULT_POST_PRODUCTION_SETTINGS;
   }
 
   try {
-    // Strictly match exact workspace_id for tenant isolation
-    const res = await supabase
-      .from('post_production_settings')
-      .select('categories, statuses')
-      .eq('workspace_id', workspaceId)
-      .maybeSingle();
-
-    if (!res.error && res.data && res.data.categories && res.data.statuses) {
-      const result: PostProductionSettingsData = {
-        categories: Array.isArray(res.data.categories) && res.data.categories.length > 0 
-          ? res.data.categories 
-          : DEFAULT_POST_PRODUCTION_CATEGORIES,
-        statuses: Array.isArray(res.data.statuses) && res.data.statuses.length > 0 
-          ? res.data.statuses 
-          : DEFAULT_POST_PRODUCTION_STATUSES,
-      };
-
-      memoryCache[workspaceId] = result;
-      lastFetchTime[workspaceId] = Date.now();
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(`${STORAGE_KEY}_${workspaceId}`, JSON.stringify(result));
+    const headers = await getAuthHeaders();
+    const res = await fetch(
+      `/api/workspace/post-production/settings?workspace_id=${encodeURIComponent(workspaceId)}`,
+      { headers }
+    );
+    if (res.ok) {
+      const json = await res.json();
+      if (json.success && json.settings) {
+        const result: PostProductionSettingsData = {
+          categories:
+            Array.isArray(json.settings.categories) && json.settings.categories.length > 0
+              ? json.settings.categories
+              : DEFAULT_POST_PRODUCTION_CATEGORIES,
+          statuses: ensureGroupedStatuses(json.settings.statuses),
+        };
+        memoryCache[workspaceId] = result;
+        lastFetchTime[workspaceId] = Date.now();
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(`${STORAGE_KEY}_${workspaceId}`, JSON.stringify(result));
+          } catch (_) {}
+        }
+        return result;
       }
-      return result;
     }
   } catch (err) {
-    console.warn('Could not read post_production_settings from Supabase for workspace:', workspaceId, err);
+    console.warn('[PostProductionSettings] API sync fallback:', err);
   }
 
-  // Return cached or default settings for this workspace
-  return memoryCache[workspaceId] || DEFAULT_POST_PRODUCTION_SETTINGS;
+  return memoryCache[workspaceId] || getCachedPostProductionSettings(workspaceId);
 }
 
-/**
- * Save Post-Production Settings to Supabase and LocalStorage with Strict Multi-Tenant Isolation
- */
 export async function savePostProductionSettings(
   workspaceId: string,
-  settings: PostProductionSettingsData
+  settings: PostProductionSettingsData,
+  newDeliverableSync?: { category: string; title: string; specs?: string }
 ): Promise<boolean> {
   const finalWsId = resolveTargetWsId(workspaceId);
+  const normalizedSettings: PostProductionSettingsData = {
+    categories: settings.categories,
+    statuses: ensureGroupedStatuses(settings.statuses),
+  };
 
-  // 1. Update in-memory cache and LocalStorage immediately
-  memoryCache[finalWsId] = settings;
+  memoryCache[finalWsId] = normalizedSettings;
   lastFetchTime[finalWsId] = Date.now();
 
   if (typeof window !== 'undefined') {
     try {
-      localStorage.setItem(`${STORAGE_KEY}_${finalWsId}`, JSON.stringify(settings));
-      window.dispatchEvent(new CustomEvent('post_production_settings_updated', { 
-        detail: { workspaceId: finalWsId, settings } 
-      }));
+      localStorage.setItem(`${STORAGE_KEY}_${finalWsId}`, JSON.stringify(normalizedSettings));
+      window.dispatchEvent(
+        new CustomEvent('post_production_settings_updated', {
+          detail: { workspaceId: finalWsId, settings: normalizedSettings },
+        })
+      );
     } catch (_) {}
   }
 
-  // 2. Persist to Supabase post_production_settings table strictly scoped to workspace_id
   try {
-    const { error } = await supabase
-      .from('post_production_settings')
-      .upsert({
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/workspace/post-production/settings', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
         workspace_id: finalWsId,
-        categories: settings.categories,
-        statuses: settings.statuses,
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'workspace_id' });
-
-    if (error) {
-      console.warn('Note: post_production_settings upsert error:', error.message);
-      return false;
+        settings: normalizedSettings,
+        newDeliverableSync,
+      }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return Boolean(json.success);
     }
-    return true;
   } catch (err) {
-    console.warn('Failed to upsert to post_production_settings:', err);
-    return false;
+    console.warn('[PostProductionSettings] Failed saving via API:', err);
   }
+
+  return false;
 }
 
+/**
+ * Adds a custom deliverable preset created inside Post-Production directly into the Studio Owner's
+ * Post-Production Settings AND Quotation Deliverables Catalog in Supabase so everything stays synced!
+ */
+export async function syncCustomDeliverableToStudioCatalog(params: {
+  workspaceId?: string;
+  category: string;
+  title: string;
+  specs?: string;
+}): Promise<void> {
+  const cleanTitle = (params.title || '').trim();
+  if (!cleanTitle) return;
+  const finalWsId = resolveTargetWsId(params.workspaceId);
+  const current = await fetchPostProductionSettings(finalWsId);
+  const catLower = (params.category || 'Photos').trim().toLowerCase();
+
+  let matchedCat = false;
+  const nextCategories = current.categories.map((cat) => {
+    if (cat.name.trim().toLowerCase() === catLower) {
+      matchedCat = true;
+      const already = cat.presets.some(
+        (p) => normalizePreset(p).title.toLowerCase() === cleanTitle.toLowerCase()
+      );
+      if (already) return cat;
+      return {
+        ...cat,
+        presets: [
+          ...cat.presets,
+          {
+            id: `preset_${Date.now()}`,
+            title: cleanTitle,
+            specs: params.specs?.trim() || undefined,
+          },
+        ],
+      };
+    }
+    return cat;
+  });
+
+  if (!matchedCat) {
+    nextCategories.push({
+      id: `cat_${Date.now()}`,
+      name: params.category.trim() || 'Custom',
+      presets: [
+        {
+          id: `preset_${Date.now()}`,
+          title: cleanTitle,
+          specs: params.specs?.trim() || undefined,
+        },
+      ],
+    });
+  }
+
+  await savePostProductionSettings(
+    finalWsId,
+    { categories: nextCategories, statuses: current.statuses },
+    { category: params.category, title: cleanTitle, specs: params.specs }
+  );
+}

@@ -35,6 +35,7 @@ interface SegmentContainerProps {
   isAssignedView?: boolean;
   isReadOnly?: boolean;
   currentUser?: any;
+  highlightedDeliverableIds?: Set<string>;
   onUpdateItem: (itemId: string, field: keyof PostProductionDeliverable, value: any) => void;
   onUpdateItemFields?: (itemId: string, fields: Partial<PostProductionDeliverable>) => void;
   onDeleteItem: (itemId: string) => void;
@@ -62,6 +63,7 @@ export default function SegmentContainer({
   isAssignedView = false,
   isReadOnly = false,
   currentUser,
+  highlightedDeliverableIds,
   onUpdateItem,
   onUpdateItemFields,
   onDeleteItem,
@@ -369,6 +371,7 @@ export default function SegmentContainer({
                 isAssignedView={isAssignedView}
                 isReadOnly={isReadOnly}
                 currentUser={currentUser}
+                highlightedDeliverableIds={highlightedDeliverableIds}
                 onUpdateItem={onUpdateItem}
                 onUpdateItemFields={onUpdateItemFields}
                 onDeleteItem={onDeleteItem}

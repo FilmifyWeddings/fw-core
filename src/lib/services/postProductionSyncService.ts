@@ -16,10 +16,10 @@ export interface PostProductionComment {
  */
 export function categorizeDeliverable(text: string): 'Photos' | 'Videos' | 'Albums' {
   const t = (text || '').toLowerCase();
-  // Photo Calendar, Wall Calendar, Table Calendar, etc. are Album / Print deliverables, NOT Photos!
-  if (/calendar/i.test(t)) return 'Albums';
-  if (/album|book|photobook|sheet|print|flush\s*mount|magazine|box|frame/i.test(t)) return 'Albums';
-  if (/video|film|teaser|reel|cinemat|trailer|footage|highlight/i.test(t)) return 'Videos';
+  // Photo Calendar, Wall Calendar, Table Calendar, Frames, Acrylics, Pendrives, Hard Drives, Gift Boxes are Album / Print / Physical Gift deliverables!
+  if (/calendar|calender/i.test(t)) return 'Albums';
+  if (/album|book|photobook|sheet|print|flush\s*mount|magazine|box|frame|acrylic|canvas|hard\s*drive|pendrive|hdd|ssd|keepsake|table\s*top|mug|gift/i.test(t)) return 'Albums';
+  if (/video|film|teaser|reel|cinemat|trailer|footage|highlight|led\s*wall|live\s*output|drone/i.test(t)) return 'Videos';
   return 'Photos';
 }
 
@@ -307,15 +307,70 @@ export function parseQuotationDeliverables(q: any): {
       });
     }
 
-    // 1.3 Special Value Additions (Complimentary items)
-    if (doc.specialValueAdditions && Array.isArray(doc.specialValueAdditions.selectedItems)) {
-      doc.specialValueAdditions.selectedItems.forEach((item: string) => {
-        const str = String(item).trim();
+    // 1.3 Special Gifts / Special Value Additions (Complimentary & Gift items)
+    const hasSpecialGiftsPage = pageSequence.length > 0
+      ? pageSequence.some(
+          (p: any) =>
+            (p?.type === 'specialValueAdditions' ||
+              p?.id === 'specialValueAdditions' ||
+              p === 'specialValueAdditions' ||
+              String(p?.id || '').startsWith('sva')) &&
+            p?.visible !== false
+        )
+      : doc.specialValueAdditions?.visible !== false && doc.specialValueAdditions?.enabled !== false;
+
+    if (hasSpecialGiftsPage) {
+      const rawGiftSources: any[] = [];
+      if (doc.specialValueAdditions) {
+        if (Array.isArray(doc.specialValueAdditions.selectedItems)) {
+          rawGiftSources.push(...doc.specialValueAdditions.selectedItems);
+        } else if (Array.isArray(doc.specialValueAdditions.items)) {
+          rawGiftSources.push(...doc.specialValueAdditions.items);
+        }
+        if (Array.isArray(doc.specialValueAdditions.customItems)) {
+          rawGiftSources.push(...doc.specialValueAdditions.customItems);
+        }
+      }
+      if (Array.isArray(doc.specialGifts)) {
+        rawGiftSources.push(...doc.specialGifts);
+      }
+      if (Array.isArray(doc.valueAdditions?.items)) {
+        rawGiftSources.push(...doc.valueAdditions.items);
+      }
+
+      rawGiftSources.forEach((entry: any) => {
+        if (entry && typeof entry === 'object' && entry.selected === false) return;
+        const str = typeof entry === 'string' ? entry.trim() : String(entry?.title || entry?.name || '').trim();
         if (str) {
           const segment = determineDeliverableSegment('', str, mainEventSegment);
           const category = categorizeDeliverable(str);
           const specs = extractDeliverableSpecs(str);
-          addUniqueItem(str, segment, category, 'From Special Value Additions', specs);
+          addUniqueItem(str, segment, category, 'From Special Gifts', specs);
+        }
+      });
+    }
+
+    // 1.3B Add-Ons & Upgrades Page (Selected items in content_json.addOnsPage)
+    const hasAddOnsPage = pageSequence.length > 0
+      ? pageSequence.some(
+          (p: any) =>
+            (p?.type === 'addOnsPage' ||
+              p?.id === 'addOnsPage' ||
+              p === 'addOnsPage' ||
+              String(p?.id || '').startsWith('addons')) &&
+            p?.visible !== false
+        )
+      : doc.addOnsPage?.visible !== false;
+
+    if (hasAddOnsPage && Array.isArray(doc.addOnsPage?.items)) {
+      doc.addOnsPage.items.forEach((addon: any) => {
+        if (!addon || !addon.selected) return;
+        const str = String(addon.title || addon.name || '').trim();
+        if (str) {
+          const segment = determineDeliverableSegment('', str, mainEventSegment);
+          const category = categorizeDeliverable(str);
+          const specs = extractDeliverableSpecs(str);
+          addUniqueItem(str, segment, category, 'From Quotation Add-Ons', specs);
         }
       });
     }
@@ -417,6 +472,45 @@ export function parseQuotationDeliverables(q: any): {
     deliverables: result,
     enabledSegments: segmentsList,
   };
+}
+
+/**
+ * Non-destructively merges incoming quotation deliverables (including Special Gifts)
+ * with existing Post-Production deliverables, preserving 100% of existing statuses,
+ * assignees, due dates, commercials, comments, links, and custom items!
+ */
+export function mergeDeliverablesNonDestructive(
+  existingDeliverables: PostProductionDeliverable[] | null | undefined,
+  incomingDeliverables: PostProductionDeliverable[] | null | undefined,
+  deletedTitles: string[] = []
+): { merged: PostProductionDeliverable[]; addedCount: number } {
+  const existing = Array.isArray(existingDeliverables) ? [...existingDeliverables] : [];
+  const incoming = Array.isArray(incomingDeliverables) ? incomingDeliverables : [];
+  const deletedLower = new Set(deletedTitles.map((t) => String(t || '').trim().toLowerCase()).filter(Boolean));
+
+  const existingByTitleKey = new Set<string>();
+  for (const d of existing) {
+    const t = cleanDeliverableTitle(d.title || '').toLowerCase();
+    const raw = String(d.title || '').trim().toLowerCase();
+    if (t) existingByTitleKey.add(t);
+    if (raw) existingByTitleKey.add(raw);
+  }
+
+  let addedCount = 0;
+  for (const item of incoming) {
+    const cleanT = cleanDeliverableTitle(item.title || '').toLowerCase();
+    const rawT = String(item.title || '').trim().toLowerCase();
+    if (!cleanT && !rawT) continue;
+    if (deletedLower.has(cleanT) || deletedLower.has(rawT)) continue;
+    if (existingByTitleKey.has(cleanT) || existingByTitleKey.has(rawT)) continue;
+
+    existingByTitleKey.add(cleanT);
+    if (rawT) existingByTitleKey.add(rawT);
+    existing.push({ ...item });
+    addedCount++;
+  }
+
+  return { merged: existing, addedCount };
 }
 
 /**

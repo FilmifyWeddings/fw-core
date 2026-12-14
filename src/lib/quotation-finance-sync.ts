@@ -2013,8 +2013,60 @@ export async function syncBookedLeadOrFinalQuotation({
 
               const { data: existingPPPs } = await supabaseClient
                 .from('post_production_projects')
-                .select('id, client_id')
+                .select('id, client_id, deliverables')
                 .or(`client_id.eq.${targetCId},client_id.eq.${leadId}`);
+
+              // Preserve existing editor assignments, deadlines, statuses, commercials, comments & links on matching titles!
+              const existingDelivList: any[] = Array.isArray(existingPPPs?.[0]?.deliverables)
+                ? existingPPPs[0].deliverables
+                : [];
+              const existingByKey = new Map<string, any>();
+              existingDelivList.forEach((ed: any) => {
+                const k = `${(ed.segment || 'wedding').toLowerCase()}__${(ed.title || '').trim().toLowerCase()}`;
+                existingByKey.set(k, ed);
+                existingByKey.set((ed.title || '').trim().toLowerCase(), ed);
+              });
+
+              const preservedDeliverables = parsedDeliverables.deliverables.map((nd: any) => {
+                const k = `${(nd.segment || 'wedding').toLowerCase()}__${(nd.title || '').trim().toLowerCase()}`;
+                const prev = existingByKey.get(k) || existingByKey.get((nd.title || '').trim().toLowerCase());
+                if (!prev) return nd;
+                return {
+                  ...nd,
+                  id: prev.id || nd.id,
+                  status: prev.status || nd.status,
+                  assigned_member_id: prev.assigned_member_id ?? null,
+                  assigned_to: prev.assigned_to ?? null,
+                  due_date: prev.due_date ?? prev.deadline ?? null,
+                  deadline: prev.deadline ?? prev.due_date ?? null,
+                  agreed_amount: prev.agreed_amount ?? null,
+                  paid_amount: prev.paid_amount ?? null,
+                  balance_amount: prev.balance_amount ?? null,
+                  payment_status: prev.payment_status ?? null,
+                  printer_id: prev.printer_id ?? null,
+                  printer_name: prev.printer_name ?? null,
+                  printing_due_date: prev.printing_due_date ?? null,
+                  printing_status: prev.printing_status ?? null,
+                  printing_agreed_amount: prev.printing_agreed_amount ?? null,
+                  printing_paid_amount: prev.printing_paid_amount ?? null,
+                  printing_balance_amount: prev.printing_balance_amount ?? null,
+                  drive_link: prev.drive_link ?? null,
+                  drive_links: prev.drive_links ?? undefined,
+                  comments: prev.comments ?? undefined,
+                  comments_count: prev.comments_count ?? 0,
+                  notes: prev.notes || nd.notes,
+                };
+              });
+              // Also retain any manually added custom deliverables on this project!
+              const incomingKeys = new Set(
+                preservedDeliverables.map((d: any) => (d.title || '').trim().toLowerCase())
+              );
+              existingDelivList.forEach((ed: any) => {
+                if (ed?.is_custom && ed?.title && !incomingKeys.has(ed.title.trim().toLowerCase())) {
+                  preservedDeliverables.push(ed);
+                }
+              });
+              parsedDeliverables.deliverables = preservedDeliverables;
 
               if (existingPPPs && existingPPPs.length > 0) {
                 primaryPppId = existingPPPs[0].id;
@@ -2279,7 +2331,9 @@ export async function syncBookedLeadOrFinalQuotation({
                     category: deliv.category || 'Photos',
                     title: deliv.title,
                     specs: deliv.specs || deliv.count || null,
-                    status: 'Upcoming',
+                    status: deliv.status || 'Upcoming',
+                    assigned_to: deliv.assigned_to || null,
+                    due_date: deliv.due_date || deliv.deadline || null,
                     updated_at: now
                   }))
                 )

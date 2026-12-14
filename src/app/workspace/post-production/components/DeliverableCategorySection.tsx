@@ -6,7 +6,13 @@ import {
 } from 'lucide-react';
 import DeliverableRowItem from './DeliverableRowItem';
 import PostProductionConfirmModal from './PostProductionConfirmModal';
-import { fetchPostProductionSettings, getCachedPostProductionSettings, DEFAULT_POST_PRODUCTION_CATEGORIES, normalizePreset } from '@/lib/post-production-settings';
+import {
+  fetchPostProductionSettings,
+  getCachedPostProductionSettings,
+  DEFAULT_POST_PRODUCTION_CATEGORIES,
+  normalizePreset,
+  syncCustomDeliverableToStudioCatalog,
+} from '@/lib/post-production-settings';
 
 export interface DeliverableDriveLink {
   id: string;
@@ -83,6 +89,7 @@ interface DeliverableCategorySectionProps {
   isAssignedView?: boolean;
   isReadOnly?: boolean;
   currentUser?: any;
+  highlightedDeliverableIds?: Set<string>;
   onAddItem: (segment: string, category: string, title: string, specs?: string) => void;
   onAddMultipleItems?: (items: Partial<PostProductionDeliverable>[]) => void;
   onUpdateItem: (itemId: string, field: keyof PostProductionDeliverable, value: any) => void;
@@ -105,6 +112,7 @@ export default function DeliverableCategorySection({
   isAssignedView = false,
   isReadOnly = false,
   currentUser,
+  highlightedDeliverableIds,
   onAddItem,
   onAddMultipleItems,
   onUpdateItem,
@@ -117,7 +125,7 @@ export default function DeliverableCategorySection({
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customSpecs, setCustomSpecs] = useState('');
-  const [customSelected, setCustomSelected] = useState(false);
+  const [showCustomInlineForm, setShowCustomInlineForm] = useState(false);
   const canManage = propCanManage !== undefined ? propCanManage : !isReadOnly;
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPresets, setSelectedPresets] = useState<Set<string>>(new Set());
@@ -187,7 +195,7 @@ export default function DeliverableCategorySection({
   });
 
   const loadCategorySettings = () => {
-    fetchPostProductionSettings().then(settings => {
+    fetchPostProductionSettings(workspaceId).then(settings => {
       const catLower = String(category || '').toLowerCase();
       const match = settings.categories.find(c => String(c?.name || '').toLowerCase() === catLower);
       if (match && match.presets.length > 0) {
@@ -214,6 +222,7 @@ export default function DeliverableCategorySection({
   };
 
   useEffect(() => {
+    loadCategorySettings();
     const handleSettingsUpdated = () => {
       loadCategorySettings();
     };
@@ -221,7 +230,13 @@ export default function DeliverableCategorySection({
     return () => {
       window.removeEventListener('post_production_settings_updated', handleSettingsUpdated);
     };
-  }, [category]);
+  }, [category, workspaceId]);
+
+  useEffect(() => {
+    if (isAddingItem) {
+      loadCategorySettings();
+    }
+  }, [isAddingItem]);
 
   // Filtered Presets based on live search query
   const filteredPresets = useMemo(() => {
@@ -252,44 +267,52 @@ export default function DeliverableCategorySection({
     });
   };
 
-  // Category Theme Icons, Minimal Light Backgrounds & Colors
+  // Category Theme Icons, Light Pastel Category Backgrounds & Bold Heading Styles (R5)
   const config = useMemo(() => {
     switch (category) {
       case 'Photos':
         return {
-          icon: <Camera className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+          icon: <Camera className="w-4 h-4 stroke-[2.5] text-indigo-600 dark:text-indigo-400" />,
           title: 'Photos Deliverables',
           badge: 'Stills, Color Grading & Retouching',
-          containerBg: 'bg-[#F5F8FE] dark:bg-[#131722]',
-          containerBorder: 'border-[#DBE6FA] dark:border-indigo-900/50',
-          accent: 'border-indigo-200 bg-indigo-50/80 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+          containerBg: 'bg-[#F2F6FF] dark:bg-[#131722]',
+          containerBorder: 'border-[#D6E3FC] dark:border-indigo-900/50',
+          headerText: 'text-indigo-950 dark:text-indigo-100',
+          countBadge: 'bg-white/90 text-indigo-800 border-indigo-200 dark:bg-indigo-950 dark:text-indigo-200 dark:border-indigo-800',
+          accent: 'border-indigo-300/90 bg-indigo-100/90 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
         };
       case 'Videos':
         return {
-          icon: <Video className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
+          icon: <Video className="w-4 h-4 stroke-[2.5] text-rose-600 dark:text-rose-400" />,
           title: 'Videos Deliverables',
           badge: 'Teasers, Highlight Films & Reels',
-          containerBg: 'bg-[#FEF5F6] dark:bg-[#201416]',
-          containerBorder: 'border-[#FBD6DC] dark:border-rose-900/50',
-          accent: 'border-rose-200 bg-rose-50/80 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
+          containerBg: 'bg-[#FFF3F5] dark:bg-[#201416]',
+          containerBorder: 'border-[#FAD2DA] dark:border-rose-900/50',
+          headerText: 'text-rose-950 dark:text-rose-100',
+          countBadge: 'bg-white/90 text-rose-800 border-rose-200 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800',
+          accent: 'border-rose-300/90 bg-rose-100/90 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800',
         };
       case 'Albums':
         return {
-          icon: <BookOpen className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+          icon: <BookOpen className="w-4 h-4 stroke-[2.5] text-amber-700 dark:text-amber-400" />,
           title: 'Albums Deliverables',
           badge: 'Photobooks, Designing & Printing',
-          containerBg: 'bg-[#FEF9F0] dark:bg-[#1F1912]',
-          containerBorder: 'border-[#F8E6C8] dark:border-amber-900/50',
-          accent: 'border-amber-200 bg-amber-50/80 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
+          containerBg: 'bg-[#FEF8EC] dark:bg-[#1F1912]',
+          containerBorder: 'border-[#F5DFB0] dark:border-amber-900/50',
+          headerText: 'text-amber-950 dark:text-amber-100',
+          countBadge: 'bg-white/90 text-amber-900 border-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800',
+          accent: 'border-amber-300/90 bg-amber-100/90 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
         };
       default:
         return {
-          icon: <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          icon: <Sparkles className="w-4 h-4 stroke-[2.5] text-emerald-600 dark:text-emerald-400" />,
           title: `${category} Deliverables`,
           badge: 'Custom Category Deliverables',
-          containerBg: 'bg-[#F2F9F6] dark:bg-[#121E18]',
-          containerBorder: 'border-[#CEEAD9] dark:border-emerald-900/50',
-          accent: 'border-emerald-200 bg-emerald-50/80 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+          containerBg: 'bg-[#F1FAF5] dark:bg-[#121E18]',
+          containerBorder: 'border-[#CBEAD9] dark:border-emerald-900/50',
+          headerText: 'text-emerald-950 dark:text-emerald-100',
+          countBadge: 'bg-white/90 text-emerald-800 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-800',
+          accent: 'border-emerald-300/90 bg-emerald-100/90 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
         };
     }
   }, [category]);
@@ -317,6 +340,17 @@ export default function DeliverableCategorySection({
     }
   };
 
+  const handleQuickAddCustom = () => {
+    const cleanTitle = customTitle.trim();
+    if (!cleanTitle) return;
+    const cleanSpec = customSpecs.trim() || undefined;
+    onAddItem(segment, category, cleanTitle, cleanSpec);
+    syncCustomDeliverableToStudioCatalog(workspaceId || '', category, cleanTitle, cleanSpec).catch(() => {});
+    setCustomTitle('');
+    setCustomSpecs('');
+    setShowCustomInlineForm(false);
+  };
+
   const handleBatchAdd = (e: React.FormEvent) => {
     e.preventDefault();
     selectedPresets.forEach(preset => {
@@ -325,20 +359,23 @@ export default function DeliverableCategorySection({
       onAddItem(segment, category, preset, spec);
     });
 
-    if ((customSelected || customTitle.trim()) && customTitle.trim()) {
-      onAddItem(segment, category, customTitle.trim(), customSpecs.trim() || undefined);
+    if (customTitle.trim()) {
+      const cleanCustom = customTitle.trim();
+      const cleanSpec = customSpecs.trim() || undefined;
+      onAddItem(segment, category, cleanCustom, cleanSpec);
+      syncCustomDeliverableToStudioCatalog(workspaceId || '', category, cleanCustom, cleanSpec).catch(() => {});
     }
 
     setSelectedPresets(new Set());
     setPresetSpecs({});
     setCustomTitle('');
     setCustomSpecs('');
-    setCustomSelected(false);
+    setShowCustomInlineForm(false);
     setSearchQuery('');
     setIsAddingItem(false);
   };
 
-  const totalToAddCount = selectedPresets.size + ((customSelected || customTitle.trim()) && customTitle.trim() ? 1 : 0);
+  const totalToAddCount = selectedPresets.size + (customTitle.trim() ? 1 : 0);
 
   // If this member has assigned-only access and there are no assigned deliverables in this category, hide it completely
   if (isAssignedView && items.length === 0) {
@@ -346,19 +383,19 @@ export default function DeliverableCategorySection({
   }
 
   return (
-    <div className="w-full space-y-3">
-      {/* ── Clean Editorial Category Header (No Loud Colored Box) ── */}
-      <div className="flex items-center justify-between gap-3 pb-2 border-b border-[#F2ECE1] dark:border-stone-800/80">
+    <div className={`w-full space-y-3 rounded-2xl border p-3.5 transition-colors ${config.containerBg} ${config.containerBorder}`}>
+      {/* ── Bold Display Category Header (Distinct from Inner Editorial Serif Deliverables) ── */}
+      <div className="flex items-center justify-between gap-3 pb-2.5 border-b border-black/5 dark:border-stone-800/80">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 ${config.accent}`}>
+          <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs ${config.accent}`}>
             {config.icon}
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100 tracking-tight">
+              <h4 className={`font-sans text-[13px] font-black uppercase tracking-wider ${config.headerText}`}>
                 {config.title}
               </h4>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#FAF7F2] dark:bg-stone-800 text-stone-500 dark:text-stone-400 border border-[#EAE2D3] dark:border-stone-700 tabular-nums">
+              <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border tabular-nums ${config.countBadge}`}>
                 {items.length}
               </span>
             </div>
@@ -421,13 +458,13 @@ export default function DeliverableCategorySection({
                 </div>
 
                 {/* 2. Top Search Bar */}
-                <div className="px-3 pt-3 pb-2 bg-[#FFFDF9] dark:bg-[#1C1A17]">
+                <div className="px-3 pt-3 pb-2 bg-[#FFFDF9] dark:bg-[#1C1A17] space-y-2">
                   <div className="relative flex items-center">
                     <Search className="w-3.5 h-3.5 text-stone-400 dark:text-stone-500 absolute left-3 pointer-events-none" />
                     <input
                       ref={searchInputRef}
                       type="text"
-                      placeholder={`🔍 Search ${category.toLowerCase()} deliverables...`}
+                      placeholder={`Search ${category.toLowerCase()} deliverables...`}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="w-full pl-9 pr-8 py-2 text-xs bg-[#FAF8F5] dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-700 rounded-xl text-slate-800 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-400 transition-all font-medium shadow-2xs"
@@ -442,6 +479,83 @@ export default function DeliverableCategorySection({
                       </button>
                     )}
                   </div>
+
+                  {/* 2B. "+ Add Custom Deliverable" Directly Below Search Bar (Synced to Studio Settings!) */}
+                  {!showCustomInlineForm ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (searchQuery && !customTitle) setCustomTitle(searchQuery);
+                        setShowCustomInlineForm(true);
+                      }}
+                      className="w-full py-1.5 px-3 rounded-xl bg-amber-50/90 hover:bg-amber-100/90 dark:bg-amber-950/40 border border-dashed border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-extrabold flex items-center justify-between transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Plus className="w-3.5 h-3.5 text-amber-600" />
+                        <span>+ Add Custom Deliverable</span>
+                      </span>
+                      <span className="text-[10px] font-semibold text-amber-700/80 dark:text-amber-300/80">
+                        Syncs to Studio Settings
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="p-2.5 rounded-xl bg-[#FAF6EC] dark:bg-stone-900 border border-amber-300 dark:border-amber-700 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-amber-950 dark:text-amber-200 flex items-center gap-1">
+                          <Plus className="w-3 h-3 text-amber-600" />
+                          <span>New Custom {category} Deliverable</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCustomInlineForm(false);
+                            setCustomTitle('');
+                            setCustomSpecs('');
+                          }}
+                          className="text-[10px] font-bold text-stone-500 hover:text-stone-700 cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      </div>
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+                        <input
+                          type="text"
+                          autoFocus
+                          placeholder="Deliverable name (e.g. 60-Sec Reel, Acrylic Frame)..."
+                          value={customTitle}
+                          onChange={(e) => setCustomTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleQuickAddCustom();
+                            }
+                          }}
+                          className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-stone-800 border border-amber-200 dark:border-stone-700 rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Specs / Count"
+                          value={customSpecs}
+                          onChange={(e) => setCustomSpecs(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleQuickAddCustom();
+                            }
+                          }}
+                          className="w-full sm:w-28 shrink-0 px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-stone-800 border border-amber-200 dark:border-stone-700 rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleQuickAddCustom}
+                          disabled={!customTitle.trim()}
+                          className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer shrink-0"
+                        >
+                          + Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 3. Filter Stats & Select All / Deselect All */}
@@ -468,7 +582,7 @@ export default function DeliverableCategorySection({
                         No deliverables match &quot;{searchQuery}&quot;
                       </p>
                       <p className="text-[11px] text-stone-400">
-                        You can add it as a custom deliverable below 👇
+                        Click &quot;+ Add Custom Deliverable&quot; right above to add &amp; sync it to Studio Settings!
                       </p>
                     </div>
                   ) : (
@@ -520,70 +634,6 @@ export default function DeliverableCategorySection({
                       );
                     })
                   )}
-
-                  {/* 5. Custom Deliverable Section */}
-                  <div className="pt-2 border-t border-[#EAE5DA] dark:border-stone-800">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-[10px] font-black uppercase tracking-wider text-stone-500 dark:text-stone-400 flex items-center gap-1">
-                        <Plus className="w-3 h-3 text-amber-500" />
-                        + Add Custom Deliverable:
-                      </span>
-                      {searchQuery && !customTitle && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCustomTitle(searchQuery);
-                            setCustomSelected(true);
-                          }}
-                          className="text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:underline cursor-pointer"
-                        >
-                          Use &quot;{searchQuery}&quot;
-                        </button>
-                      )}
-                    </div>
-
-                    <div className={`p-2 rounded-xl border text-xs font-bold transition-all flex flex-col sm:flex-row items-stretch sm:items-center gap-2 ${
-                      customSelected || customTitle.trim()
-                        ? 'bg-gradient-to-r from-amber-50/90 to-[#FFFDF9] dark:from-amber-950/40 dark:to-stone-900 border-amber-400/90 dark:border-amber-700 shadow-2xs ring-1 ring-amber-400/20'
-                        : 'bg-[#FAF8F5] dark:bg-stone-800/70 border-[#EAE5DA] dark:border-stone-700 shadow-2xs'
-                    }`}>
-                      <div 
-                        onClick={() => setCustomSelected(prev => !prev)}
-                        className="flex items-center gap-2 shrink-0 cursor-pointer select-none"
-                      >
-                        {customSelected || customTitle.trim() ? (
-                          <CheckSquare className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                        ) : (
-                          <Square className="w-4 h-4 text-stone-400 dark:text-stone-500 shrink-0" />
-                        )}
-                        <span className="text-[11px] font-bold text-slate-700 dark:text-stone-300 whitespace-nowrap">
-                          Custom
-                        </span>
-                      </div>
-
-                      <input
-                        type="text"
-                        placeholder="Custom name (e.g. 60-Sec Reel)..."
-                        value={customTitle}
-                        onChange={(e) => {
-                          setCustomTitle(e.target.value);
-                          if (e.target.value.trim()) setCustomSelected(true);
-                        }}
-                        className="flex-1 min-w-0 px-2.5 py-1 text-xs font-medium bg-white dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-700 rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                      />
-
-                      <input
-                        type="text"
-                        placeholder="Specs / Count"
-                        value={customSpecs}
-                        onChange={(e) => {
-                          setCustomSpecs(e.target.value);
-                          if (e.target.value.trim()) setCustomSelected(true);
-                        }}
-                        className="w-full sm:w-28 shrink-0 px-2 py-1 text-[11px] font-medium bg-white dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-700 rounded-lg text-slate-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                      />
-                    </div>
-                  </div>
                 </div>
 
                 {/* 6. Sticky Footer Action Bar */}
@@ -691,6 +741,7 @@ export default function DeliverableCategorySection({
               isAssignedView={isAssignedView}
               isReadOnly={isReadOnly}
               currentUser={currentUser}
+              isFilterHighlighted={Boolean(highlightedDeliverableIds?.has(item.id))}
               onUpdateItem={onUpdateItem}
               onUpdateItemFields={onUpdateItemFields}
               onDeleteItem={onDeleteItem}

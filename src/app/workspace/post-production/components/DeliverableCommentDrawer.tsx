@@ -18,6 +18,9 @@ interface DeliverableCommentDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   deliverable: PostProductionDeliverable | null;
+  projectId?: string;
+  clientId?: string;
+  workspaceId?: string;
   initialTab?: 'comments' | 'links';
   canManage?: boolean;
   isAllView?: boolean;
@@ -42,6 +45,9 @@ export default function DeliverableCommentDrawer({
   isOpen,
   onClose,
   deliverable,
+  projectId,
+  clientId,
+  workspaceId,
   initialTab = 'comments',
   canManage = true,
   isAllView = false,
@@ -68,7 +74,9 @@ export default function DeliverableCommentDrawer({
           ...(token ? { Authorization: `Bearer ${token}` } : {})
         },
         body: JSON.stringify({
-          project_id: deliverable?.project_id,
+          project_id: projectId || deliverable?.project_id || clientId,
+          client_id: clientId || deliverable?.project_id || projectId,
+          workspace_id: workspaceId,
           deliverable_id: deliverable?.id,
           deliverable_title: deliverable?.title,
           category: deliverable?.category,
@@ -80,7 +88,9 @@ export default function DeliverableCommentDrawer({
           title,
           details,
           // camelCase redundancy
-          projectId: deliverable?.project_id,
+          projectId: projectId || deliverable?.project_id || clientId,
+          clientId: clientId || deliverable?.project_id || projectId,
+          workspaceId,
           deliverableId: deliverable?.id,
           deliverableTitle: deliverable?.title,
           actorName: currentUser?.name || session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || 'Team Member',

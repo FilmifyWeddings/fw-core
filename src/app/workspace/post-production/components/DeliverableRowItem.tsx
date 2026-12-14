@@ -27,6 +27,7 @@ interface DeliverableRowItemProps {
   isAssignedView?: boolean;
   isReadOnly?: boolean;
   currentUser?: any;
+  isFilterHighlighted?: boolean;
   onUpdateItem: (itemId: string, field: keyof PostProductionDeliverable, value: any) => void;
   onUpdateItemFields?: (itemId: string, fields: Partial<PostProductionDeliverable>) => void;
   onDeleteItem: (itemId: string) => void;
@@ -61,6 +62,7 @@ export default function DeliverableRowItem({
   isAssignedView = false,
   isReadOnly = false,
   currentUser,
+  isFilterHighlighted = false,
   onUpdateItem,
   onUpdateItemFields,
   onDeleteItem,
@@ -277,22 +279,40 @@ export default function DeliverableRowItem({
     setIsEditingSpec(false);
   };
 
-  // Deliverable mini-icon (smaller than Category Header icon for clear hierarchy)
-  const getCategoryIcon = () => {
-    switch (item.category) {
-      case 'Photos':
-        return <Camera className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />;
-      case 'Videos':
-        return <Video className="w-3 h-3 text-rose-600 dark:text-rose-400" />;
-      case 'Albums':
-        return <BookOpen className="w-3 h-3 text-amber-600 dark:text-amber-400" />;
-      default:
-        return <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />;
+  // Deliverable mini-icon & subtle category-matched card tint (R5)
+  const categoryVisuals = useMemo(() => {
+    const cat = (item.category || '').toLowerCase();
+    if (cat === 'photos' || cat.includes('photo')) {
+      return {
+        icon: <Camera className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />,
+        iconBox: 'bg-[#EEF3FF] border-[#D4E0FC] dark:bg-indigo-950/50 dark:border-indigo-800',
+        cardBg: 'bg-[#FAFCFF] dark:bg-stone-900 border-[#DCE6FA] dark:border-stone-800/80 hover:border-indigo-300',
+      };
     }
-  };
+    if (cat === 'videos' || cat.includes('video')) {
+      return {
+        icon: <Video className="w-3 h-3 text-rose-600 dark:text-rose-400" />,
+        iconBox: 'bg-[#FFEFF2] border-[#FAD5DC] dark:bg-rose-950/50 dark:border-rose-800',
+        cardBg: 'bg-[#FFFAFB] dark:bg-stone-900 border-[#FADCE2] dark:border-stone-800/80 hover:border-rose-300',
+      };
+    }
+    if (cat === 'albums' || cat.includes('album') || isAlbum) {
+      return {
+        icon: <BookOpen className="w-3 h-3 text-amber-700 dark:text-amber-400" />,
+        iconBox: 'bg-[#FEF4DF] border-[#F4DFB0] dark:bg-amber-950/50 dark:border-amber-800',
+        cardBg: 'bg-[#FFFDF7] dark:bg-stone-900 border-[#F4E2B8] dark:border-stone-800/80 hover:border-amber-300',
+      };
+    }
+    return {
+      icon: <Sparkles className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />,
+      iconBox: 'bg-[#ECF9F2] border-[#CBEAD9] dark:bg-emerald-950/50 dark:border-emerald-800',
+      cardBg: 'bg-[#FAFEFC] dark:bg-stone-900 border-[#D2ECDD] dark:border-stone-800/80 hover:border-emerald-300',
+    };
+  }, [item.category, isAlbum]);
 
   // Subtle left vertical status accent bar color for A3 Atelier Tile
   const statusAccentBar = (() => {
+    if (isFilterHighlighted) return 'bg-amber-500';
     const s = (currentStatus || '').toLowerCase();
     if (s.includes('done') || s.includes('complete') || s.includes('deliver')) return 'bg-emerald-500';
     if (deadlineInfo?.isOverdue) return 'bg-rose-500';
@@ -302,13 +322,19 @@ export default function DeliverableRowItem({
   })();
 
   return (
-    <div className={`relative px-3.5 py-2.5 pl-4 bg-white dark:bg-stone-900 rounded-2xl border border-[#EFE8DA] dark:border-stone-800/80 shadow-[0_2px_8px_-2px_rgba(24,21,18,0.04)] hover:border-amber-300/80 hover:shadow-[0_8px_20px_-10px_rgba(168,124,32,0.14)] transition-all group ${isAlbum ? 'space-y-2.5' : 'flex flex-col xl:flex-row xl:items-center justify-between gap-2.5'}`}>
+    <div
+      className={`relative px-3.5 py-2.5 pl-4 rounded-2xl border shadow-[0_2px_8px_-2px_rgba(24,21,18,0.04)] hover:shadow-[0_8px_20px_-10px_rgba(168,124,32,0.14)] transition-all group ${
+        isFilterHighlighted
+          ? 'bg-[#FFF9E6] dark:bg-amber-950/30 border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_0_4px_rgba(251,191,36,0.16)]'
+          : categoryVisuals.cardBg
+      } ${isAlbum ? 'space-y-2.5' : 'flex flex-col xl:flex-row xl:items-center justify-between gap-2.5'}`}
+    >
       <span className={`absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full ${statusAccentBar}`} />
 
-      {/* ── 1. DELIVERABLE NAME & SPECS BADGE ── */}
-      <div className="flex items-center gap-2 min-w-0 flex-1 pl-1">
-        <div className="w-5 h-5 rounded-md bg-[#FAF7F2] dark:bg-stone-800 border border-[#EAE2D3] dark:border-stone-700 flex items-center justify-center shrink-0">
-          {getCategoryIcon()}
+      {/* ── 1. DELIVERABLE NAME & SPECS BADGE (Distinct Editorial Typography from Main Category Heading) ── */}
+      <div className="flex items-center gap-2.5 min-w-0 flex-1 pl-1">
+        <div className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${categoryVisuals.iconBox}`}>
+          {categoryVisuals.icon}
         </div>
 
         <div className="min-w-0 flex-1">
@@ -342,11 +368,18 @@ export default function DeliverableRowItem({
             <div className="flex items-center gap-2 group min-w-0 flex-wrap">
               <span
                 onClick={() => canManage && setIsEditingTitle(true)}
-                className={`text-xs font-black text-slate-800 dark:text-stone-100 truncate ${canManage ? 'cursor-pointer hover:text-amber-700 dark:hover:text-amber-400' : 'cursor-default'} transition`}
+                style={{ fontFamily: 'Georgia, "Playfair Display", Cambria, serif' }}
+                className={`text-[13.5px] font-semibold tracking-normal text-slate-900 dark:text-stone-100 truncate ${canManage ? 'cursor-pointer hover:text-amber-700 dark:hover:text-amber-400' : 'cursor-default'} transition`}
                 title={canManage ? 'Click to edit deliverable title' : undefined}
               >
                 {item.title}
               </span>
+
+              {isFilterHighlighted && (
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-400/90 text-amber-950 animate-pulse shrink-0 shadow-2xs">
+                  Matched
+                </span>
+              )}
 
               {/* Inline Editable Specs Badge */}
               {isEditingSpec ? (
@@ -526,10 +559,15 @@ export default function DeliverableRowItem({
                     datePickerRef.current?.showPicker?.() || datePickerRef.current?.focus();
                   }
                 }}
-                className={`relative flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 py-1.5 rounded-xl border border-[#EAE5DA] dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'} transition flex-1 min-w-0`}
+                className={`relative h-8 flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 rounded-xl border border-[#EAE5DA] dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'} transition flex-1 min-w-0`}
                 title={canEditStatusAndDate ? 'Click to select designer due date' : undefined}
               >
                 <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 pointer-events-none" />
+                {!dueDateStr && (
+                  <span className="text-[11px] font-semibold italic text-stone-400 pointer-events-none select-none truncate">
+                    Not Selected
+                  </span>
+                )}
                 <input
                   ref={datePickerRef}
                   type="date"
@@ -537,7 +575,7 @@ export default function DeliverableRowItem({
                   value={dueDateStr}
                   onChange={(e) => {
                     if (!canEditStatusAndDate) return;
-                    const dateVal = e.target.value;
+                    const dateVal = e.target.value || null;
                     if (onUpdateItemFields) {
                       onUpdateItemFields(item.id, { due_date: dateVal, deadline: dateVal });
                     } else {
@@ -545,7 +583,9 @@ export default function DeliverableRowItem({
                       onUpdateItem(item.id, 'deadline', dateVal);
                     }
                   }}
-                  className={`bg-transparent text-[11px] font-bold text-slate-700 dark:text-stone-200 focus:outline-none ${canEditStatusAndDate ? 'cursor-pointer' : 'cursor-default'} w-full [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full ${canEditStatusAndDate ? '[&::-webkit-calendar-picker-indicator]:cursor-pointer' : ''}`}
+                  className={`bg-transparent text-[11px] font-mono font-bold focus:outline-none ${
+                    !dueDateStr ? 'opacity-0 absolute inset-0 w-full h-full' : 'text-slate-700 dark:text-stone-200 w-full'
+                  } ${canEditStatusAndDate ? 'cursor-pointer' : 'cursor-default'} [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full ${canEditStatusAndDate ? '[&::-webkit-calendar-picker-indicator]:cursor-pointer' : ''}`}
                 />
               </div>
 
@@ -561,6 +601,7 @@ export default function DeliverableRowItem({
               <ThreeDStatusSelect
                 currentStatus={currentStatus}
                 statuses={ppStatuses}
+                category="Albums"
                 workspaceId={workspaceId || 'ws_default'}
                 disabled={!canEditStatusAndDate}
                 onChange={(val) => {
@@ -731,10 +772,15 @@ export default function DeliverableRowItem({
                     printingDatePickerRef.current?.showPicker?.() || printingDatePickerRef.current?.focus();
                   }
                 }}
-                className={`relative flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 py-1.5 rounded-xl border border-purple-200 dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-purple-400' : 'cursor-default'} transition flex-1 min-w-0`}
+                className={`relative h-8 flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 rounded-xl border border-purple-200 dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-purple-400' : 'cursor-default'} transition flex-1 min-w-0`}
                 title={canEditStatusAndDate ? 'Click to select printing due date' : undefined}
               >
                 <Calendar className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0 pointer-events-none" />
+                {!printingDueDateStr && (
+                  <span className="text-[11px] font-semibold italic text-stone-400 pointer-events-none select-none truncate">
+                    Not Selected
+                  </span>
+                )}
                 <input
                   ref={printingDatePickerRef}
                   type="date"
@@ -742,7 +788,7 @@ export default function DeliverableRowItem({
                   value={printingDueDateStr}
                   onChange={(e) => {
                     if (!canEditStatusAndDate) return;
-                    const dateVal = e.target.value;
+                    const dateVal = e.target.value || null;
                     if (onUpdateItemFields) {
                       onUpdateItemFields(item.id, { printing_due_date: dateVal, printing_deadline: dateVal });
                     } else {
@@ -755,12 +801,14 @@ export default function DeliverableRowItem({
                         client_name: clientName || 'Client Project',
                         deliverable_id: item.id,
                         category: 'album_printing',
-                        due_date: dateVal,
+                        due_date: dateVal || '',
                         order_status: item.printing_status || 'Pending',
                       }).catch(() => {});
                     }
                   }}
-                  className={`bg-transparent text-[11px] font-bold text-slate-700 dark:text-stone-200 focus:outline-none ${canEditStatusAndDate ? 'cursor-pointer' : 'cursor-default'} w-full [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full ${canEditStatusAndDate ? '[&::-webkit-calendar-picker-indicator]:cursor-pointer' : ''}`}
+                  className={`bg-transparent text-[11px] font-mono font-bold focus:outline-none ${
+                    !printingDueDateStr ? 'opacity-0 absolute inset-0 w-full h-full' : 'text-slate-700 dark:text-stone-200 w-full'
+                  } ${canEditStatusAndDate ? 'cursor-pointer' : 'cursor-default'} [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full ${canEditStatusAndDate ? '[&::-webkit-calendar-picker-indicator]:cursor-pointer' : ''}`}
                 />
               </div>
 
@@ -870,7 +918,7 @@ export default function DeliverableRowItem({
             />
           </div>
 
-          {/* Column 2: Due Date & Countdown Status (Exact h-8 Uniform Box) */}
+          {/* Column 2: Due Date & Countdown Status (Exact h-8 Uniform Box, Shows "Not Selected" if empty) */}
           <div className="w-[144px] sm:w-auto shrink-0 flex items-center gap-1.5">
             <div 
               onClick={() => {
@@ -878,10 +926,15 @@ export default function DeliverableRowItem({
                   datePickerRef.current?.showPicker?.() || datePickerRef.current?.focus();
                 }
               }}
-              className={`relative h-8 flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 rounded-xl border border-[#EAE2D3] dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'} transition w-[124px] shrink-0`}
+              className={`relative h-8 flex items-center gap-1.5 bg-white dark:bg-stone-900 px-2.5 rounded-xl border border-[#EAE2D3] dark:border-stone-700 text-xs shadow-2xs ${canEditStatusAndDate ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'} transition w-[128px] shrink-0`}
               title={canEditStatusAndDate ? 'Click to select due date' : undefined}
             >
               <Calendar className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 pointer-events-none" />
+              {!dueDateStr && (
+                <span className="text-[11px] font-semibold italic text-stone-400 pointer-events-none select-none truncate">
+                  Not Selected
+                </span>
+              )}
               <input
                 ref={datePickerRef}
                 type="date"
@@ -889,7 +942,7 @@ export default function DeliverableRowItem({
                 value={dueDateStr}
                 onChange={(e) => {
                   if (!canEditStatusAndDate) return;
-                  const dateVal = e.target.value;
+                  const dateVal = e.target.value || null;
                   if (onUpdateItemFields) {
                     onUpdateItemFields(item.id, { due_date: dateVal, deadline: dateVal });
                   } else {
@@ -897,7 +950,9 @@ export default function DeliverableRowItem({
                     onUpdateItem(item.id, 'deadline', dateVal);
                   }
                 }}
-                className={`bg-transparent text-[11px] font-bold text-slate-700 dark:text-stone-200 focus:outline-none ${canEditStatusAndDate ? 'cursor-pointer' : 'cursor-default'} w-full [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full ${canEditStatusAndDate ? '[&::-webkit-calendar-picker-indicator]:cursor-pointer' : ''}`}
+                className={`bg-transparent text-[11px] font-mono font-bold focus:outline-none ${
+                  !dueDateStr ? 'opacity-0 absolute inset-0 w-full h-full' : 'text-slate-700 dark:text-stone-200 w-full'
+                } ${canEditStatusAndDate ? 'cursor-pointer' : 'cursor-default'} [&::-webkit-calendar-picker-indicator]:opacity-0 [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:inset-0 [&::-webkit-calendar-picker-indicator]:w-full [&::-webkit-calendar-picker-indicator]:h-full ${canEditStatusAndDate ? '[&::-webkit-calendar-picker-indicator]:cursor-pointer' : ''}`}
               />
             </div>
 
@@ -908,11 +963,12 @@ export default function DeliverableRowItem({
             )}
           </div>
 
-          {/* Column 3: Status Dropdown (Uniform h-8 rounded-xl Box) */}
+          {/* Column 3: Status Dropdown (Uniform h-8 rounded-xl Box, Category-Grouped) */}
           <div className="shrink-0">
             <ThreeDStatusSelect
               currentStatus={currentStatus}
               statuses={ppStatuses}
+              category={item.category}
               workspaceId={workspaceId || 'ws_default'}
               disabled={!canEditStatusAndDate}
               size="sm"
@@ -1046,8 +1102,8 @@ export default function DeliverableRowItem({
             paid_amount: data.paidAmount,
             balance_amount: data.balanceAmount,
             payment_status: pStatus,
-            due_date: data.dueDate,
-            deadline: data.dueDate,
+            due_date: data.dueDate || null,
+            deadline: data.dueDate || null,
             notes: data.notes || item.notes,
           };
 
@@ -1126,8 +1182,8 @@ export default function DeliverableRowItem({
             printing_agreed_amount: data.agreedAmount,
             printing_paid_amount: data.paidAmount,
             printing_balance_amount: data.balanceAmount,
-            printing_due_date: data.dueDate,
-            printing_deadline: data.dueDate,
+            printing_due_date: data.dueDate || null,
+            printing_deadline: data.dueDate || null,
           };
 
           if (onUpdateItemFields) {

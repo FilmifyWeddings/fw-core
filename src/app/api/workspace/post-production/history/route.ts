@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get('project_id') || searchParams.get('projectId') || searchParams.get('card_id') || searchParams.get('client_id');
+    const explicitClientId = searchParams.get('client_id') || searchParams.get('clientId');
     const requestedWsId = searchParams.get('workspace_id') || searchParams.get('workspaceId');
     const month = searchParams.get('month'); // e.g. "10" or "October"
     const year = searchParams.get('year');   // e.g. "2026"
@@ -40,13 +41,15 @@ export async function GET(req: NextRequest) {
 
     const logs: any[] = [];
     const seenIds = new Set<string>();
+    const targetIds = Array.from(new Set([String(projectId), ...(explicitClientId ? [String(explicitClientId)] : [])])).filter(Boolean);
+    const orFilter = targetIds.flatMap((tid) => [`project_id.eq.${tid}`, `client_id.eq.${tid}`]).join(',');
 
     // 1. Try querying dedicated post_production_audit_logs table
     try {
       let query = supabaseAdmin
         .from('post_production_audit_logs')
         .select('*')
-        .or(`project_id.eq.${projectId},client_id.eq.${projectId}`)
+        .or(orFilter)
         .order('created_at', { ascending: false })
         .limit(300);
 
@@ -65,14 +68,19 @@ export async function GET(req: NextRequest) {
       }
     } catch (_) {}
 
-    // 2. Query client_audit_logs fallback
+    // 2. Query client_audit_logs fallback (strictly post_production module or matching targetIds)
     try {
       let clientAuditQuery = supabaseAdmin
         .from('client_audit_logs')
         .select('*')
-        .eq('client_id', projectId)
+        .in('client_id', targetIds)
+        .eq('module', 'post_production')
         .order('created_at', { ascending: false })
-        .limit(200);
+        .limit(250);
+
+      if (actionType && actionType !== 'all') {
+        clientAuditQuery = clientAuditQuery.eq('action_type', actionType);
+      }
 
       const { data: cData } = await clientAuditQuery;
       if (cData && cData.length > 0) {
@@ -82,7 +90,7 @@ export async function GET(req: NextRequest) {
             logs.push({
               id: item.id,
               workspace_id: item.workspace_id,
-              project_id: item.client_id,
+              project_id: item.metadata?.project_id || item.client_id,
               client_id: item.client_id,
               actor_id: item.actor_id,
               actor_name: item.actor_name || 'Team Member',
@@ -115,10 +123,15 @@ export async function GET(req: NextRequest) {
 
       const { data: liveData } = await liveQuery;
       if (liveData && liveData.length > 0) {
+        const targetIdSet = new Set(targetIds);
         liveData.forEach(ll => {
           const meta = ll.metadata || {};
-          const metaProjId = String(meta.project_id || meta.projectId || meta.client_id || meta.clientId || '');
-          if (metaProjId === String(projectId) && !seenIds.has(ll.id)) {
+          const metaProjId = String(meta.project_id || meta.projectId || '');
+          const metaClientId = String(meta.client_id || meta.clientId || '');
+          const llAction = meta.action_type || meta.actionType || 'update';
+          if (actionType && actionType !== 'all' && llAction !== actionType) return;
+
+          if ((targetIdSet.has(metaProjId) || targetIdSet.has(metaClientId)) && !seenIds.has(ll.id)) {
             seenIds.add(ll.id);
             logs.push({
               id: ll.id,
@@ -129,12 +142,12 @@ export async function GET(req: NextRequest) {
               actor_name: meta.actor_name || meta.actorName || 'Team Member',
               actor_role: meta.actor_role || meta.actorRole || 'Editor / Manager',
               actor_avatar: meta.actor_avatar,
-              action_type: meta.action_type || meta.actionType || 'update',
+              action_type: llAction,
               deliverable_id: meta.deliverable_id || meta.deliverableId,
               deliverable_title: meta.deliverable_title || meta.deliverableTitle,
               category: meta.category,
               segment: meta.segment,
-              title: ll.message || meta.title || 'Project Updated',
+              title: meta.title || ll.message || 'Project Updated',
               old_value: meta.old_value !== undefined ? meta.old_value : meta.oldValue,
               new_value: meta.new_value !== undefined ? meta.new_value : meta.newValue,
               details: meta.details || ll.message,
@@ -149,8 +162,33 @@ export async function GET(req: NextRequest) {
     // Sort descending by created_at
     logs.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
+    // Canonical Cross-Table Deduplication (eliminates double/triple entries across post_production_audit_logs, client_audit_logs, and live_logs!)
+    const dedupedLogs: any[] = [];
+    const recentSignatures: Array<{ sig: string; ts: number }> = [];
+
+    for (const entry of logs) {
+      const ts = new Date(entry.created_at).getTime() || 0;
+      const sig = [
+        String(entry.action_type || '').trim().toLowerCase(),
+        String(entry.deliverable_title || '').trim().toLowerCase(),
+        String(entry.segment || '').trim().toLowerCase(),
+        String(entry.category || '').trim().toLowerCase(),
+        String(entry.title || '').trim().toLowerCase(),
+        String(entry.old_value ?? '').trim().toLowerCase(),
+        String(entry.new_value ?? '').trim().toLowerCase(),
+      ].join('|');
+
+      const isDuplicate = recentSignatures.some(
+        (prev) => prev.sig === sig && Math.abs(prev.ts - ts) <= 15000
+      );
+      if (!isDuplicate) {
+        recentSignatures.push({ sig, ts });
+        dedupedLogs.push(entry);
+      }
+    }
+
     // Filter by year / month if requested
-    let filteredLogs = logs;
+    let filteredLogs = dedupedLogs;
     if (year && year !== 'all') {
       filteredLogs = filteredLogs.filter(l => {
         const d = new Date(l.created_at);
