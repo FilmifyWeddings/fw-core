@@ -39,6 +39,8 @@ export async function GET(req: NextRequest) {
       qRowsRes,
       teamMembersRes,
       wsMembersRes,
+      ownerProfRes,
+      ownerWsRes,
     ] = await Promise.all([
       // 1. Workspace Clients
       supabaseAdmin
@@ -79,6 +81,20 @@ export async function GET(req: NextRequest) {
         .from('workspace_members')
         .select('id, name, email, phone, primary_role, primary_type, member_types, avatar_url, status')
         .eq('workspace_id', effectiveWsId),
+
+      // 7. Studio Owner Profile & Workspace Branding (1st priority: Studio Brand Name + Logo, 2nd: Full Name + Personal Avatar)
+      supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, workspace_name, business_name, email, avatar_url, logo_url')
+        .eq('id', effectiveWsId)
+        .maybeSingle(),
+
+      supabaseAdmin
+        .from('workspaces')
+        .select('id, name, logo_url')
+        .or(`id.eq.${effectiveWsId},owner_id.eq.${effectiveWsId}`)
+        .limit(1)
+        .maybeSingle(),
     ]);
 
     const memberEmails = Array.from(
@@ -165,6 +181,52 @@ export async function GET(req: NextRequest) {
         user_id: m.user_id,
       });
     });
+
+    const ownerProf = ownerProfRes?.data || null;
+    const ownerWs = ownerWsRes?.data || null;
+    const studioBrandName = (ownerWs?.name || ownerProf?.workspace_name || ownerProf?.business_name || '').trim();
+    const officialStudioLogo = (ownerWs?.logo_url || ownerProf?.logo_url || '').trim();
+    const ownerFullName = (ownerProf?.full_name || '').trim();
+    const ownerPersonalPhoto = (ownerProf?.avatar_url || '').trim();
+    const preferredOwnerName = studioBrandName || ownerFullName || '';
+    const preferredOwnerAvatar = officialStudioLogo || ownerPersonalPhoto || '';
+    const ownerEmailLower = String(ownerProf?.email || '').trim().toLowerCase();
+
+    if (preferredOwnerName) {
+      const existingOwnerKey = ownerEmailLower && memberMap.has(ownerEmailLower)
+        ? ownerEmailLower
+        : Array.from(memberMap.keys()).find((k) => {
+            const v = memberMap.get(k);
+            return (ownerEmailLower && String(v?.email || '').toLowerCase() === ownerEmailLower) || String(v?.id || '') === effectiveWsId;
+          });
+      if (existingOwnerKey) {
+        const prev = memberMap.get(existingOwnerKey);
+        memberMap.set(existingOwnerKey, {
+          ...prev,
+          name: preferredOwnerName,
+          avatar_url: preferredOwnerAvatar || prev.avatar_url || '',
+          role: 'owner',
+          primary_role: 'Owner',
+          primary_type: 'IN_HOUSE',
+          isOwner: true,
+        });
+      } else {
+        memberMap.set(ownerProf?.id || effectiveWsId, {
+          id: ownerProf?.id || effectiveWsId,
+          name: preferredOwnerName,
+          email: ownerEmailLower,
+          phone: '',
+          role: 'owner',
+          primary_role: 'Owner',
+          primary_type: 'IN_HOUSE',
+          member_types: ['IN_HOUSE'],
+          avatar_url: preferredOwnerAvatar,
+          auth_user_id: ownerProf?.id || effectiveWsId,
+          user_id: effectiveWsId,
+          isOwner: true,
+        });
+      }
+    }
 
     const mappedTeamMembers = Array.from(memberMap.values());
 

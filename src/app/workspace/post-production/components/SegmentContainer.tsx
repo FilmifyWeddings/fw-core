@@ -36,6 +36,7 @@ interface SegmentContainerProps {
   isReadOnly?: boolean;
   currentUser?: any;
   highlightedDeliverableIds?: Set<string>;
+  hasActiveDeliverableFilter?: boolean;
   onUpdateItem: (itemId: string, field: keyof PostProductionDeliverable, value: any) => void;
   onUpdateItemFields?: (itemId: string, fields: Partial<PostProductionDeliverable>) => void;
   onDeleteItem: (itemId: string) => void;
@@ -64,6 +65,7 @@ export default function SegmentContainer({
   isReadOnly = false,
   currentUser,
   highlightedDeliverableIds,
+  hasActiveDeliverableFilter = false,
   onUpdateItem,
   onUpdateItemFields,
   onDeleteItem,
@@ -372,6 +374,7 @@ export default function SegmentContainer({
                 isReadOnly={isReadOnly}
                 currentUser={currentUser}
                 highlightedDeliverableIds={highlightedDeliverableIds}
+                hasActiveDeliverableFilter={hasActiveDeliverableFilter}
                 onUpdateItem={onUpdateItem}
                 onUpdateItemFields={onUpdateItemFields}
                 onDeleteItem={onDeleteItem}

@@ -27,7 +27,8 @@ interface DeliverableRowItemProps {
   isAssignedView?: boolean;
   isReadOnly?: boolean;
   currentUser?: any;
-  isFilterHighlighted?: boolean;
+  highlightedDeliverableIds?: Set<string>;
+  hasActiveDeliverableFilter?: boolean;
   onUpdateItem: (itemId: string, field: keyof PostProductionDeliverable, value: any) => void;
   onUpdateItemFields?: (itemId: string, fields: Partial<PostProductionDeliverable>) => void;
   onDeleteItem: (itemId: string) => void;
@@ -63,6 +64,7 @@ export default function DeliverableRowItem({
   isReadOnly = false,
   currentUser,
   isFilterHighlighted = false,
+  hasActiveDeliverableFilter = false,
   onUpdateItem,
   onUpdateItemFields,
   onDeleteItem,
@@ -325,7 +327,9 @@ export default function DeliverableRowItem({
     <div
       className={`relative px-3.5 py-2.5 pl-4 rounded-2xl border shadow-[0_2px_8px_-2px_rgba(24,21,18,0.04)] hover:shadow-[0_8px_20px_-10px_rgba(168,124,32,0.14)] transition-all group ${
         isFilterHighlighted
-          ? 'bg-[#FFF9E6] dark:bg-amber-950/30 border-amber-400 ring-2 ring-amber-400/70 shadow-[0_0_0_4px_rgba(251,191,36,0.16)]'
+          ? 'bg-[#FFF7DC] dark:bg-amber-950/35 border-amber-400 ring-2 ring-amber-400/80 shadow-[0_0_0_4px_rgba(251,191,36,0.2)]'
+          : hasActiveDeliverableFilter
+          ? 'bg-stone-100/80 dark:bg-stone-900/50 border-stone-200/80 opacity-45 saturate-50 hover:opacity-85 hover:saturate-100'
           : categoryVisuals.cardBg
       } ${isAlbum ? 'space-y-2.5' : 'flex flex-col xl:flex-row xl:items-center justify-between gap-2.5'}`}
     >
@@ -368,15 +372,14 @@ export default function DeliverableRowItem({
             <div className="flex items-center gap-2 group min-w-0 flex-wrap">
               <span
                 onClick={() => canManage && setIsEditingTitle(true)}
-                style={{ fontFamily: 'Georgia, "Playfair Display", Cambria, serif' }}
-                className={`text-[13.5px] font-semibold tracking-normal text-slate-900 dark:text-stone-100 truncate ${canManage ? 'cursor-pointer hover:text-amber-700 dark:hover:text-amber-400' : 'cursor-default'} transition`}
+                className={`font-sans text-[12px] font-normal leading-snug tracking-normal text-slate-700 dark:text-stone-200 truncate ${canManage ? 'cursor-pointer hover:text-amber-700 dark:hover:text-amber-400' : 'cursor-default'} transition`}
                 title={canManage ? 'Click to edit deliverable title' : undefined}
               >
                 {item.title}
               </span>
 
               {isFilterHighlighted && (
-                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-400/90 text-amber-950 animate-pulse shrink-0 shadow-2xs">
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 animate-pulse shrink-0 shadow-2xs ring-1 ring-amber-500/50">
                   Matched
                 </span>
               )}

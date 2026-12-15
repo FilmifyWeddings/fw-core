@@ -59,8 +59,8 @@ export default function DeliverableCommentDrawer({
   onUpdateDeliverable,
 }: DeliverableCommentDrawerProps) {
   const isReadOnly = propIsReadOnly !== undefined ? propIsReadOnly : isAllView;
-  // Comments Tab First by default or guided by initialTab
-  const [activeTab, setActiveTab] = useState<'comments' | 'links'>(initialTab);
+  // Revision Notes & Reminders only (Resource Links managed via Attach Project Review Link button)
+  const [activeTab, setActiveTab] = useState<'comments' | 'links'>('comments');
 
   // Background audit logger for post-production comments and links
   const logAudit = async (actionType: string, title: string, details?: string) => {
@@ -102,8 +102,8 @@ export default function DeliverableCommentDrawer({
   };
 
   useEffect(() => {
-    if (isOpen && initialTab) {
-      setActiveTab(initialTab);
+    if (isOpen) {
+      setActiveTab('comments');
     }
   }, [isOpen, initialTab]);
   
@@ -420,56 +420,19 @@ export default function DeliverableCommentDrawer({
               </button>
             </div>
 
-            {/* Segmented Tab Switcher (Comments FIRST, Links SECOND) */}
-            <div className="flex items-center p-1 mt-4 bg-[#F4EFEA] dark:bg-stone-900/90 rounded-xl border border-[#E8E2D8] dark:border-stone-800">
-              <button
-                type="button"
-                onClick={() => setActiveTab('comments')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition cursor-pointer ${
-                  activeTab === 'comments'
-                    ? 'bg-white dark:bg-stone-800 text-slate-900 dark:text-stone-100 shadow-xs border border-[#EAE5DA] dark:border-stone-700'
-                    : 'text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-200'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Revision Notes</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  activeTab === 'comments' 
-                    ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300' 
-                    : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-400'
-                }`}>
-                  {comments.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('links')}
-                className={`flex-1 py-1.5 text-xs font-bold rounded-lg flex items-center justify-center gap-2 transition cursor-pointer ${
-                  activeTab === 'links'
-                    ? 'bg-white dark:bg-stone-800 text-slate-900 dark:text-stone-100 shadow-xs border border-[#EAE5DA] dark:border-stone-700'
-                    : 'text-slate-500 dark:text-stone-400 hover:text-slate-800 dark:hover:text-stone-200'
-                }`}
-              >
-                <Link2 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                <span>Resource Links</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                  activeTab === 'links' 
-                    ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300' 
-                    : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-400'
-                }`}>
-                  {driveLinks.length}
-                </span>
-              </button>
+            {/* Notes & Revisions Header Pill (Links managed separately from Attach Review Link dock) */}
+            <div className="flex items-center gap-2 mt-3 px-3 py-1.5 bg-[#F4EFEA] dark:bg-stone-900/90 rounded-xl border border-[#E8E2D8] dark:border-stone-800">
+              <MessageSquare className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span className="text-xs font-bold text-slate-900 dark:text-stone-100">Revision Notes</span>
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
+                {comments.length}
+              </span>
             </div>
           </div>
 
-          {/* Tab Body */}
+          {/* Tab Body (Revision Notes & Scheduled Reminders only) */}
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
-            {/* ═══════════════════════════════════════════════════════════════
-                TAB 1: REVISION NOTES & ACTIVITY LOG (WITH REMINDERS)
-            ═══════════════════════════════════════════════════════════════ */}
-            {activeTab === 'comments' && (
+            {true && (
               <div className="space-y-4">
                 <div>
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-stone-200 flex items-center gap-1.5">
@@ -569,10 +532,8 @@ export default function DeliverableCommentDrawer({
               </div>
             )}
 
-            {/* ═══════════════════════════════════════════════════════════════
-                TAB 2: RESOURCE / DRIVE LINKS
-            ═══════════════════════════════════════════════════════════════ */}
-            {activeTab === 'links' && (
+            {/* Resource Links managed externally via Attach Project Review Link button */}
+            {false && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -782,8 +743,8 @@ export default function DeliverableCommentDrawer({
             )}
           </div>
 
-          {/* Footer - Only shown for Comments Tab (Hidden for View Only) */}
-          {activeTab === 'comments' && !isReadOnly && (
+          {/* Footer - Always shown for Revision Notes (Hidden for View Only) */}
+          {!isReadOnly && (
             <div className="p-4 border-t border-[#EAE5DA] dark:border-stone-800 bg-[#FFFDF9] dark:bg-[#181614] space-y-2.5">
               {/* Reminder Scheduling Popover */}
               <AnimatePresence>

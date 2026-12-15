@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Film,
   Clock,
-  AlertTriangle,
 } from 'lucide-react';
 import Searchable3DCreamSelect, {
   Searchable3DCreamSelectOption,
@@ -54,6 +53,39 @@ const MONTH_NAMES = [
   'October',
   'November',
   'December',
+];
+
+const DEADLINE_STATUS_OPTIONS: Searchable3DCreamSelectOption[] = [
+  {
+    value: 'all',
+    label: 'All Deadlines',
+    dotColor: '#64748b',
+  },
+  {
+    value: 'not_selected',
+    label: 'Not Selected (No Deadline)',
+    dotColor: '#f59e0b',
+    color: '#b45309',
+  },
+  {
+    value: 'overdue',
+    label: 'Overdue Deliverables',
+    dotColor: '#e11d48',
+    color: '#be123c',
+  },
+  {
+    value: 'has_deadline',
+    label: 'Deadline Set',
+    dotColor: '#10b981',
+    color: '#047857',
+  },
+];
+
+const DATE_SCOPE_OPTIONS: Searchable3DCreamSelectOption[] = [
+  { value: 'all', label: 'All Dates (Upcoming First)', dotColor: '#64748b' },
+  { value: 'month', label: 'Month-Wise (Day 1 → 31)', dotColor: '#f59e0b', color: '#92400e' },
+  { value: 'year', label: 'Year-Wise (Jan → Dec)', dotColor: '#3b82f6', color: '#1d4ed8' },
+  { value: 'custom', label: 'Custom Date Range', dotColor: '#8b5cf6', color: '#6d28d9' },
 ];
 
 export default function PostProductionFilterModal({
@@ -121,7 +153,7 @@ export default function PostProductionFilterModal({
                     Filter Post-Production Pipeline
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-stone-400 font-medium">
-                    Matched deliverables highlight directly inside each couple&apos;s project card
+                    Matched deliverables highlight &amp; blink directly inside each card
                   </p>
                 </div>
               </div>
@@ -149,9 +181,8 @@ export default function PostProductionFilterModal({
 
             {/* Filter Form Controls */}
             <div className="space-y-4">
-              {/* Row 1: Project Manager & Specific Deliverable */}
+              {/* Row 1: Project Manager (Grouped: In-House / Freelancers / Partners) & Specific Deliverable */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {/* 1. Project Manager Filter */}
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-amber-600" />
@@ -162,13 +193,12 @@ export default function PostProductionFilterModal({
                     onChange={(val) => onChangeFilters({ ...filters, pm: val })}
                     options={pmOptions}
                     searchable={true}
-                    searchPlaceholder="Search PM..."
+                    searchPlaceholder="Search team member..."
                     placeholder="All Project Managers"
                     usePortal={true}
                   />
                 </div>
 
-                {/* 2. Specific Deliverable Filter */}
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
                     <Film className="w-3.5 h-3.5 text-indigo-600" />
@@ -186,103 +216,31 @@ export default function PostProductionFilterModal({
                 </div>
               </div>
 
-              {/* 3. Workflow Status Filter (Includes None / Not Set + All Studio Statuses) */}
-              <div className="space-y-1.5">
+              {/* 3. Event Date Scope (Dropdown — Placed ABOVE Deliverable Workflow Status) */}
+              <div className="space-y-2">
                 <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Deliverable Workflow Status</span>
+                  <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Event Date Scope (Sorted Date-Wise 1 → 31)</span>
                 </label>
+
                 <Searchable3DCreamSelect
-                  value={filters.status}
-                  onChange={(val) => onChangeFilters({ ...filters, status: val })}
-                  options={statusOptions}
-                  searchable={true}
-                  searchPlaceholder="Search status or None..."
-                  placeholder="All Workflow Statuses"
+                  value={filters.dateScopeMode}
+                  onChange={(val) => {
+                    const mode = val as PostProductionFilters['dateScopeMode'];
+                    const nextMonth =
+                      mode === 'month' && filters.dateScopeMonth === 'All'
+                        ? String(new Date().getMonth())
+                        : filters.dateScopeMonth;
+                    onChangeFilters({
+                      ...filters,
+                      dateScopeMode: mode,
+                      dateScopeMonth: nextMonth,
+                    });
+                  }}
+                  options={DATE_SCOPE_OPTIONS}
+                  placeholder="Select Date Scope..."
                   usePortal={true}
                 />
-              </div>
-
-              {/* 4. Deadline / Due Date Filter (Prominent "Deadline Not Selected" Filter) */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Deliverable Deadline Status</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-[#F8F5EE] dark:bg-stone-900 p-1.5 rounded-2xl border border-[#EAE5DA] dark:border-stone-800">
-                  {[
-                    { id: 'all', label: 'All Deadlines' },
-                    { id: 'not_selected', label: 'Not Selected' },
-                    { id: 'overdue', label: 'Overdue' },
-                    { id: 'has_deadline', label: 'Deadline Set' },
-                  ].map((opt) => {
-                    const active = filters.deadlineFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          onChangeFilters({ ...filters, deadlineFilter: opt.id as any })
-                        }
-                        className={`py-2 px-2 text-[11px] font-black rounded-xl transition cursor-pointer flex items-center justify-center gap-1 ${
-                          active
-                            ? opt.id === 'overdue'
-                              ? 'bg-rose-500 text-white shadow-xs'
-                              : 'bg-amber-500 text-white shadow-xs'
-                            : 'text-slate-600 dark:text-stone-400 hover:text-slate-900 hover:bg-white/70'
-                        }`}
-                      >
-                        {opt.id === 'overdue' && <AlertTriangle className="w-3 h-3 shrink-0" />}
-                        <span>{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 5. Chronological Event Date Scope Filter */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Event Date Scope (Sorted Date-Wise 1 → 31)</span>
-                  </label>
-                </div>
-
-                {/* Scope Mode Selector Buttons */}
-                <div className="grid grid-cols-4 gap-1.5 bg-[#F8F5EE] dark:bg-stone-900 p-1.5 rounded-2xl border border-[#EAE5DA] dark:border-stone-800 text-center">
-                  {(
-                    [
-                      { id: 'all', label: 'All Dates' },
-                      { id: 'month', label: 'Month-Wise' },
-                      { id: 'year', label: 'Year-Wise' },
-                      { id: 'custom', label: 'Custom Range' },
-                    ] as const
-                  ).map((mode) => (
-                    <button
-                      key={mode.id}
-                      type="button"
-                      onClick={() => {
-                        const nextMonth =
-                          mode.id === 'month' && filters.dateScopeMonth === 'All'
-                            ? String(new Date().getMonth())
-                            : filters.dateScopeMonth;
-                        onChangeFilters({
-                          ...filters,
-                          dateScopeMode: mode.id,
-                          dateScopeMonth: nextMonth,
-                        });
-                      }}
-                      className={`py-2 text-[11px] font-black rounded-xl transition cursor-pointer ${
-                        filters.dateScopeMode === mode.id
-                          ? 'bg-amber-500 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-stone-400 hover:text-slate-900 hover:bg-white/70'
-                      }`}
-                    >
-                      {mode.label}
-                    </button>
-                  ))}
-                </div>
 
                 {/* Sub-controls based on Date Scope */}
                 {filters.dateScopeMode === 'year' && (
@@ -387,6 +345,41 @@ export default function PostProductionFilterModal({
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* 4. Deliverable Workflow Status & 5. Deliverable Deadline Status (Proper Colored Dropdowns) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Workflow Status</span>
+                  </label>
+                  <Searchable3DCreamSelect
+                    value={filters.status}
+                    onChange={(val) => onChangeFilters({ ...filters, status: val })}
+                    options={statusOptions}
+                    searchable={true}
+                    searchPlaceholder="Search status or None..."
+                    placeholder="All Workflow Statuses"
+                    usePortal={true}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Deadline Status</span>
+                  </label>
+                  <Searchable3DCreamSelect
+                    value={filters.deadlineFilter}
+                    onChange={(val) =>
+                      onChangeFilters({ ...filters, deadlineFilter: val as any })
+                    }
+                    options={DEADLINE_STATUS_OPTIONS}
+                    placeholder="All Deadlines"
+                    usePortal={true}
+                  />
+                </div>
               </div>
             </div>
 

@@ -14,6 +14,9 @@ export interface Searchable3DCreamSelectOption {
   icon?: React.ReactNode;
   subLabel?: string;
   initials?: string;
+  avatarUrl?: string;
+  dotColor?: string;
+  sectionHeader?: string;
   roleTag?: string;
   color?: string;
 }
@@ -321,83 +324,102 @@ export default function Searchable3DCreamSelect({
             No matching options
           </div>
         ) : (
-          filteredOptions.map(option => {
+          filteredOptions.map((option, optIdx) => {
             const isSelected = option.value === value;
             const isUnassignedOpt = option.value === 'unassigned' || String(option?.label ?? '').toLowerCase().includes('unassigned');
+            const prevSection = optIdx > 0 ? filteredOptions[optIdx - 1]?.sectionHeader : undefined;
+            const showSectionHeader = Boolean(option.sectionHeader && option.sectionHeader !== prevSection);
             return (
-              <div
-                key={option.value}
-                onClick={(e) => handleSelect(option.value, e)}
-                className={`px-3 py-2 text-xs font-bold rounded-lg cursor-pointer flex items-center justify-between gap-2 transition-colors select-none ${
-                  isSelected
-                    ? isUnassignedOpt
-                      ? 'bg-rose-500 text-white shadow-xs'
-                      : 'bg-amber-500 text-white shadow-xs'
-                    : isUnassignedOpt
-                    ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
-                    : 'text-slate-700 dark:text-stone-200 hover:bg-amber-500/10 dark:hover:bg-amber-500/20'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 truncate min-w-0">
-                  {option.initials ? (
-                    <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
-                      isSelected
-                        ? 'bg-white/20 text-white border border-white/40'
-                        : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/60 shadow-2xs'
-                    }`}>
-                      {option.initials}
-                    </div>
-                  ) : option.icon ? (
-                    <span className={`shrink-0 ${isSelected ? 'text-white' : isUnassignedOpt ? 'text-rose-500' : 'text-slate-400 dark:text-stone-500'}`}>
-                      {option.icon}
-                    </span>
-                  ) : null}
-
-                  <div className="flex flex-col min-w-0 text-left">
-                    <span 
-                      className={`truncate font-bold ${!isSelected && isUnassignedOpt ? 'text-rose-600 dark:text-rose-400' : ''}`}
-                      style={!isSelected && option.color ? { color: option.color } : undefined}
-                    >
-                      {option.label}
-                    </span>
-                    {option.subLabel && (
-                      <span className={`text-[10px] truncate ${
-                        isSelected ? 'text-white/80' : 'text-slate-400 dark:text-stone-500 font-medium'
-                      }`}>
-                        {option.subLabel}
-                      </span>
-                    )}
+              <React.Fragment key={`${option.value}_${optIdx}`}>
+                {showSectionHeader && (
+                  <div className="px-2.5 pt-2 pb-1 text-[10px] font-black uppercase tracking-wider text-amber-800/80 dark:text-amber-300/80 border-t first:border-t-0 border-[#EFE8DA] dark:border-stone-800 mt-1 first:mt-0 select-none">
+                    {option.sectionHeader}
                   </div>
-                </div>
+                )}
+                <div
+                  onClick={(e) => handleSelect(option.value, e)}
+                  className={`px-3 py-2 text-xs font-bold rounded-lg cursor-pointer flex items-center justify-between gap-2 transition-colors select-none ${
+                    isSelected
+                      ? isUnassignedOpt
+                        ? 'bg-rose-500 text-white shadow-xs'
+                        : 'bg-amber-500 text-white shadow-xs'
+                      : isUnassignedOpt
+                      ? 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                      : 'text-slate-700 dark:text-stone-200 hover:bg-amber-500/10 dark:hover:bg-amber-500/20'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 truncate min-w-0">
+                    {option.avatarUrl ? (
+                      <img
+                        src={option.avatarUrl}
+                        alt={option.label}
+                        className="w-6 h-6 rounded-full object-cover shrink-0 border border-amber-200/80 shadow-2xs"
+                      />
+                    ) : option.initials ? (
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                        isSelected
+                          ? 'bg-white/20 text-white border border-white/40'
+                          : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/60 shadow-2xs'
+                      }`}>
+                        {option.initials}
+                      </div>
+                    ) : option.dotColor ? (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs ring-1 ring-black/10"
+                        style={{ backgroundColor: isSelected ? '#ffffff' : option.dotColor }}
+                      />
+                    ) : option.icon ? (
+                      <span className={`shrink-0 ${isSelected ? 'text-white' : isUnassignedOpt ? 'text-rose-500' : 'text-slate-400 dark:text-stone-500'}`}>
+                        {option.icon}
+                      </span>
+                    ) : null}
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {option.roleTag && (
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
-                      isSelected
-                        ? 'bg-white/20 text-white'
-                        : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-200 dark:border-stone-700'
-                    }`}>
-                      {option.roleTag}
-                    </span>
-                  )}
-                  {option.badge && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                    <div className="flex flex-col min-w-0 text-left">
+                      <span 
+                        className={`truncate font-bold ${!isSelected && isUnassignedOpt ? 'text-rose-600 dark:text-rose-400' : ''}`}
+                        style={!isSelected && option.color ? { color: option.color } : undefined}
+                      >
+                        {option.label}
+                      </span>
+                      {option.subLabel && (
+                        <span className={`text-[10px] truncate ${
+                          isSelected ? 'text-white/80' : 'text-slate-400 dark:text-stone-500 font-medium'
+                        }`}>
+                          {option.subLabel}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {option.roleTag && (
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
                         isSelected
                           ? 'bg-white/20 text-white'
-                          : option.badgeClassName
-                          ? option.badgeClassName
-                          : isUnassignedOpt
-                          ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                          : 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
-                      }`}
-                    >
-                      {option.badge}
-                    </span>
-                  )}
-                  {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                          : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 border border-stone-200 dark:border-stone-700'
+                      }`}>
+                        {option.roleTag}
+                      </span>
+                    )}
+                    {option.badge && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                          isSelected
+                            ? 'bg-white/20 text-white'
+                            : option.badgeClassName
+                            ? option.badgeClassName
+                            : isUnassignedOpt
+                            ? 'bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                            : 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300'
+                        }`}
+                      >
+                        {option.badge}
+                      </span>
+                    )}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-white" />}
+                  </div>
                 </div>
-              </div>
+              </React.Fragment>
             );
           })
         )}
@@ -446,10 +468,21 @@ export default function Searchable3DCreamSelect({
         `}
       >
         <div className="flex items-center gap-2 truncate min-w-0">
-          {selectedOption?.initials ? (
+          {selectedOption?.avatarUrl ? (
+            <img
+              src={selectedOption.avatarUrl}
+              alt={selectedOption.label}
+              className="w-5 h-5 rounded-full object-cover shrink-0 border border-amber-200/80 shadow-2xs"
+            />
+          ) : selectedOption?.initials ? (
             <div className="w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-black shrink-0 bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/60 shadow-2xs">
               {selectedOption.initials}
             </div>
+          ) : selectedOption?.dotColor ? (
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0 shadow-2xs ring-1 ring-black/10"
+              style={{ backgroundColor: selectedOption.dotColor }}
+            />
           ) : selectedOption?.icon ? (
             <span className={`shrink-0 ${isCurrentUnassigned ? 'text-rose-500' : 'text-slate-500 dark:text-stone-400'}`}>
               {selectedOption.icon}

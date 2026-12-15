@@ -2287,7 +2287,18 @@ function StudioCoreAiryBuilderContent() {
     if (typeof window !== 'undefined') {
       try {
         const tid = templateId || window.location.pathname.split('/').filter(Boolean).pop() || '';
+        const paramsObj = new URLSearchParams(window.location.search);
+        const isPreviewMode = paramsObj.get('preview') === 'public' || paramsObj.get('view') === 'clean' || !!paramsObj.get('token');
         if (tid) {
+          if (isPreviewMode && !paramsObj.get('token')) {
+            const previewOverride = localStorage.getItem(`wg_preview_override_${tid}`);
+            if (previewOverride) {
+              const parsed = JSON.parse(previewOverride);
+              if (isDocumentValid(parsed)) {
+                return normalizeQuotationData(parsed);
+              }
+            }
+          }
           const sess = sessionStorage.getItem(`current_quotation_doc_${tid}`);
           if (sess) {
             const parsed = JSON.parse(sess);
@@ -2295,19 +2306,19 @@ function StudioCoreAiryBuilderContent() {
               return normalizeQuotationData(parsed);
             }
           }
-          const draft = localStorage.getItem(`wg_proposal_draft_${tid}`);
-          if (draft) {
-            const parsed = JSON.parse(draft);
-            if (isDocumentValid(parsed)) {
-              return normalizeQuotationData(parsed);
+          if (!isPreviewMode) {
+            const draft = localStorage.getItem(`wg_proposal_draft_${tid}`);
+            if (draft) {
+              const parsed = JSON.parse(draft);
+              if (isDocumentValid(parsed)) {
+                return normalizeQuotationData(parsed);
+              }
             }
           }
-        }
-        const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
-        if (activeRaw) {
-          const active = JSON.parse(activeRaw);
-          if (active?.document && (!tid || active.id === tid || tid.includes(active.id) || active.id.includes(tid))) {
-            if (isDocumentValid(active.document)) {
+          const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
+          if (activeRaw) {
+            const active = JSON.parse(activeRaw);
+            if (active?.id === tid && active?.document && isDocumentValid(active.document)) {
               return normalizeQuotationData(active.document);
             }
           }
@@ -2321,17 +2332,25 @@ function StudioCoreAiryBuilderContent() {
     if (typeof window !== 'undefined') {
       try {
         const tid = templateId || window.location.pathname.split('/').filter(Boolean).pop() || '';
+        const paramsObj = new URLSearchParams(window.location.search);
+        const isPreviewMode = paramsObj.get('preview') === 'public' || paramsObj.get('view') === 'clean' || !!paramsObj.get('token');
         if (tid) {
+          if (isPreviewMode && !paramsObj.get('token')) {
+            const previewOverride = localStorage.getItem(`wg_preview_override_${tid}`);
+            if (previewOverride && isDocumentValid(JSON.parse(previewOverride))) return true;
+          }
           const sess = sessionStorage.getItem(`current_quotation_doc_${tid}`);
-          if (sess) return true;
-          const draft = localStorage.getItem(`wg_proposal_draft_${tid}`);
-          if (draft) return true;
-        }
-        const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
-        if (activeRaw) {
-          const active = JSON.parse(activeRaw);
-          if (active?.document && (!tid || active.id === tid || tid.includes(active.id) || active.id.includes(tid))) {
-            return true;
+          if (sess && isDocumentValid(JSON.parse(sess))) return true;
+          if (!isPreviewMode) {
+            const draft = localStorage.getItem(`wg_proposal_draft_${tid}`);
+            if (draft && isDocumentValid(JSON.parse(draft))) return true;
+          }
+          const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
+          if (activeRaw) {
+            const active = JSON.parse(activeRaw);
+            if (active?.id === tid && active?.document && isDocumentValid(active.document)) {
+              return true;
+            }
           }
         }
       } catch (_) {}
@@ -2342,16 +2361,24 @@ function StudioCoreAiryBuilderContent() {
     if (typeof window !== 'undefined') {
       try {
         const tid = templateId || window.location.pathname.split('/').filter(Boolean).pop() || '';
+        const paramsObj = new URLSearchParams(window.location.search);
+        const isPreviewMode = paramsObj.get('preview') === 'public' || paramsObj.get('view') === 'clean' || !!paramsObj.get('token');
         if (tid) {
+          if (isPreviewMode && !paramsObj.get('token')) {
+            const previewOverride = localStorage.getItem(`wg_preview_override_${tid}`);
+            if (previewOverride && isDocumentValid(JSON.parse(previewOverride))) return true;
+          }
           const direct = sessionStorage.getItem(`current_quotation_doc_${tid}`);
           if (direct && isDocumentValid(JSON.parse(direct))) return true;
-          const draft = localStorage.getItem(`wg_proposal_draft_${tid}`);
-          if (draft && isDocumentValid(JSON.parse(draft))) return true;
-        }
-        const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
-        if (activeRaw) {
-          const active = JSON.parse(activeRaw);
-          if (active?.document && isDocumentValid(active.document)) return true;
+          if (!isPreviewMode) {
+            const draft = localStorage.getItem(`wg_proposal_draft_${tid}`);
+            if (draft && isDocumentValid(JSON.parse(draft))) return true;
+          }
+          const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
+          if (activeRaw) {
+            const active = JSON.parse(activeRaw);
+            if (active?.id === tid && active?.document && isDocumentValid(active.document)) return true;
+          }
         }
       } catch (_) {}
     }
@@ -3204,14 +3231,14 @@ function StudioCoreAiryBuilderContent() {
             if (direct) {
               sessDocJson = JSON.parse(direct);
             } else if (!sessDocJson) {
-              const draft = localStorage.getItem(`wg_proposal_draft_${routeId}`);
+              const draft = !isPublicPreview ? localStorage.getItem(`wg_proposal_draft_${routeId}`) : null;
               if (draft) {
                 sessDocJson = JSON.parse(draft);
               } else {
                 const activeRaw = sessionStorage.getItem('current_active_quotation_doc');
                 if (activeRaw) {
                   const active = JSON.parse(activeRaw);
-                  if (active?.document && (!routeId || active.id === routeId || routeId.includes(active.id) || active.id.includes(routeId))) {
+                  if (routeId && active?.id === routeId && active?.document) {
                     sessDocJson = active.document;
                   }
                 }
@@ -5969,13 +5996,21 @@ function StudioCoreAiryBuilderContent() {
     </div>
   );
 
-  // Render Guard: Strictly NEVER flash default or demo proposal while canonical document is loading
-  const isPreseededForRoute = typeof window !== 'undefined' && Boolean(
-    sessionStorage.getItem(`current_quotation_doc_${routeId}`) ||
-    localStorage.getItem(`wg_proposal_draft_${routeId}`)
-  );
+  // Render Guard: Strictly NEVER flash default or wrong quotation while canonical document is loading
+  const isPreseededForRoute = typeof window !== 'undefined' && (() => {
+    if (!routeId) return false;
+    try {
+      const direct = sessionStorage.getItem(`current_quotation_doc_${routeId}`);
+      if (direct && isDocumentValid(JSON.parse(direct))) return true;
+      if (!isPublicPreview) {
+        const draft = localStorage.getItem(`wg_proposal_draft_${routeId}`);
+        if (draft && isDocumentValid(JSON.parse(draft))) return true;
+      }
+    } catch (_) {}
+    return false;
+  })();
 
-  if ((!isCanonicalLoaded && !isPreseededForRoute && !isDataReady) || isAiRefining) {
+  if ((!isCanonicalLoaded && !isPreseededForRoute && !isDataReady) || (!isCanonicalLoaded && data === DEFAULT_AIRY_PROPOSAL) || isAiRefining) {
     return (
       <div className="h-screen w-full max-w-full bg-[#FDFBF7] flex flex-col items-center justify-center px-6 select-none overflow-hidden">
         <div className="w-full max-w-sm rounded-3xl bg-white/95 border border-amber-500/20 shadow-xl shadow-amber-900/5 p-6 sm:p-7 flex flex-col items-center text-center gap-4">

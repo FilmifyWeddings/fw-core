@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -25,6 +25,7 @@ import {
 } from '@/lib/services/postProductionSyncService';
 import { Searchable3DCreamSelectOption } from '@/components/ui/Searchable3DCreamSelect';
 import { fetchWorkspaceEventTypes } from '@/lib/workspace-settings';
+import { getGroupedTeamMembers } from '@/lib/team-helpers';
 import {
   fetchPostProductionSettings,
   getCachedPostProductionSettings,
@@ -137,20 +138,31 @@ export default function PostProductionPage() {
     return match?.id || userId || undefined;
   }, [activeWorkspace?.memberId, teamMembers, userId, userName]);
 
+  const isMountedRef = useRef(true);
+  const fetchInFlightRef = useRef(false);
+  const projectsCountRef = useRef(projects.length);
+
+  useEffect(() => {
+    projectsCountRef.current = projects.length;
+  }, [projects.length]);
+
   useEffect(() => {
     setMounted(true);
-    if (memCachedPostProdProjects.length > 0) {
-      setProjects(memCachedPostProdProjects);
-      setLoading(false);
-      setExpandedCards(new Set([memCachedPostProdProjects[0].id]));
-    } else {
-      try {
-        const stored = localStorage.getItem('sc_cached_pp_projects');
-        if (stored) {
+    isMountedRef.current = true;
+    const readBestCachedCards = (): PostProductionProjectData[] => {
+      if (memCachedPostProdProjects.length > 0) return memCachedPostProdProjects;
+      if (typeof window === 'undefined') return [];
+      const keysToCheck = [
+        workspaceId ? `sc_cached_pp_projects_${workspaceId}` : '',
+        'sc_cached_pp_projects',
+      ].filter(Boolean);
+      for (const k of keysToCheck) {
+        try {
+          const stored = localStorage.getItem(k);
+          if (!stored) continue;
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            // Strict deduplication of deliverables right upon reading from localStorage
-            const cleanParsed = parsed.map(p => {
+            return parsed.map(p => {
               if (Array.isArray(p.deliverables) && p.deliverables.length > 0) {
                 const seenKeys = new Set<string>();
                 const uniqueDelivs: any[] = [];
@@ -165,18 +177,23 @@ export default function PostProductionPage() {
               }
               return p;
             });
-            memCachedPostProdProjects = cleanParsed;
-            setProjects(cleanParsed);
-            setLoading(false);
-            setExpandedCards(new Set([cleanParsed[0].id]));
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
+      return [];
+    };
+
+    const cached = readBestCachedCards();
+    if (cached.length > 0) {
+      memCachedPostProdProjects = cached;
+      setProjects(cached);
+      setLoading(false);
+      setExpandedCards(prev => (prev.size > 0 ? prev : new Set([cached[0].id])));
     }
     if (memCachedPostProdTeamMembers.length > 0) {
       setTeamMembers(memCachedPostProdTeamMembers);
     }
-    fetchPostProductionData();
+    fetchPostProductionData({ silent: cached.length > 0 });
 
     const refreshSettingsOnly = () => {
       fetchPostProductionSettings(workspaceId || undefined, true)
@@ -185,34 +202,33 @@ export default function PostProductionPage() {
     };
     refreshSettingsOnly();
 
-    const handleSettingsUpdated = () => {
-      refreshSettingsOnly();
-      memCachedPostProdProjects = [];
-      try {
-        localStorage.removeItem('sc_cached_pp_projects');
-      } catch (_) {}
-      fetchPostProductionData();
+    // Never wipe cached cards or clear localStorage when refreshing in background!
+    const handleSilentProjectRefresh = () => {
+      fetchPostProductionData({ silent: true, forceFresh: true });
     };
-    window.addEventListener('post_production_settings_updated', handleSettingsUpdated);
-    window.addEventListener('quotation_finalized', handleSettingsUpdated);
-    window.addEventListener('post_production_updated', handleSettingsUpdated);
-    window.addEventListener('client_created', handleSettingsUpdated);
-    window.addEventListener('client_updated', handleSettingsUpdated);
-    window.addEventListener('team_events_updated', handleSettingsUpdated);
-    window.addEventListener('project_created', handleSettingsUpdated);
-    window.addEventListener('storage', (e) => {
-      if (e.key === 'sc_cached_pp_projects' || e.key === 'post_production_updated' || e.key === 'sc_booking_sync_event' || e.key === 'client_created') {
-        handleSettingsUpdated();
+    window.addEventListener('post_production_settings_updated', refreshSettingsOnly);
+    window.addEventListener('quotation_finalized', handleSilentProjectRefresh);
+    window.addEventListener('post_production_updated', handleSilentProjectRefresh);
+    window.addEventListener('client_created', handleSilentProjectRefresh);
+    window.addEventListener('client_updated', handleSilentProjectRefresh);
+    window.addEventListener('team_events_updated', handleSilentProjectRefresh);
+    window.addEventListener('project_created', handleSilentProjectRefresh);
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (e.key === 'post_production_updated' || e.key === 'sc_booking_sync_event' || e.key === 'client_created') {
+        handleSilentProjectRefresh();
       }
-    });
+    };
+    window.addEventListener('storage', handleStorageEvent);
     return () => {
-      window.removeEventListener('post_production_settings_updated', handleSettingsUpdated);
-      window.removeEventListener('quotation_finalized', handleSettingsUpdated);
-      window.removeEventListener('post_production_updated', handleSettingsUpdated);
-      window.removeEventListener('client_created', handleSettingsUpdated);
-      window.removeEventListener('client_updated', handleSettingsUpdated);
-      window.removeEventListener('team_events_updated', handleSettingsUpdated);
-      window.removeEventListener('project_created', handleSettingsUpdated);
+      isMountedRef.current = false;
+      window.removeEventListener('post_production_settings_updated', refreshSettingsOnly);
+      window.removeEventListener('quotation_finalized', handleSilentProjectRefresh);
+      window.removeEventListener('post_production_updated', handleSilentProjectRefresh);
+      window.removeEventListener('client_created', handleSilentProjectRefresh);
+      window.removeEventListener('client_updated', handleSilentProjectRefresh);
+      window.removeEventListener('team_events_updated', handleSilentProjectRefresh);
+      window.removeEventListener('project_created', handleSilentProjectRefresh);
+      window.removeEventListener('storage', handleStorageEvent);
     };
   }, []);
 
@@ -224,23 +240,32 @@ export default function PostProductionPage() {
           try {
             const parsed = JSON.parse(wsCache);
             if (Array.isArray(parsed) && parsed.length > 0) {
+              memCachedPostProdProjects = parsed;
               setProjects(parsed);
               setLoading(false);
             }
           } catch (_) {}
         }
       }
-      fetchPostProductionData();
+      fetchPostProductionData({ silent: memCachedPostProdProjects.length > 0 });
     }
   }, [workspaceId]);
 
-  const fetchPostProductionData = async () => {
-    if (memCachedPostProdProjects.length === 0) {
+  const fetchPostProductionData = async (opts?: { silent?: boolean; forceFresh?: boolean }) => {
+    if (fetchInFlightRef.current && !opts?.forceFresh) return;
+    fetchInFlightRef.current = true;
+    const hasExistingCards = memCachedPostProdProjects.length > 0 || projectsCountRef.current > 0;
+    if (!hasExistingCards && !opts?.silent) {
       setLoading(true);
     }
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const effectiveWsId = workspaceId || session?.user?.id || 'ws_demo';
+
+      if (effectiveWsId === 'ws_demo' && hasExistingCards) {
+        setLoading(false);
+        return;
+      }
 
       if (!isOwner && ppAccess === 'NONE') {
         setProjects([]);
@@ -248,36 +273,29 @@ export default function PostProductionPage() {
         return;
       }
 
-      // 1. Launch backend API fetch + parallel queries for instant sub-second response
+      // 1. Launch backend API fetch + workspace members & event types IN PARALLEL for instant millisecond load
       const members: PostProductionTeamMember[] = [];
       const token = session?.access_token;
 
-      let apiData: any = null;
-      try {
-        const apiRes = await fetch(`/api/workspace/post-production?workspace_id=${effectiveWsId}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
-        if (apiRes.ok) {
-          const json = await apiRes.json();
-          if (json.success) {
-            apiData = json;
-          }
-        }
-      } catch (apiErr) {
-        console.warn('[PostProduction] API fallback to direct Supabase queries:', apiErr);
-      }
-
-      // Workspace members & event types (fast metadata)
       const wsMembersPromise = fetch(`/api/workspace/members?workspace_id=${effectiveWsId}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       }).then(r => r.json()).catch(() => ({}));
       const evTypesPromise = fetchWorkspaceEventTypes(effectiveWsId).catch(() => []);
+      const freshParam = opts?.forceFresh ? '&fresh=1' : '';
+      const apiPromise = fetch(`/api/workspace/post-production?workspace_id=${effectiveWsId}${freshParam}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }).then(async (r) => {
+        if (!r.ok) return null;
+        const json = await r.json().catch(() => null);
+        return json?.success ? json : null;
+      }).catch(() => null);
 
-      let fwRes: any, jsonMembers: any, evTypes: any, qRes: any, qDocRes: any, clientRes: any, leadsRes: any, fwProjectsRes: any, pppRes: any, ppDelivRes: any, configRes: any;
+      let [apiData, jsonMembers, evTypes] = await Promise.all([apiPromise, wsMembersPromise, evTypesPromise]);
+
+      let fwRes: any, qRes: any, qDocRes: any, clientRes: any, leadsRes: any, fwProjectsRes: any, pppRes: any, ppDelivRes: any, configRes: any;
 
       if (apiData) {
         // Hydrate straight from server API without redundant heavy queries / 57014 statement timeouts
-        [jsonMembers, evTypes] = await Promise.all([wsMembersPromise, evTypesPromise]);
         fwRes = { data: apiData.teamMembers || [] };
         qRes = { data: apiData.quotations || [] };
         qDocRes = { data: apiData.quotationDocs || [] };
@@ -288,11 +306,11 @@ export default function PostProductionPage() {
         ppDelivRes = { data: apiData.deliverables || [] };
         configRes = { data: apiData.configs || [] };
       } else {
-        // Direct fallback only when server API unavailable (strictly valid columns, scalar qDocs only)
-        let fwQuery = supabase.from('fw_team_members').select('*');
+        // Direct lightweight fallback only when server API unavailable (NEVER select('*') on quotations!)
+        let fwQuery = supabase.from('fw_team_members').select('id, name, primary_role, primary_type, member_types, phone_number, email, avatar_url, user_id');
         if (effectiveWsId && effectiveWsId !== 'ws_demo') fwQuery = fwQuery.eq('user_id', effectiveWsId);
 
-        let qQuery = supabase.from('quotations').select('*').order('created_at', { ascending: false });
+        let qQuery = supabase.from('quotations').select('id, quotation_number, title, total_amount, status, is_final, client_id, client_name').order('created_at', { ascending: false });
         if (effectiveWsId && effectiveWsId !== 'ws_demo') qQuery = qQuery.or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`);
 
         let qDocQuery = supabase
@@ -304,10 +322,10 @@ export default function PostProductionPage() {
         let clientQuery = supabase.from('workspace_clients').select('*').order('created_at', { ascending: false });
         if (effectiveWsId && effectiveWsId !== 'ws_demo') clientQuery = clientQuery.or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`);
 
-        let leadsQuery = supabase.from('leads').select('*').or('final_quotation_id.not.is.null,status.in.(booked,accepted,closed,converted)').order('created_at', { ascending: false });
+        let leadsQuery = supabase.from('leads').select('id, name, client_name, couple_names, phone, email, event_date, event_type, status, notes, raw_payload, final_quotation_id, client_id, workspace_id').or('final_quotation_id.not.is.null,status.in.(booked,accepted,closed,converted)').order('created_at', { ascending: false });
         if (effectiveWsId && effectiveWsId !== 'ws_demo') leadsQuery = leadsQuery.eq('workspace_id', effectiveWsId);
 
-        let fwProjectsQuery = supabase.from('fw_projects').select('*').order('created_at', { ascending: false });
+        let fwProjectsQuery = supabase.from('fw_projects').select('id, client_id, client_name, project_manager_id, project_manager_name, main_date, status, user_id').order('created_at', { ascending: false });
         if (effectiveWsId && effectiveWsId !== 'ws_demo') fwProjectsQuery = fwProjectsQuery.eq('user_id', effectiveWsId);
 
         let pppQuery = supabase.from('post_production_projects').select('*');
@@ -440,26 +458,89 @@ export default function PostProductionPage() {
         });
       }
 
-      const ownerName = session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || 'Studio Owner';
-      const ownerEmail = session?.user?.email?.toLowerCase();
-      const existingOwnerIdx = members.findIndex(m => 
-        m.name.toLowerCase() === ownerName.toLowerCase() ||
+      // Studio Owner Resolution:
+      // 1st Priority: Official Studio Brand Name + Studio Logo
+      // 2nd Priority: Owner Manager Full Name + Personal Owner Photo
+      // NEVER expose raw email prefix when brand name or full name is present!
+      const ownerBrand = apiData?.ownerBrandInfo;
+      const localStudioName =
+        typeof window !== 'undefined'
+          ? (localStorage.getItem('sc_studio_name') || localStorage.getItem('fw_studio_name') || '').trim()
+          : '';
+      const localLogo =
+        typeof window !== 'undefined' ? (localStorage.getItem('sc_logo_url') || '').trim() : '';
+      const localUserFullName =
+        typeof window !== 'undefined' ? (localStorage.getItem('sc_user_name') || '').trim() : '';
+      const localAvatar =
+        typeof window !== 'undefined' ? (localStorage.getItem('sc_avatar_url') || '').trim() : '';
+
+      const studioBrandName = (
+        ownerBrand?.studioBrandName ||
+        activeWorkspace?.studioName ||
+        localStudioName ||
+        ''
+      ).trim();
+      const officialLogo = (
+        ownerBrand?.officialStudioLogo ||
+        localLogo ||
+        ''
+      ).trim();
+      const ownerPersonalFullName = (
+        ownerBrand?.ownerFullName ||
+        session?.user?.user_metadata?.full_name ||
+        localUserFullName ||
+        ''
+      ).trim();
+      const ownerPersonalAvatar = (
+        ownerBrand?.ownerPersonalPhoto ||
+        activeWorkspace?.avatarUrl ||
+        localAvatar ||
+        ''
+      ).trim();
+
+      const ownerName =
+        (studioBrandName && !['my studio', 'studio'].includes(studioBrandName.toLowerCase())
+          ? studioBrandName
+          : '') ||
+        ownerPersonalFullName ||
+        'Studio Owner';
+      const ownerAvatar = officialLogo || ownerPersonalAvatar || undefined;
+      const ownerEmail = (ownerBrand?.email || session?.user?.email || '').toLowerCase();
+
+      const existingOwnerIdx = members.findIndex(m =>
+        m.id === effectiveWsId ||
+        m.id === ownerBrand?.id ||
+        String(m.primary_role || '').toLowerCase().includes('owner') ||
+        String(m.role || '').toLowerCase().includes('owner') ||
         (ownerEmail && m.email && m.email.toLowerCase() === ownerEmail) ||
-        (ownerName.toLowerCase().startsWith('sushant') && m.name.toLowerCase().startsWith('sushant'))
+        m.name.toLowerCase() === ownerName.toLowerCase() ||
+        (ownerPersonalFullName && m.name.toLowerCase() === ownerPersonalFullName.toLowerCase())
       );
 
       if (existingOwnerIdx === -1) {
         members.unshift({
-          id: effectiveWsId,
+          id: ownerBrand?.id || effectiveWsId,
+          user_id: effectiveWsId,
           name: ownerName,
-          role: 'Owner / Lead',
+          role: 'Owner',
+          primary_role: 'Owner',
+          primary_type: 'IN_HOUSE',
+          member_types: ['IN_HOUSE'],
           isInHouse: true,
           hasPMAccess: true,
           email: ownerEmail || undefined,
+          avatar_url: ownerAvatar,
         });
       } else {
-        members[existingOwnerIdx].isInHouse = true;
-        members[existingOwnerIdx].hasPMAccess = true;
+        members[existingOwnerIdx] = {
+          ...members[existingOwnerIdx],
+          name: ownerName,
+          role: 'Owner',
+          primary_role: 'Owner',
+          isInHouse: true,
+          hasPMAccess: true,
+          avatar_url: ownerAvatar || members[existingOwnerIdx].avatar_url,
+        };
       }
       setTeamMembers(members);
       memCachedPostProdTeamMembers = members;
@@ -1026,6 +1107,13 @@ export default function PostProductionPage() {
         });
       }
 
+      // Guard against transient network/auth failures wiping already-rendered cards!
+      const isAuthoritativeEmpty = Boolean(apiData?.success);
+      if (displayCards.length === 0 && !isAuthoritativeEmpty && hasExistingCards) {
+        console.warn('[PostProduction] Keeping cached projects because fallback returned empty.');
+        return;
+      }
+
       setProjects(displayCards);
       memCachedPostProdProjects = displayCards;
       memCachedPostProdTeamMembers = members;
@@ -1033,15 +1121,20 @@ export default function PostProductionPage() {
       memCachedPostProdQuotations = quotations;
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem('sc_cached_pp_projects', JSON.stringify(displayCards));
+          const serialized = JSON.stringify(displayCards);
+          localStorage.setItem('sc_cached_pp_projects', serialized);
+          if (effectiveWsId && effectiveWsId !== 'ws_demo') {
+            localStorage.setItem(`sc_cached_pp_projects_${effectiveWsId}`, serialized);
+          }
         } catch (_) {}
       }
       if (displayCards.length > 0) {
-        setExpandedCards(new Set([displayCards[0].id]));
+        setExpandedCards(prev => (prev.size > 0 ? prev : new Set([displayCards[0].id])));
       }
     } catch (e) {
       console.error('Error fetching post production data:', e);
     } finally {
+      fetchInFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -1826,17 +1919,26 @@ export default function PostProductionPage() {
     return opts;
   }, [ppSettings.categories, projects]);
 
-  // Derived PM Options strictly from In-House team members
+  // Derived PM Filter Options Grouped Cleanly: In-House Team Members -> Freelancers -> Partners (Profile Pic + Name ONLY, NO inline tags!)
   const pmOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
-    const inHouseMembers = teamMembers.filter(m => m.isInHouse);
-    const uniqueMap = new Map<string, { id: string; name: string }>();
+    const { inHouse, freelancers, vendors } = getGroupedTeamMembers(teamMembers || []);
+    const getInit = (n: string) =>
+      String(n || 'M')
+        .split(' ')
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || 'M';
 
-    inHouseMembers.forEach(m => {
-      const normKey = m.name.toLowerCase().trim();
-      if (!uniqueMap.has(normKey)) {
-        uniqueMap.set(normKey, { id: m.id, name: m.name });
-      }
-    });
+    const mapGroup = (list: any[], sectionHeader: string): Searchable3DCreamSelectOption[] =>
+      list.map((m) => ({
+        value: m.name,
+        label: m.name,
+        avatarUrl: m.avatar_url || undefined,
+        initials: getInit(m.name),
+        sectionHeader,
+      }));
 
     return [
       { value: 'all', label: 'All Production Managers' },
@@ -1846,11 +1948,9 @@ export default function PostProductionPage() {
         badge: 'None',
         badgeClassName: 'bg-rose-100 text-rose-700 border border-rose-200',
       },
-      ...Array.from(uniqueMap.values()).map(pm => ({
-        value: pm.name,
-        label: pm.name,
-        badge: 'In-House PM',
-      })),
+      ...mapGroup(inHouse, 'In-House Team Members'),
+      ...mapGroup(freelancers, 'Freelancers'),
+      ...mapGroup(vendors, 'Partners'),
     ];
   }, [teamMembers]);
 
@@ -2460,6 +2560,7 @@ export default function PostProductionPage() {
                     (highlightedDeliverablesByProject.get(project.id)?.size || 0) > 0)
                 }
                 highlightedDeliverableIds={highlightedDeliverablesByProject.get(project.id)}
+                hasActiveDeliverableFilter={hasDeliverableLevelFilter}
                 canManage={canManagePostProduction}
                 isAllView={isAllView}
                 isAssignedView={isAssignedOnly}

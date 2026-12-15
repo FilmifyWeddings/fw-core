@@ -50,6 +50,7 @@ interface PostProductionCardProps {
   isExpanded: boolean;
   isHighlighted?: boolean;
   highlightedDeliverableIds?: Set<string>;
+  hasActiveDeliverableFilter?: boolean;
   canManage?: boolean;
   isAllView?: boolean;
   isAssignedView?: boolean;
@@ -75,6 +76,7 @@ export default function PostProductionCard({
   isExpanded,
   isHighlighted = false,
   highlightedDeliverableIds,
+  hasActiveDeliverableFilter = false,
   canManage: propCanManage,
   isAllView = false,
   isAssignedView = false,
@@ -817,16 +819,19 @@ export default function PostProductionCard({
                   {project.overall_status === 'completed' ? 'Completed' : project.overall_status === 'delayed' ? 'Delayed' : 'Active'}
                 </span>
               </div>
-              <div className="flex items-center gap-2 flex-wrap mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+              <div className="flex items-center gap-x-2 gap-y-1 flex-wrap mt-1 text-xs text-stone-500 dark:text-stone-400">
                 {project.event_type && <span className="font-medium text-stone-600 dark:text-stone-300">{project.event_type}</span>}
-                {project.event_type && project.event_date && <span>·</span>}
-                {project.event_date && <span className="tabular-nums">{project.event_date}</span>}
-                {(project.event_type || project.event_date) && <span>·</span>}
-                <span className="font-semibold text-stone-700 dark:text-stone-200 tabular-nums">
-                  {completedCount}/{totalCount} Done
+                {project.event_date && (
+                  <span className="inline-flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-2 py-0.2 rounded-md tabular-nums whitespace-nowrap shrink-0">
+                    <Calendar className="w-3 h-3 text-amber-600 shrink-0" />
+                    <span>{project.event_date}</span>
+                  </span>
+                )}
+                <span className="font-semibold text-stone-700 dark:text-stone-200 tabular-nums whitespace-nowrap">
+                  · {completedCount}/{totalCount} Done
                 </span>
                 <span className="hidden md:inline text-stone-400">·</span>
-                <span className="hidden md:inline text-[11px] text-amber-800/80 dark:text-amber-300/80 font-medium">
+                <span className="hidden md:inline text-[11px] text-amber-800/80 dark:text-amber-300/80 font-medium whitespace-nowrap">
                   {effectiveSegments.length} {effectiveSegments.length === 1 ? 'Segment' : 'Segments'}
                 </span>
               </div>
@@ -1036,11 +1041,21 @@ export default function PostProductionCard({
                       {project.client_name}
                     </h2>
                     {(project.event_type || project.event_date) && (
-                      <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
-                        {[project.event_type, project.event_date].filter(Boolean).join(' · ')}
-                      </p>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-1 text-xs text-stone-500 dark:text-stone-400">
+                        {project.event_type && (
+                          <span className="font-medium text-stone-600 dark:text-stone-300 break-words">
+                            {project.event_type}
+                          </span>
+                        )}
+                        {project.event_date && (
+                          <span className="inline-flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap shrink-0">
+                            <Calendar className="w-3 h-3 text-amber-600 shrink-0" />
+                            <span>{project.event_date}</span>
+                          </span>
+                        )}
+                      </div>
                     )}
-                    <p className="text-xs font-bold text-amber-900 dark:text-amber-300 mt-0.5 tabular-nums">
+                    <p className="text-xs font-bold text-amber-900 dark:text-amber-300 mt-1 tabular-nums">
                       {completedCount} of {totalCount} Delivered
                     </p>
                   </div>
@@ -1467,6 +1482,7 @@ export default function PostProductionCard({
                         isReadOnly={isReadOnly}
                         currentUser={currentUser}
                         highlightedDeliverableIds={highlightedDeliverableIds}
+                        hasActiveDeliverableFilter={hasActiveDeliverableFilter}
                         onUpdateItem={handleUpdateItem}
                         onUpdateItemFields={handleUpdateItemFields}
                         onDeleteItem={handleDeleteItem}

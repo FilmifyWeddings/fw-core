@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
       `pp_${effectiveWsId}`,
       effectiveWsId,
       async () => {
-    // 1. Fetch all data in parallel with supabaseAdmin
+    // 1. Fetch all data in parallel with supabaseAdmin (STRICTLY lightweight columns — zero multi-MB content_json blobs!)
     const [
       clientsRes,
       leadsRes,
@@ -41,6 +41,8 @@ export async function GET(req: NextRequest) {
       financeRes,
       qRes,
       qDocsByWsRes,
+      ownerProfileRes,
+      ownerWorkspaceRes,
     ] = await Promise.all([
       // Clients
       supabaseAdmin
@@ -49,10 +51,10 @@ export async function GET(req: NextRequest) {
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false }),
 
-      // Leads
+      // Leads (lightweight metadata — no giant unused payload fields needed)
       supabaseAdmin
         .from('leads')
-        .select('id, name, client_name, couple_names, phone, email, event_date, event_type, status, notes, raw_payload, final_quotation_id, client_id, user_id, workspace_id')
+        .select('id, name, full_name, client_name, couple_names, phone, email, event_date, event_type, status, notes, raw_payload, final_quotation_id, client_id, user_id, workspace_id')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false }),
 
@@ -87,7 +89,7 @@ export async function GET(req: NextRequest) {
         .select('id, name, primary_role, primary_type, member_types, phone_number, email, avatar_url, user_id')
         .eq('user_id', effectiveWsId),
 
-      // Workspace Members (for avatars & additional team entries)
+      // Workspace Members
       supabaseAdmin
         .from('workspace_members')
         .select('id, name, email, phone, primary_role, primary_type, member_types, avatar_url, status')
@@ -99,19 +101,34 @@ export async function GET(req: NextRequest) {
         .select('id, client_id, handled_by')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`),
 
-      // Quotations
+      // Quotations (lightweight presentation metadata only)
       supabaseAdmin
         .from('quotations')
         .select('id, quotation_number, title, total_amount, status, is_final, client_id, client_name')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('created_at', { ascending: false }),
 
-      // Quotation Documents scoped to workspace_id/user_id
+      // Quotation Documents metadata ONLY (zero heavy base64 photo blobs!)
       supabaseAdmin
         .from('quotation_documents')
-        .select('id, template_id, lead_id, version, lead_version, content_json, updated_at, created_at')
+        .select('id, template_id, lead_id, version, lead_version, updated_at, created_at')
         .or(`user_id.eq.${effectiveWsId},workspace_id.eq.${effectiveWsId}`)
         .order('updated_at', { ascending: false }),
+
+      // Studio Owner Profile (Studio Brand Name + Logo + Personal Name + Avatar fallback)
+      supabaseAdmin
+        .from('profiles')
+        .select('id, full_name, workspace_name, business_name, email, avatar_url, logo_url')
+        .eq('id', effectiveWsId)
+        .maybeSingle(),
+
+      // Studio Workspace Record (Official Studio Name + Official Studio Logo)
+      supabaseAdmin
+        .from('workspaces')
+        .select('id, name, logo_url')
+        .or(`id.eq.${effectiveWsId},owner_id.eq.${effectiveWsId}`)
+        .limit(1)
+        .maybeSingle(),
     ]);
 
     const clients = clientsRes.data || [];
@@ -123,55 +140,103 @@ export async function GET(req: NextRequest) {
     const financeRecords = financeRes.data || [];
     const quotations = qRes.data || [];
 
-    // Also fetch any quotation_documents linked by lead_id (for legacy rows where workspace_id wasn't stamped on quotation_documents)
-    const allRawDocs = [...(qDocsByWsRes.data || [])];
-    const seenDocIds = new Set(allRawDocs.map((d: any) => d.id));
-    const knownLeadIds = Array.from(
-      new Set(
-        [
-          ...leads.map((l: any) => l.id),
-          ...clients.map((c: any) => c.lead_id).filter(Boolean),
-        ].filter(Boolean)
-      )
-    );
+    const allRawDocsMap = new Map<string, any>();
+    for (const d of qDocsByWsRes.data || []) {
+      if (d?.id) allRawDocsMap.set(d.id, d);
+    }
+
     const knownFinalTemplateIds = Array.from(
       new Set(
         leads.map((l: any) => l.final_quotation_id).filter(Boolean)
       )
     );
 
-    if (knownLeadIds.length > 0 || knownFinalTemplateIds.length > 0) {
-      const extraQueries: Promise<any>[] = [];
-      if (knownLeadIds.length > 0) {
-        extraQueries.push(
-          Promise.resolve(
-            supabaseAdmin
-              .from('quotation_documents')
-              .select('id, template_id, lead_id, version, lead_version, content_json, updated_at, created_at')
-              .in('lead_id', knownLeadIds.slice(0, 150))
-          )
-        );
-      }
-      if (knownFinalTemplateIds.length > 0) {
-        extraQueries.push(
-          Promise.resolve(
-            supabaseAdmin
-              .from('quotation_documents')
-              .select('id, template_id, lead_id, version, lead_version, content_json, updated_at, created_at')
-              .in('template_id', knownFinalTemplateIds.slice(0, 150))
-          )
-        );
-      }
-      const extraResults = await Promise.all(extraQueries);
-      for (const res of extraResults) {
-        for (const doc of res?.data || []) {
-          if (doc?.id && !seenDocIds.has(doc.id)) {
-            seenDocIds.add(doc.id);
-            allRawDocs.push(doc);
+    // Fetch ONLY lightweight JSON path sub-fields (no cover photos or base64 blobs!) strictly for Final Quotations
+    if (knownFinalTemplateIds.length > 0) {
+      try {
+        const finalSelect = [
+          'id',
+          'template_id',
+          'lead_id',
+          'version',
+          'lead_version',
+          'updated_at',
+          'created_at',
+          'meta_project_name:content_json->meta->>project_name',
+          'cover_couple:content_json->cover->>coupleName',
+          'is_final_flag:content_json->>is_final',
+          'cover_event_type:content_json->cover->>eventType',
+          'shoot_visible:content_json->shootDetails->>visible',
+          'shoot_deliv_text:content_json->shootDetails->>deliverablesText',
+          'shoot_items:content_json->shootDetails->selectedItems',
+          'deliv_selected:content_json->deliverablesPage->selectedItems',
+          'deliv_items:content_json->deliverablesPage->items',
+          'sv_visible:content_json->specialValueAdditions->>visible',
+          'sv_selected:content_json->specialValueAdditions->selectedItems',
+          'sv_items:content_json->specialValueAdditions->items',
+          'sv_custom:content_json->specialValueAdditions->customItems',
+          'addons_visible:content_json->addOnsPage->>visible',
+          'addons_items:content_json->addOnsPage->items',
+          'funcs_items:content_json->functionsPage->items',
+          'page_seq:content_json->pageSequence',
+        ].join(',');
+
+        const { data: finalMetaRows, error: finalMetaErr } = await supabaseAdmin
+          .from('quotation_documents')
+          .select(finalSelect)
+          .in('template_id', knownFinalTemplateIds.slice(0, 120));
+
+        if (!finalMetaErr && Array.isArray(finalMetaRows)) {
+          for (const row of finalMetaRows as any[]) {
+            if (!row?.id) continue;
+            const reconstructedDoc = {
+              meta: { project_name: row.meta_project_name || undefined },
+              cover: {
+                coupleName: row.cover_couple || undefined,
+                eventType: row.cover_event_type || undefined,
+              },
+              is_final: row.is_final_flag === 'true' || row.is_final_flag === true,
+              pageSequence: Array.isArray(row.page_seq) ? row.page_seq : undefined,
+              shootDetails: {
+                visible: row.shoot_visible !== 'false',
+                deliverablesText: row.shoot_deliv_text || undefined,
+                selectedItems: Array.isArray(row.shoot_items) ? row.shoot_items : undefined,
+              },
+              deliverablesPage: {
+                selectedItems: Array.isArray(row.deliv_selected) ? row.deliv_selected : undefined,
+                items: Array.isArray(row.deliv_items) ? row.deliv_items : undefined,
+              },
+              specialValueAdditions: {
+                visible: row.sv_visible !== 'false',
+                selectedItems: Array.isArray(row.sv_selected) ? row.sv_selected : undefined,
+                items: Array.isArray(row.sv_items) ? row.sv_items : undefined,
+                customItems: Array.isArray(row.sv_custom) ? row.sv_custom : undefined,
+              },
+              addOnsPage: {
+                visible: row.addons_visible !== 'false',
+                items: Array.isArray(row.addons_items) ? row.addons_items : undefined,
+              },
+              functionsPage: {
+                items: Array.isArray(row.funcs_items) ? row.funcs_items : undefined,
+              },
+            };
+            allRawDocsMap.set(row.id, {
+              ...(allRawDocsMap.get(row.id) || {}),
+              id: row.id,
+              template_id: row.template_id,
+              lead_id: row.lead_id,
+              version: row.version,
+              lead_version: row.lead_version,
+              updated_at: row.updated_at,
+              created_at: row.created_at,
+              content_json: reconstructedDoc,
+            });
           }
         }
-      }
+      } catch (_) {}
     }
+
+    const allRawDocs = Array.from(allRawDocsMap.values());
 
     // Hydrate real user profile avatars by email so PM & Salesperson always show their synced profile picture
     const combinedRawMembers = [...(teamMembersRes.data || []), ...(wsMembersRes.data || [])];
@@ -187,55 +252,86 @@ export async function GET(req: NextRequest) {
       try {
         const { data: profs } = await supabaseAdmin
           .from('profiles')
-          .select('email, avatar_url')
+          .select('email, avatar_url, logo_url')
           .in('email', memberEmails);
         for (const p of profs || []) {
-          if (p?.email && p?.avatar_url) {
-            profileAvatarByEmail.set(String(p.email).trim().toLowerCase(), p.avatar_url);
+          const pic = p?.avatar_url || p?.logo_url;
+          if (p?.email && pic) {
+            profileAvatarByEmail.set(String(p.email).trim().toLowerCase(), pic);
           }
         }
       } catch (_) {}
     }
 
-    // Also include Studio Owner's own profile in case Owner is assigned as Salesperson or PM
-    let ownerProfile: any = null;
-    try {
-      const { data: op } = await supabaseAdmin
-        .from('profiles')
-        .select('id, full_name, business_name, email, avatar_url')
-        .eq('id', effectiveWsId)
-        .maybeSingle();
-      ownerProfile = op;
-    } catch (_) {}
+    // Resolve Studio Owner Display Identity:
+    // 1st Priority: Studio Brand Name + Official Studio Logo
+    // 2nd Priority Fallback: Owner Manager Full Name + Personal Owner Photo
+    // NEVER email prefix if brand name or full name is present!
+    const ownerProfile = ownerProfileRes?.data || null;
+    const ownerWs = ownerWorkspaceRes?.data || null;
+    const studioBrandName = (
+      ownerWs?.name ||
+      ownerProfile?.workspace_name ||
+      ownerProfile?.business_name ||
+      ''
+    ).trim();
+    const officialStudioLogo = (
+      ownerWs?.logo_url ||
+      ownerProfile?.logo_url ||
+      ''
+    ).trim();
+    const ownerFullName = (ownerProfile?.full_name || '').trim();
+    const ownerPersonalPhoto = (ownerProfile?.avatar_url || '').trim();
+    const preferredOwnerName = studioBrandName || ownerFullName || 'Studio Owner';
+    const preferredOwnerAvatar = officialStudioLogo || ownerPersonalPhoto || null;
+    const ownerEmail = String(ownerProfile?.email || '').trim().toLowerCase();
 
     const teamMemberByKey = new Map<string, any>();
     for (const m of combinedRawMembers) {
       if (!m?.name && !m?.email) continue;
       const emailKey = String(m.email || '').trim().toLowerCase();
-      const syncedAvatar = (emailKey && profileAvatarByEmail.get(emailKey)) || m.avatar_url || null;
+      const isThisOwner =
+        (ownerEmail && emailKey === ownerEmail) ||
+        String(m.id || '') === effectiveWsId ||
+        String(m.primary_role || '').toLowerCase().includes('owner');
+
+      const syncedAvatar = isThisOwner
+        ? (preferredOwnerAvatar || m.avatar_url || null)
+        : ((emailKey && profileAvatarByEmail.get(emailKey)) || m.avatar_url || null);
+      const resolvedName = isThisOwner
+        ? (studioBrandName || ownerFullName || m.name)
+        : m.name;
+
       const key = emailKey || String(m.id || m.name).toLowerCase();
       const existing = teamMemberByKey.get(key);
       teamMemberByKey.set(key, {
         ...(existing || {}),
         ...m,
+        name: resolvedName || existing?.name,
+        isOwner: isThisOwner || existing?.isOwner,
         phone: m.phone || m.phone_number || existing?.phone || '',
         avatar_url: syncedAvatar || existing?.avatar_url || null,
       });
     }
-    if (ownerProfile && (ownerProfile.full_name || ownerProfile.business_name)) {
-      const ownerEmail = String(ownerProfile.email || '').trim().toLowerCase();
-      const ownerKey = ownerEmail || String(ownerProfile.id).toLowerCase();
-      if (!teamMemberByKey.has(ownerKey)) {
-        teamMemberByKey.set(ownerKey, {
-          id: ownerProfile.id,
-          name: ownerProfile.full_name || ownerProfile.business_name,
-          email: ownerProfile.email || '',
-          primary_role: 'Studio Owner',
-          primary_type: 'IN_HOUSE',
-          member_types: ['IN_HOUSE'],
-          avatar_url: ownerProfile.avatar_url || null,
-        });
-      }
+
+    if (preferredOwnerName) {
+      const ownerKey = ownerEmail || String(effectiveWsId).toLowerCase();
+      const existingOwner = teamMemberByKey.get(ownerKey);
+      teamMemberByKey.set(ownerKey, {
+        ...(existingOwner || {}),
+        id: existingOwner?.id || ownerProfile?.id || effectiveWsId,
+        user_id: effectiveWsId,
+        name: preferredOwnerName,
+        email: ownerProfile?.email || existingOwner?.email || '',
+        role: 'owner',
+        primary_role: 'Owner',
+        primary_type: 'IN_HOUSE',
+        member_types: ['IN_HOUSE'],
+        isOwner: true,
+        isInHouse: true,
+        hasPMAccess: true,
+        avatar_url: preferredOwnerAvatar || existingOwner?.avatar_url || null,
+      });
     }
     const teamMembers = Array.from(teamMemberByKey.values());
 
@@ -336,6 +432,16 @@ export async function GET(req: NextRequest) {
       deliverables,
       configs,
       teamMembers,
+      ownerBrandInfo: {
+        id: ownerProfile?.id || effectiveWsId,
+        studioBrandName,
+        officialStudioLogo,
+        ownerFullName,
+        ownerPersonalPhoto,
+        preferredOwnerName,
+        preferredOwnerAvatar,
+        email: ownerEmail,
+      },
       financeRecords,
       quotations,
       quotationDocs,

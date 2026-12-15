@@ -90,6 +90,7 @@ interface DeliverableCategorySectionProps {
   isReadOnly?: boolean;
   currentUser?: any;
   highlightedDeliverableIds?: Set<string>;
+  hasActiveDeliverableFilter?: boolean;
   onAddItem: (segment: string, category: string, title: string, specs?: string) => void;
   onAddMultipleItems?: (items: Partial<PostProductionDeliverable>[]) => void;
   onUpdateItem: (itemId: string, field: keyof PostProductionDeliverable, value: any) => void;
@@ -113,6 +114,7 @@ export default function DeliverableCategorySection({
   isReadOnly = false,
   currentUser,
   highlightedDeliverableIds,
+  hasActiveDeliverableFilter = false,
   onAddItem,
   onAddMultipleItems,
   onUpdateItem,
@@ -392,7 +394,7 @@ export default function DeliverableCategorySection({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className={`font-sans text-[13px] font-black uppercase tracking-wider ${config.headerText}`}>
+              <h4 className={`font-sans text-[14px] font-black uppercase tracking-wider ${config.headerText}`}>
                 {config.title}
               </h4>
               <span className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border tabular-nums ${config.countBadge}`}>
@@ -742,6 +744,7 @@ export default function DeliverableCategorySection({
               isReadOnly={isReadOnly}
               currentUser={currentUser}
               isFilterHighlighted={Boolean(highlightedDeliverableIds?.has(item.id))}
+              hasActiveDeliverableFilter={hasActiveDeliverableFilter}
               onUpdateItem={onUpdateItem}
               onUpdateItemFields={onUpdateItemFields}
               onDeleteItem={onDeleteItem}
