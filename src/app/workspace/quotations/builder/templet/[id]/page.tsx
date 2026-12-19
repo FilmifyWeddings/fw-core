@@ -80,7 +80,10 @@ import {
 import {
   DEFAULT_POST_PRODUCTION_CATEGORIES,
   PostProductionCategorySetting,
+  normalizePreset,
   syncCustomDeliverableToStudioCatalog,
+  updateDeliverableInStudioCatalog,
+  deleteDeliverableFromStudioCatalog,
 } from '@/lib/post-production-settings';
 
 // Using imported BirdsSVG and MonogramSVG from QuotationSVGs
@@ -1356,6 +1359,8 @@ function ThreeDCurvedMultiSelect({
   onAddCustomOption,
   onEditOption,
   onDeleteOption,
+  getOptionSpecs,
+  onRequestEdit,
 }: {
   title: string;
   availableOptions: string[];
@@ -1364,6 +1369,8 @@ function ThreeDCurvedMultiSelect({
   onAddCustomOption: (newItem: string) => void;
   onEditOption?: (oldItem: string, newItem: string) => void;
   onDeleteOption?: (itemToDelete: string) => void;
+  getOptionSpecs?: (item: string) => string | undefined;
+  onRequestEdit?: (item: string) => void;
 }) {
   const [multiSearchTerm, setMultiSearchTerm] = useState('');
   const toggleItem = (item: string) => {
@@ -1453,13 +1460,22 @@ function ThreeDCurvedMultiSelect({
                   {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                 </button>
 
-                {/* 2. Item Text (Clickable to toggle) */}
-                <span 
-                  onClick={() => toggleItem(item)} 
-                  className="flex-1 cursor-pointer select-none leading-tight truncate"
+                {/* 2. Item Text + optional Specs/Count badge (Clickable to toggle) */}
+                <div
+                  onClick={() => toggleItem(item)}
+                  className="flex-1 min-w-0 cursor-pointer select-none flex items-center gap-1.5 flex-wrap leading-tight"
                 >
-                  {item}
-                </span>
+                  <span className="truncate">{item}</span>
+                  {(() => {
+                    const spec = getOptionSpecs?.(item);
+                    if (!spec) return null;
+                    return (
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-100/90 text-amber-900 border border-amber-200/90 shrink-0 leading-none">
+                        {spec}
+                      </span>
+                    );
+                  })()}
+                </div>
 
                 {/* 3. Action Buttons: Edit (✏️) + Delete (🗑️) */}
                 <div className="flex items-center gap-0.5 shrink-0">
@@ -1467,6 +1483,10 @@ function ThreeDCurvedMultiSelect({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (onRequestEdit) {
+                        onRequestEdit(item);
+                        return;
+                      }
                       const edited = prompt(`Edit ${title} item:`, item);
                       if (edited && edited.trim() && edited.trim() !== item) {
                         const trimmed = edited.trim();
@@ -2983,6 +3003,14 @@ function StudioCoreAiryBuilderContent() {
   ]);
   const [availableSpecialAddons, setAvailableSpecialAddons] = useState<string[]>([]);
   const [availableCategories, setAvailableCategories] = useState<PostProductionCategorySetting[]>(DEFAULT_POST_PRODUCTION_CATEGORIES);
+  const [deliverableMetaMap, setDeliverableMetaMap] = useState<Record<string, { specs: string; category: string }>>({});
+  const [editingDelivModal, setEditingDelivModal] = useState<{
+    oldTitle: string;
+    title: string;
+    specs: string;
+    category: string;
+  } | null>(null);
+  const [isSavingDelivEdit, setIsSavingDelivEdit] = useState(false);
   const [hasLoadedSettingsDeliverables, setHasLoadedSettingsDeliverables] = useState(false);
   const [hasLoadedSettingsSpecials, setHasLoadedSettingsSpecials] = useState(false);
 
@@ -3000,6 +3028,7 @@ function StudioCoreAiryBuilderContent() {
       try {
         const qSettings = await fetchWorkspaceQuotationSettings(userId);
         if (qSettings) {
+          const metaMap: Record<string, { specs: string; category: string }> = {};
           const ppCats = (qSettings as any)?.postProductionSettings?.categories;
           if (Array.isArray(ppCats) && ppCats.length > 0) {
             setAvailableCategories(ppCats);
@@ -3008,9 +3037,32 @@ function StudioCoreAiryBuilderContent() {
                 ? prev
                 : String(ppCats[0]?.name || 'Photos')
             );
+            ppCats.forEach((cat: PostProductionCategorySetting) => {
+              const catName = String(cat?.name || 'Photos').trim();
+              (cat?.presets || []).forEach((p) => {
+                const norm = normalizePreset(p);
+                const k = norm.title.toLowerCase();
+                if (k) {
+                  metaMap[k] = {
+                    specs: norm.specs || '',
+                    category: catName,
+                  };
+                }
+              });
+            });
           }
 
           if (Array.isArray(qSettings.deliverables)) {
+            qSettings.deliverables.forEach((d: any) => {
+              const k = String(d?.title || '').trim().toLowerCase();
+              if (!k) return;
+              const existing = metaMap[k];
+              metaMap[k] = {
+                specs: String(existing?.specs || d?.specs || d?.count || '').trim(),
+                category: String(existing?.category || d?.category || 'Photos').trim(),
+              };
+            });
+            setDeliverableMetaMap(metaMap);
             const delivTitles = Array.from(
               new Set(
                 qSettings.deliverables
@@ -4858,31 +4910,50 @@ function StudioCoreAiryBuilderContent() {
                   )}
 
                   {pageItem.type === 'deliverablesPage' && (
-                    <div className="space-y-3">
-                      {/* Quick Add Deliverable Form (Title + Specs/Count + Category) -> Syncs to Quotation & Post-Production Settings */}
-                      <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/90 space-y-2">
-                        <label className="block text-[10px] font-black uppercase tracking-wider text-amber-950">
-                          Add Deliverable (Syncs to Post-Production &amp; Settings)
-                        </label>
-                        <input
-                          type="text"
-                          value={quickDelivTitle}
-                          onChange={(e) => setQuickDelivTitle(e.target.value)}
-                          placeholder="Deliverable title (e.g. Edited Photos)"
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-semibold text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-amber-500"
-                        />
-                        <div className="grid grid-cols-2 gap-1.5">
+                    <div className="space-y-2.5">
+                      {/* Compact Add Deliverable Bar (Title + Specs/Count + Category) -> Syncs to Quotation & Post-Production Settings */}
+                      <div className="p-2 rounded-xl bg-amber-50/70 border border-amber-200/90 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[9.5px] font-black uppercase tracking-wider text-amber-950">
+                            Add Deliverable
+                          </span>
+                          <span className="text-[9px] font-semibold text-amber-700/80">
+                            Syncs to Settings
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-[1.4fr_1fr] gap-1.5">
+                          <input
+                            type="text"
+                            value={quickDelivTitle}
+                            onChange={(e) => setQuickDelivTitle(e.target.value)}
+                            placeholder="Title (e.g. Edited Photos)"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && quickDelivTitle.trim()) {
+                                e.preventDefault();
+                                (e.currentTarget.closest('.space-y-1\\.5')?.querySelector('button[data-quick-add-deliv]') as HTMLButtonElement | null)?.click();
+                              }
+                            }}
+                            className="w-full min-w-0 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-semibold text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-amber-500"
+                          />
                           <input
                             type="text"
                             value={quickDelivSpecs}
                             onChange={(e) => setQuickDelivSpecs(e.target.value)}
-                            placeholder="Specs / Count (e.g. 500)"
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-amber-500"
+                            placeholder="Specs / Count"
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && quickDelivTitle.trim()) {
+                                e.preventDefault();
+                                (e.currentTarget.closest('.space-y-1\\.5')?.querySelector('button[data-quick-add-deliv]') as HTMLButtonElement | null)?.click();
+                              }
+                            }}
+                            className="w-full min-w-0 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-medium text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-amber-500"
                           />
+                        </div>
+                        <div className="flex items-center gap-1.5">
                           <select
                             value={quickDelivCategory}
                             onChange={(e) => setQuickDelivCategory(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded-lg bg-white border border-amber-200 text-xs font-bold text-amber-950 focus:outline-none focus:border-amber-500 cursor-pointer"
+                            className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-white border border-amber-200 text-[11px] font-bold text-amber-950 focus:outline-none focus:border-amber-500 cursor-pointer"
                           >
                             {availableCategories.map((cat) => (
                               <option key={cat.id} value={cat.name}>
@@ -4890,49 +4961,57 @@ function StudioCoreAiryBuilderContent() {
                               </option>
                             ))}
                           </select>
+                          <button
+                            type="button"
+                            data-quick-add-deliv="true"
+                            disabled={!quickDelivTitle.trim()}
+                            onClick={async () => {
+                              const cleanTitle = quickDelivTitle.trim();
+                              if (!cleanTitle) return;
+                              const cleanSpecs = quickDelivSpecs.trim();
+                              const targetCat = quickDelivCategory || 'Photos';
+                              setAvailableDeliverables((prev) =>
+                                prev.some((x) => x.toLowerCase() === cleanTitle.toLowerCase()) ? prev : [...prev, cleanTitle]
+                              );
+                              setDeliverableMetaMap((prev) => ({
+                                ...prev,
+                                [cleanTitle.toLowerCase()]: {
+                                  specs: cleanSpecs,
+                                  category: targetCat,
+                                },
+                              }));
+                              const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
+                              const currentItems = currentObj.selectedItems || [];
+                              const currentOpts = currentObj.availableOptions || [];
+                              const updatedItems = currentItems.some((x: string) => x.toLowerCase() === cleanTitle.toLowerCase())
+                                ? currentItems
+                                : [...currentItems, cleanTitle];
+                              const updatedOpts = currentOpts.some((x: string) => x.toLowerCase() === cleanTitle.toLowerCase())
+                                ? currentOpts
+                                : [...currentOpts, cleanTitle];
+                              setData({
+                                ...data,
+                                deliverablesPage: {
+                                  ...currentObj,
+                                  selectedItems: updatedItems,
+                                  availableOptions: updatedOpts,
+                                },
+                              });
+                              setQuickDelivTitle('');
+                              setQuickDelivSpecs('');
+                              syncCustomDeliverableToStudioCatalog({
+                                workspaceId: userId || undefined,
+                                category: targetCat,
+                                title: cleanTitle,
+                                specs: cleanSpecs || undefined,
+                              }).catch(() => {});
+                            }}
+                            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[11px] font-black transition cursor-pointer flex items-center gap-1 shrink-0"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add</span>
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          disabled={!quickDelivTitle.trim()}
-                          onClick={async () => {
-                            const cleanTitle = quickDelivTitle.trim();
-                            if (!cleanTitle) return;
-                            const cleanSpecs = quickDelivSpecs.trim() || undefined;
-                            const targetCat = quickDelivCategory || 'Photos';
-                            setAvailableDeliverables((prev) =>
-                              prev.some((x) => x.toLowerCase() === cleanTitle.toLowerCase()) ? prev : [...prev, cleanTitle]
-                            );
-                            const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
-                            const currentItems = currentObj.selectedItems || [];
-                            const currentOpts = currentObj.availableOptions || [];
-                            const updatedItems = currentItems.some((x: string) => x.toLowerCase() === cleanTitle.toLowerCase())
-                              ? currentItems
-                              : [...currentItems, cleanTitle];
-                            const updatedOpts = currentOpts.some((x: string) => x.toLowerCase() === cleanTitle.toLowerCase())
-                              ? currentOpts
-                              : [...currentOpts, cleanTitle];
-                            setData({
-                              ...data,
-                              deliverablesPage: {
-                                ...currentObj,
-                                selectedItems: updatedItems,
-                                availableOptions: updatedOpts,
-                              },
-                            });
-                            setQuickDelivTitle('');
-                            setQuickDelivSpecs('');
-                            syncCustomDeliverableToStudioCatalog({
-                              workspaceId: userId || undefined,
-                              category: targetCat,
-                              title: cleanTitle,
-                              specs: cleanSpecs,
-                            }).catch(() => {});
-                          }}
-                          className="w-full py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-black transition cursor-pointer flex items-center justify-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Deliverable</span>
-                        </button>
                       </div>
 
               <ThreeDCurvedMultiSelect
@@ -4951,6 +5030,20 @@ function StudioCoreAiryBuilderContent() {
                       ])).filter(Boolean)
                 }
                 selectedItems={data.deliverablesPage?.selectedItems || DEFAULT_AIRY_PROPOSAL.deliverablesPage.selectedItems}
+                getOptionSpecs={(item) => {
+                  const k = String(item || '').trim().toLowerCase();
+                  return deliverableMetaMap[k]?.specs || undefined;
+                }}
+                onRequestEdit={(item) => {
+                  const k = String(item || '').trim().toLowerCase();
+                  const meta = deliverableMetaMap[k];
+                  setEditingDelivModal({
+                    oldTitle: item,
+                    title: item,
+                    specs: meta?.specs || '',
+                    category: meta?.category || quickDelivCategory || 'Photos',
+                  });
+                }}
                 onChangeSelectedItems={(newSelected) => {
                   const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
                   setData({ ...data, deliverablesPage: { ...currentObj, selectedItems: newSelected } });
@@ -4982,6 +5075,7 @@ function StudioCoreAiryBuilderContent() {
                 onEditOption={(oldItem, newItem) => {
                   const cleanNew = (newItem || '').trim();
                   if (!cleanNew) return;
+                  const meta = deliverableMetaMap[oldItem.trim().toLowerCase()];
                   setAvailableDeliverables(prev => prev.map(i => i === oldItem ? cleanNew : i));
                   const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
                   const currentItems = (currentObj.selectedItems || []).map((i: string) => i === oldItem ? cleanNew : i);
@@ -4994,11 +5088,21 @@ function StudioCoreAiryBuilderContent() {
                       availableOptions: currentOpts
                     }
                   });
-                  // 2-Way Sync to Workspace Settings
-                  updateWorkspaceQuotationDeliverable(oldItem, cleanNew, 'General', userId || '');
+                  updateDeliverableInStudioCatalog({
+                    workspaceId: userId || undefined,
+                    oldTitle: oldItem,
+                    newTitle: cleanNew,
+                    newSpecs: meta?.specs || '',
+                    newCategory: meta?.category || 'Photos',
+                  }).catch(() => {});
                 }}
                 onDeleteOption={(itemToDelete) => {
                   setAvailableDeliverables(prev => prev.filter(i => i !== itemToDelete));
+                  setDeliverableMetaMap(prev => {
+                    const next = { ...prev };
+                    delete next[String(itemToDelete || '').trim().toLowerCase()];
+                    return next;
+                  });
                   const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
                   const currentItems = (currentObj.selectedItems || []).filter((i: string) => i !== itemToDelete);
                   const currentOpts = (currentObj.availableOptions || []).filter((i: string) => i !== itemToDelete);
@@ -5010,8 +5114,11 @@ function StudioCoreAiryBuilderContent() {
                       availableOptions: currentOpts
                     }
                   });
-                  // 2-Way Sync to Workspace Settings
-                  deleteWorkspaceQuotationDeliverable(itemToDelete, userId || '');
+                  // 2-Way Sync Delete to Post-Production & Quotation Settings
+                  deleteDeliverableFromStudioCatalog({
+                    workspaceId: userId || undefined,
+                    title: itemToDelete,
+                  }).catch(() => {});
                 }}
               />
 
@@ -7348,18 +7455,34 @@ function StudioCoreAiryBuilderContent() {
                                   </h2>
 
                                   <div className="w-full max-w-xl mx-auto space-y-3 text-left my-0">
-                                    {delivChunk.map((item: any, idx: number) => (
-                                      <div 
-                                        key={idx}
-                                        className="p-3.5 rounded-2xl border flex items-center gap-3 shadow-xs"
-                                        style={{ backgroundColor: boxBgColor, borderColor, color: textColor }}
-                                      >
-                                        <div className="w-6 h-6 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
-                                          <CheckCircle2 className="w-4 h-4 text-amber-700" style={{ color: kickerColor }} />
+                                    {delivChunk.map((item: any, idx: number) => {
+                                      const itemTitle = String(item || '').trim();
+                                      const itemSpec = deliverableMetaMap[itemTitle.toLowerCase()]?.specs || '';
+                                      return (
+                                        <div 
+                                          key={idx}
+                                          className="p-3.5 rounded-2xl border flex items-center justify-between gap-3 shadow-xs"
+                                          style={{ backgroundColor: boxBgColor, borderColor, color: textColor }}
+                                        >
+                                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                                            <div className="w-6 h-6 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                                              <CheckCircle2 className="w-4 h-4 text-amber-700" style={{ color: kickerColor }} />
+                                            </div>
+                                            <span className="text-xs font-bold leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]">
+                                              {itemTitle}
+                                            </span>
+                                          </div>
+                                          {itemSpec && (
+                                            <span
+                                              className="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 border whitespace-nowrap"
+                                              style={{ borderColor, color: kickerColor, backgroundColor: 'rgba(245, 158, 11, 0.08)' }}
+                                            >
+                                              {itemSpec}
+                                            </span>
+                                          )}
                                         </div>
-                                        <span className="text-xs font-bold leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] [word-break:break-word]">{item}</span>
-                                      </div>
-                                    ))}
+                                      );
+                                    })}
                                   </div>
                                 </div>
 
@@ -8920,6 +9043,171 @@ function StudioCoreAiryBuilderContent() {
           }
         }}
       />
+
+      {/* Edit Deliverable Modal (Synced to Quotation & Post-Production Settings) */}
+      {editingDelivModal && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => !isSavingDelivEdit && setEditingDelivModal(null)}
+        >
+          <div
+            className="w-full max-w-md bg-[#FFFDF9] border border-amber-200 rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-gradient-to-r from-amber-50 to-[#FFFDF9] border-b border-amber-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-black text-amber-950">Edit Deliverable</h3>
+                <p className="text-[11px] font-medium text-amber-800/80">
+                  Updates Quotation, Proposal &amp; Post-Production Settings
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingDelivModal(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-amber-100/70 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const oldTitle = editingDelivModal.oldTitle;
+                const cleanTitle = editingDelivModal.title.trim();
+                const cleanSpecs = editingDelivModal.specs.trim();
+                const targetCat = editingDelivModal.category || 'Photos';
+                if (!cleanTitle) return;
+
+                setIsSavingDelivEdit(true);
+                try {
+                  setAvailableDeliverables((prev) => {
+                    const replaced = prev.map((x) =>
+                      x.toLowerCase() === oldTitle.toLowerCase() ? cleanTitle : x
+                    );
+                    return Array.from(new Set(replaced));
+                  });
+                  setDeliverableMetaMap((prev) => {
+                    const next = { ...prev };
+                    delete next[oldTitle.toLowerCase()];
+                    next[cleanTitle.toLowerCase()] = {
+                      specs: cleanSpecs,
+                      category: targetCat,
+                    };
+                    return next;
+                  });
+                  setData((prev: any) => {
+                    const currentObj = prev.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
+                    const nextSelected = Array.from(
+                      new Set(
+                        (currentObj.selectedItems || []).map((i: string) =>
+                          i.toLowerCase() === oldTitle.toLowerCase() ? cleanTitle : i
+                        )
+                      )
+                    );
+                    const nextOpts = Array.from(
+                      new Set(
+                        (currentObj.availableOptions || []).map((i: string) =>
+                          i.toLowerCase() === oldTitle.toLowerCase() ? cleanTitle : i
+                        )
+                      )
+                    );
+                    return {
+                      ...prev,
+                      deliverablesPage: {
+                        ...currentObj,
+                        selectedItems: nextSelected,
+                        availableOptions: nextOpts,
+                      },
+                    };
+                  });
+
+                  await updateDeliverableInStudioCatalog({
+                    workspaceId: userId || undefined,
+                    oldTitle,
+                    newTitle: cleanTitle,
+                    newSpecs: cleanSpecs,
+                    newCategory: targetCat,
+                  });
+
+                  setEditingDelivModal(null);
+                  setActionSuccessMsg('Deliverable updated & synced with Settings!');
+                  setTimeout(() => setActionSuccessMsg(null), 3000);
+                } finally {
+                  setIsSavingDelivEdit(false);
+                }
+              }}
+              className="p-4 space-y-3"
+            >
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-amber-950 uppercase tracking-wider block">
+                  Deliverable Title
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={editingDelivModal.title}
+                  onChange={(e) => setEditingDelivModal({ ...editingDelivModal, title: e.target.value })}
+                  placeholder="e.g. Edited Photos"
+                  className="w-full px-3 py-2 text-xs font-semibold bg-white border border-amber-200 rounded-xl text-zinc-900 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-amber-950 uppercase tracking-wider block">
+                    Specs / Count
+                  </label>
+                  <input
+                    type="text"
+                    value={editingDelivModal.specs}
+                    onChange={(e) => setEditingDelivModal({ ...editingDelivModal, specs: e.target.value })}
+                    placeholder="e.g. 500 Photos, 25 Mins"
+                    className="w-full px-3 py-2 text-xs font-medium bg-white border border-amber-200 rounded-xl text-zinc-900 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-amber-950 uppercase tracking-wider block">
+                    Category
+                  </label>
+                  <select
+                    value={editingDelivModal.category}
+                    onChange={(e) => setEditingDelivModal({ ...editingDelivModal, category: e.target.value })}
+                    className="w-full px-3 py-2 text-xs font-bold bg-white border border-amber-200 rounded-xl text-amber-950 focus:outline-none focus:border-amber-500 cursor-pointer"
+                  >
+                    {availableCategories.map((cat) => (
+                      <option key={cat.id} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-amber-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingDelivModal(null)}
+                  disabled={isSavingDelivEdit}
+                  className="px-3.5 py-2 text-xs font-bold text-zinc-600 hover:text-zinc-800 bg-zinc-100 hover:bg-zinc-200 rounded-xl transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!editingDelivModal.title.trim() || isSavingDelivEdit}
+                  className="px-4 py-2 text-xs font-black bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isSavingDelivEdit ? 'Updating...' : 'Update & Sync'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );

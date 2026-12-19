@@ -413,3 +413,140 @@ export async function syncCustomDeliverableToStudioCatalog(params: {
     console.warn('[PostProductionSettings] Failed to persist custom deliverable to backend:', cleanTitle);
   }
 }
+
+/**
+ * Updates (renames title, changes specs/count, and/or moves category) a deliverable inside
+ * the Studio Owner's Post-Production Settings AND Quotation Deliverables Catalog atomically.
+ */
+export async function updateDeliverableInStudioCatalog(params: {
+  workspaceId?: string;
+  oldTitle: string;
+  newTitle: string;
+  newSpecs?: string;
+  newCategory: string;
+}): Promise<boolean> {
+  const cleanOld = (params.oldTitle || '').trim();
+  const cleanNew = (params.newTitle || '').trim();
+  if (!cleanOld || !cleanNew) return false;
+
+  const finalWsId = resolveTargetWsId(params.workspaceId);
+  const current = memoryCache[finalWsId] || await fetchPostProductionSettings(finalWsId, true);
+  const oldLower = cleanOld.toLowerCase();
+  const targetCatLower = (params.newCategory || 'Photos').trim().toLowerCase();
+  const cleanSpecs = params.newSpecs !== undefined ? params.newSpecs.trim() : undefined;
+
+  let existingId: string | undefined;
+  let existingCatLower = '';
+  let updatedInPlace = false;
+
+  // Check if item stays in same category (update in place to preserve order)
+  const categoriesAfterEdit = current.categories.map((cat) => {
+    const catLower = cat.name.trim().toLowerCase();
+    const hasOld = cat.presets.some((p) => normalizePreset(p).title.toLowerCase() === oldLower);
+    if (hasOld) {
+      existingCatLower = catLower;
+      if (catLower === targetCatLower) {
+        updatedInPlace = true;
+        return {
+          ...cat,
+          presets: cat.presets.map((p) => {
+            const norm = normalizePreset(p);
+            if (norm.title.toLowerCase() === oldLower) {
+              existingId = norm.id;
+              return {
+                id: norm.id || `preset_${Date.now()}`,
+                title: cleanNew,
+                specs: cleanSpecs !== undefined ? (cleanSpecs || undefined) : (norm.specs || undefined),
+              };
+            }
+            return p;
+          }),
+        };
+      }
+      // Remove from old category when moving to a new category
+      return {
+        ...cat,
+        presets: cat.presets.filter((p) => {
+          const norm = normalizePreset(p);
+          if (norm.title.toLowerCase() === oldLower) {
+            existingId = norm.id;
+            return false;
+          }
+          return true;
+        }),
+      };
+    }
+    return cat;
+  });
+
+  let finalCategories = categoriesAfterEdit;
+  if (!updatedInPlace) {
+    let addedToTarget = false;
+    finalCategories = categoriesAfterEdit.map((cat) => {
+      if (cat.name.trim().toLowerCase() === targetCatLower) {
+        addedToTarget = true;
+        const already = cat.presets.some((p) => normalizePreset(p).title.toLowerCase() === cleanNew.toLowerCase());
+        if (already) return cat;
+        return {
+          ...cat,
+          presets: [
+            ...cat.presets,
+            {
+              id: existingId || `preset_${Date.now()}`,
+              title: cleanNew,
+              specs: cleanSpecs || undefined,
+            },
+          ],
+        };
+      }
+      return cat;
+    });
+
+    if (!addedToTarget) {
+      finalCategories = [
+        ...finalCategories,
+        {
+          id: `cat_${Date.now()}`,
+          name: params.newCategory.trim() || 'Photos',
+          presets: [
+            {
+              id: existingId || `preset_${Date.now()}`,
+              title: cleanNew,
+              specs: cleanSpecs || undefined,
+            },
+          ],
+        },
+      ];
+    }
+  }
+
+  return savePostProductionSettings(finalWsId, {
+    categories: finalCategories,
+    statuses: current.statuses,
+  });
+}
+
+/**
+ * Deletes a deliverable from ALL categories in Post-Production Settings AND
+ * Quotation Deliverables Catalog atomically so it never comes back on reload.
+ */
+export async function deleteDeliverableFromStudioCatalog(params: {
+  workspaceId?: string;
+  title: string;
+}): Promise<boolean> {
+  const cleanTitle = (params.title || '').trim();
+  if (!cleanTitle) return false;
+  const finalWsId = resolveTargetWsId(params.workspaceId);
+  const current = memoryCache[finalWsId] || await fetchPostProductionSettings(finalWsId, true);
+  const targetLower = cleanTitle.toLowerCase();
+
+  const nextCategories = current.categories.map((cat) => ({
+    ...cat,
+    presets: cat.presets.filter((p) => normalizePreset(p).title.toLowerCase() !== targetLower),
+  }));
+
+  return savePostProductionSettings(finalWsId, {
+    categories: nextCategories,
+    statuses: current.statuses,
+  });
+}
