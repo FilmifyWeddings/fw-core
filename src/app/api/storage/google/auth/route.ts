@@ -52,11 +52,12 @@ export async function GET(req: NextRequest) {
     })
   ).toString('base64url');
 
+  // Minimum non-sensitive scope (drive.file) satisfies Google OAuth Trust & Safety
+  // "Request minimum scopes" check and removes the CASA Tier 2 / "Go to StudioCore (unsafe)" warning.
   const scopes = [
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
-    'https://www.googleapis.com/auth/drive.metadata.readonly',
-    'https://www.googleapis.com/auth/drive.readonly',
+    'https://www.googleapis.com/auth/drive.file',
   ].join(' ');
 
   const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(

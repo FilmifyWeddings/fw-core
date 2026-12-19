@@ -19,6 +19,7 @@ import {
   Layers,
   Plus,
 } from 'lucide-react';
+import { openGoogleDriveFolderPicker } from '@/lib/gallery/googlePickerClient';
 
 export type QualityLevel = 30 | 50 | 100;
 export type UploadSourceTab = 'local' | 'gdrive' | 'gdrive_link';
@@ -236,6 +237,23 @@ export function UploadSettingsModal({
       : window.location.pathname + '?open_gdrive=1';
     const wsQuery = workspaceId ? `workspace_id=${encodeURIComponent(workspaceId)}&` : '';
     window.location.href = `/api/storage/google/auth?${wsQuery}return_url=${encodeURIComponent(returnPath)}`;
+  };
+
+  const handleOpenGooglePicker = async () => {
+    if (!selectedAccountId) {
+      setDriveError('Please connect a Google Drive account first.');
+      return;
+    }
+    setDriveError(null);
+    setDriveSuccessMsg(null);
+    try {
+      const picked = await openGoogleDriveFolderPicker(selectedAccountId);
+      if (!picked) return;
+      setSelectedDriveFolder({ id: picked.id, name: picked.name });
+      await handleImportFromDrive('oauth', { id: picked.id, name: picked.name });
+    } catch (err: any) {
+      setDriveError(err?.message || 'Unable to open Google Drive Picker.');
+    }
   };
 
   const handleOpenDriveSubfolder = (folder: DriveFolderItem) => {
@@ -692,14 +710,25 @@ export function UploadSettingsModal({
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleConnectGoogleDrive}
-                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-[#EAE2D3] text-[11px] font-bold text-amber-800 flex items-center gap-1 cursor-pointer transition"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add Account</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isImportingDrive}
+                      onClick={handleOpenGooglePicker}
+                      className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-amber-600 hover:brightness-105 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer transition shadow-2xs"
+                    >
+                      <Folder className="w-3 h-3" />
+                      <span>Pick Folder</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConnectGoogleDrive}
+                      className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-[#EAE2D3] text-[11px] font-bold text-amber-800 flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Account</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Search + Breadcrumbs Explorer Box */}
@@ -760,15 +789,28 @@ export function UploadSettingsModal({
                         <span>Loading Google Drive folders...</span>
                       </div>
                     ) : driveFolders.length === 0 ? (
-                      <div className="py-7 text-center space-y-1">
+                      <div className="py-7 text-center space-y-2">
                         <p className="text-xs font-bold text-zinc-700">
                           {currentFolderImageCount > 0
                             ? `${currentFolderImageCount}+ photos ready inside "${breadcrumbs[breadcrumbs.length - 1]?.name}"`
-                            : 'No subfolders inside this folder'}
+                            : 'Select a folder using Google Drive Picker'}
                         </p>
                         <p className="text-[11px] text-zinc-400">
-                          Click &quot;Import Current Folder&quot; below to link all photos instantly.
+                          {currentFolderImageCount > 0
+                            ? 'Click "Import Current Folder" below to link all photos instantly.'
+                            : 'For privacy & security, choose the exact wedding folder you want StudioCore to access.'}
                         </p>
+                        {currentFolderImageCount === 0 && (
+                          <button
+                            type="button"
+                            disabled={isImportingDrive}
+                            onClick={handleOpenGooglePicker}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-500 to-amber-600 text-white text-xs font-bold cursor-pointer shadow-2xs hover:brightness-105"
+                          >
+                            <Folder className="w-3.5 h-3.5" />
+                            <span>Open Google Drive Picker</span>
+                          </button>
+                        )}
                       </div>
                     ) : (
                       driveFolders.map((folder) => {
