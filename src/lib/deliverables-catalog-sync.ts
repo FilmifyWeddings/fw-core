@@ -1,9 +1,56 @@
-import {
-  DEFAULT_POST_PRODUCTION_CATEGORIES,
-  normalizePreset,
+import type {
   PostProductionCategorySetting,
+  PostProductionPreset,
 } from '@/lib/post-production-settings';
 import { DEFAULT_WORKSPACE_QUOTATION_SETTINGS } from '@/lib/workspace-settings';
+
+// Server-safe copy (src/lib/post-production-settings.ts has 'use client',
+// so runtime functions imported from it crash inside Next.js API routes!)
+function normalizePresetSafe(preset: PostProductionPreset): { id?: string; title: string; specs: string } {
+  if (typeof preset === 'string') {
+    return { title: preset.trim(), specs: '' };
+  }
+  return {
+    id: preset?.id,
+    title: String(preset?.title || '').trim(),
+    specs: String(preset?.specs || preset?.count || '').trim(),
+  };
+}
+
+const DEFAULT_CATEGORIES_SAFE: PostProductionCategorySetting[] = [
+  {
+    id: 'cat_photos',
+    name: 'Photos',
+    presets: [
+      { title: 'Edited Photos', specs: '500 Photos' },
+      { title: 'Save the Date Photo', specs: '5 Photos' },
+      { title: 'Instagram Posts', specs: '15 Photos' },
+      { title: 'Teaser Stills', specs: '20 Photos' },
+      { title: 'Raw Photos', specs: '1500+ Photos' },
+    ],
+  },
+  {
+    id: 'cat_videos',
+    name: 'Videos',
+    presets: [
+      { title: 'Cinematic Teaser', specs: '1-2 Mins' },
+      { title: 'Full Wedding Film', specs: '25-30 Mins' },
+      { title: 'Traditional Video', specs: '2-3 Hours' },
+      { title: 'Instagram Reels', specs: '5 Reels' },
+      { title: 'Raw Footage', specs: 'All Cameras' },
+    ],
+  },
+  {
+    id: 'cat_albums',
+    name: 'Albums',
+    presets: [
+      { title: 'Canvas Bound Album', specs: '40 Pages' },
+      { title: 'Mini Photo Book', specs: '20 Pages' },
+      { title: 'Parent Album', specs: '30 Pages' },
+      { title: 'Flush Mount Album', specs: '50 Pages' },
+    ],
+  },
+];
 
 export function inferDeliverableCategory(
   title: string,
@@ -87,7 +134,7 @@ export function deriveDeliverablesFromCategories(
     const catName = inferDeliverableCategory('', cat?.name);
     const presets = Array.isArray(cat?.presets) ? cat.presets : [];
     for (const p of presets) {
-      const norm = normalizePreset(p);
+      const norm = normalizePresetSafe(p);
       const key = normalizeDeliverableBaseKey(norm.title);
       if (!norm.title || !key || seenKeys.has(key)) continue;
       seenKeys.add(key);
@@ -129,7 +176,7 @@ export function syncDeliverablesCatalogBidirectional(params: {
           name: c.name,
           presets: Array.isArray(c.presets) ? [...c.presets] : [],
         }))
-      : DEFAULT_POST_PRODUCTION_CATEGORIES.map((c) => ({
+      : DEFAULT_CATEGORIES_SAFE.map((c) => ({
           ...c,
           presets: [...c.presets],
         }));
@@ -152,7 +199,7 @@ export function syncDeliverablesCatalogBidirectional(params: {
   const ppTitles = new Set<string>();
   for (const cat of baseCategories) {
     for (const p of cat.presets || []) {
-      const norm = normalizePreset(p);
+      const norm = normalizePresetSafe(p);
       const key = normalizeDeliverableBaseKey(norm.title);
       if (key) ppTitles.add(key);
     }
@@ -213,7 +260,7 @@ export function syncDeliverablesCatalogBidirectional(params: {
   for (const cat of baseCategories) {
     const catName = inferDeliverableCategory('', cat.name);
     for (const p of cat.presets || []) {
-      const norm = normalizePreset(p);
+      const norm = normalizePresetSafe(p);
       const key = normalizeDeliverableBaseKey(norm.title);
       if (!norm.title || !key) continue;
       if (quoteTitles.has(key)) continue;

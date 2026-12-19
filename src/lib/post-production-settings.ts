@@ -1,5 +1,3 @@
-'use client';
-
 import { supabase } from '@/lib/supabase';
 
 export type StatusCategoryGroup = 'Photos' | 'Videos' | 'Albums';
