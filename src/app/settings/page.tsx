@@ -2922,138 +2922,27 @@ export default function SettingsPage() {
                   </div>
                 </div>
 
-                {/* SUBTAB 1: OUTPUT DELIVERABLES */}
+                {/* SUBTAB 1: UNIFIED DELIVERABLES CATALOG (EXACT SAME AS POST-PRODUCTION) */}
                 {quoteSubTab === 'deliverables' && (
                   <div className="space-y-4">
-                    <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-3">
+                    <div className="p-3.5 bg-amber-50/70 border border-amber-200/90 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-xs font-black text-blue-950 uppercase tracking-wider">Standard Deliverables Catalog (Synced with Post-Production)</h3>
-                        <p className="text-[11px] text-blue-800 font-medium">Two-way synced with Quotation Builder &amp; Post-Production. Duplicate titles are blocked even if specs/count differ.</p>
-                      </div>
-                      <span className="px-3 py-1 bg-white border border-blue-200 text-blue-900 text-xs font-extrabold rounded-full shadow-2xs">
-                        {quotationSettings.deliverables.length} Deliverables Available
-                      </span>
-                    </div>
-
-                    {/* Quick Add Bar (Unified Post-Production Style: Title + Category) */}
-                    <div className="p-3 bg-[#FEFDF8] border border-amber-200/90 rounded-xl flex flex-col sm:flex-row items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Enter Deliverable title (e.g. Unlimited Photo, 4K Highlight Film)..."
-                        value={newDelivTitle}
-                        onChange={e => setNewDelivTitle(e.target.value)}
-                        onKeyDown={async e => {
-                          if (e.key === 'Enter' && newDelivTitle.trim()) {
-                            const added = await saveWorkspaceQuotationDeliverable(workspaceId, newDelivTitle, newDelivCat);
-                            if (!added) {
-                              alert(`"${newDelivTitle.trim()}" already exists! Duplicate deliverable titles are not allowed even with different counts/specs.`);
-                              return;
-                            }
-                            const updated = await fetchWorkspaceQuotationSettings(workspaceId);
-                            setQuotationSettings(updated);
-                            setNewDelivTitle('');
-                          }
-                        }}
-                        className="flex-1 px-3 py-2 bg-white border border-amber-200/90 rounded-lg text-xs font-bold text-amber-950 placeholder:text-slate-400 focus:outline-none focus:border-amber-500"
-                      />
-                      <select
-                        value={newDelivCat}
-                        onChange={e => setNewDelivCat(e.target.value)}
-                        className="px-3 py-2 bg-white border border-amber-200/90 rounded-lg text-xs font-bold text-zinc-700 cursor-pointer"
-                      >
-                        <option value="Photos">Photos</option>
-                        <option value="Videos">Videos</option>
-                        <option value="Albums">Albums</option>
-                        <option value="Social Media">Social Media</option>
-                        <option value="Data">Data</option>
-                        <option value="General">General</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (newDelivTitle.trim()) {
-                            const added = await saveWorkspaceQuotationDeliverable(workspaceId, newDelivTitle, newDelivCat);
-                            if (!added) {
-                              alert(`"${newDelivTitle.trim()}" already exists! Duplicate deliverable titles are not allowed even with different counts/specs.`);
-                              return;
-                            }
-                            const updated = await fetchWorkspaceQuotationSettings(workspaceId);
-                            setQuotationSettings(updated);
-                            setNewDelivTitle('');
-                          }
-                        }}
-                        className="w-full sm:w-auto px-4 py-2 bg-gradient-to-b from-amber-400 via-amber-500 to-amber-600 text-white font-black shadow-[0_4px_14px_rgba(245,158,11,0.3)] active:translate-y-0.5 hover:from-amber-500 hover:to-amber-700 text-white text-xs font-extrabold rounded-lg shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>Add Deliverable</span>
-                      </button>
-                    </div>
-
-                    {/* Search & List */}
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-4">
-                        <input
-                          type="text"
-                          placeholder=" Search deliverables..."
-                          value={delivSearch}
-                          onChange={e => setDelivSearch(e.target.value)}
-                          className="px-3 py-1.5 bg-[#FEFDF8] border border-amber-200/90 rounded-lg text-xs font-medium text-zinc-850 w-64 focus:outline-none focus:border-amber-500"
-                        />
-                        <span className="text-[11px] font-bold text-slate-400">
-                          Showing {quotationSettings.deliverables.filter(d => d.title.toLowerCase().includes(delivSearch.toLowerCase())).length} items
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-96 overflow-y-auto pr-1">
-                        {quotationSettings.deliverables
-                          .filter(d => d.title.toLowerCase().includes(delivSearch.toLowerCase()))
-                          .map((d, idx) => (
-                            <div
-                              key={d.id || idx}
-                              className="p-3 bg-white border border-amber-200/90 hover:border-blue-300 rounded-xl flex items-center justify-between gap-2 shadow-2xs transition-all group"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <span className="w-6 h-6 rounded-lg bg-blue-50 text-blue-700 text-[10px] font-black flex items-center justify-center shrink-0">
-                                  #{idx + 1}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                  <p className="text-xs font-bold text-amber-950 truncate">{d.title}</p>
-                                  <span className="inline-block mt-0.5 px-2 py-0.5 bg-amber-50 text-zinc-600 text-[9px] font-black rounded-md uppercase tracking-wider">
-                                    {d.category || 'General'}
-                                  </span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingDeliv(d);
-                                    setEditDelivTitle(d.title);
-                                    setEditDelivCat(d.category || 'General');
-                                  }}
-                                  className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all cursor-pointer"
-                                  title="Edit Deliverable"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await deleteWorkspaceQuotationDeliverable(d.id, workspaceId);
-                                    const updated = await fetchWorkspaceQuotationSettings(workspaceId);
-                                    setQuotationSettings(updated);
-                                  }}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all cursor-pointer"
-                                  title="Delete Deliverable"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          ))}
+                        <h3 className="text-xs font-black text-amber-950 uppercase tracking-wider">Unified Deliverables Catalog (Synced with Post-Production)</h3>
+                        <p className="text-[11px] text-amber-900/80 font-medium">Same categories, presets, and no-duplicate title rule shared live with Post-Production &amp; Quotation Builder.</p>
                       </div>
                     </div>
+
+                    <PostProductionSettingsTab
+                      workspaceId={workspaceId}
+                      hideWorkflowStatuses={true}
+                      onShowToast={(msg) => {
+                        setSaveToast(msg);
+                        setTimeout(() => setSaveToast(null), 3000);
+                        fetchWorkspaceQuotationSettings(workspaceId).then((updated) => {
+                          if (updated) setQuotationSettings(updated);
+                        }).catch(() => {});
+                      }}
+                    />
                   </div>
                 )}
 

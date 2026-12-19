@@ -24,6 +24,7 @@ import {
 interface PostProductionSettingsTabProps {
   workspaceId: string;
   onShowToast: (message: string) => void;
+  hideWorkflowStatuses?: boolean;
 }
 
 const PRESET_COLORS = [
@@ -42,6 +43,7 @@ const PRESET_COLORS = [
 export default function PostProductionSettingsTab({
   workspaceId,
   onShowToast,
+  hideWorkflowStatuses = false,
 }: PostProductionSettingsTabProps) {
   const [settings, setSettings] = useState<PostProductionSettingsData>(DEFAULT_POST_PRODUCTION_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -696,6 +698,7 @@ export default function PostProductionSettingsTab({
       {/* ─────────────────────────────────────────────────────────────
           SECTION 2: WORKFLOW PIPELINE STATUSES (GROUPED BY PHOTOS / VIDEOS / ALBUMS)
       ───────────────────────────────────────────────────────────── */}
+      {!hideWorkflowStatuses && (
       <div className="space-y-4 pt-4 border-t border-amber-100">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -1008,6 +1011,7 @@ export default function PostProductionSettingsTab({
             })}
         </div>
       </div>
+      )}
     </div>
   );
 }
