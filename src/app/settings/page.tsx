@@ -2814,7 +2814,7 @@ export default function SettingsPage() {
 
             {activeTab === 'post_production' && (
               <PostProductionSettingsTab
-                workspaceId={workspaceId}
+                workspaceId={effectiveWsId || workspaceId}
                 onShowToast={(msg) => {
                   setSaveToast(msg);
                   setTimeout(() => setSaveToast(null), 3000);
@@ -2933,12 +2933,12 @@ export default function SettingsPage() {
                     </div>
 
                     <PostProductionSettingsTab
-                      workspaceId={workspaceId}
+                      workspaceId={effectiveWsId || workspaceId}
                       hideWorkflowStatuses={true}
                       onShowToast={(msg) => {
                         setSaveToast(msg);
                         setTimeout(() => setSaveToast(null), 3000);
-                        fetchWorkspaceQuotationSettings(workspaceId).then((updated) => {
+                        fetchWorkspaceQuotationSettings(effectiveWsId || workspaceId).then((updated) => {
                           if (updated) setQuotationSettings(updated);
                         }).catch(() => {});
                       }}

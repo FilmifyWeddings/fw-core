@@ -102,7 +102,9 @@ export default function PostProductionSettingsTab({
         statuses: ensureGroupedStatuses(data.statuses),
       });
       if (data.categories.length > 0) {
-        setActiveCategoryTab(data.categories[0].id);
+        setActiveCategoryTab((prev) =>
+          data.categories.some((c) => c.id === prev) ? prev : data.categories[0].id
+        );
       }
     } finally {
       setLoading(false);
