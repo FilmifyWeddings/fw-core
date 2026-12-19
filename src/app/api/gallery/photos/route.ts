@@ -166,13 +166,13 @@ export async function DELETE(req: NextRequest) {
       }
     }
 
-    // 2. Collect all storage keys to permanently purge from Backblaze B2
+    // 2. Collect all non-Google-Drive storage keys to permanently purge from Backblaze B2
     const storageKeys = photosToDelete.flatMap((p: any) => [
       p.original_key,
       p.preview_key,
       p.thumbnail_key,
       p.thumb_key,
-    ]).filter((k): k is string => typeof k === 'string' && k.length > 0);
+    ]).filter((k): k is string => typeof k === 'string' && k.length > 0 && !k.startsWith('gdrive/'));
 
     if (storageKeys.length > 0) {
       const purgeResult = await deleteGalleryObjects(storageKeys);
@@ -198,9 +198,13 @@ export async function DELETE(req: NextRequest) {
       if (delErr) throw delErr;
     }
 
-    // 5. Subtract exact freed bytes from workspace storage quota
+    // 5. Subtract exact freed bytes from workspace storage quota (exclude Google Drive 0-quota photos!)
     const freedBytes = (photosToDelete || []).reduce(
-      (sum: number, p: any) => sum + (Number(p.size_bytes) || 0),
+      (sum: number, p: any) => {
+        const keyCheck = String(p.preview_key || p.original_key || '');
+        if (keyCheck.startsWith('gdrive/')) return sum;
+        return sum + (Number(p.size_bytes) || 0);
+      },
       0
     );
     const galleryId = photosToDelete?.[0]?.gallery_id;

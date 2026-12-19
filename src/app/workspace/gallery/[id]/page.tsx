@@ -72,6 +72,7 @@ import GalleryDesignStudio from '@/components/gallery/GalleryDesignStudio';
 import GalleryShareModal from '@/components/gallery/GalleryShareModal';
 import { FaceAiFocusIcon } from '@/components/gallery/CoverPresetEffects';
 import { UploadSettingsModal, UploadSourceTab } from '@/components/gallery/UploadSettingsModal';
+import { compressCoverImageToKB } from '@/lib/gallery-cover-utils';
 
 interface EventGallery {
   id: string;
@@ -1334,8 +1335,9 @@ function AlbumStudioContent() {
 
     setIsUploadingCover(true);
     try {
+      const compressedFile = await compressCoverImageToKB(file, { maxWidth: 1600, quality: 0.82 });
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', compressedFile);
       formData.append('folder', `events/${gallery.slug || gallery.id}`);
 
       const res = await fetch('/api/upload/r2', {
@@ -1396,20 +1398,26 @@ function AlbumStudioContent() {
     }
   };
 
-  // Set Cover Photo
+  // Set Cover Photo (instant optimistic update in 0ms)
   const handleSetCover = async (photo: PhotoItem) => {
     if (!gallery) return;
+    const prevCover = gallery.cover_url;
     const coverUrl = photo.preview_url;
 
+    // Instant UI update before network round-trip
+    setGallery((prev) => (prev ? { ...prev, cover_url: coverUrl } : null));
+
     try {
-      await fetch('/api/gallery/events', {
+      const res = await fetch('/api/gallery/events', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: gallery.id, cover_url: coverUrl }),
       });
-
-      setGallery((prev) => (prev ? { ...prev, cover_url: coverUrl } : null));
+      if (!res.ok) {
+        setGallery((prev) => (prev ? { ...prev, cover_url: prevCover } : null));
+      }
     } catch (err: any) {
+      setGallery((prev) => (prev ? { ...prev, cover_url: prevCover } : null));
       alert(`Failed to set cover: ${err.message}`);
     }
   };

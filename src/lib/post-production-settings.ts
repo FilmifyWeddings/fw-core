@@ -339,7 +339,7 @@ export async function syncCustomDeliverableToStudioCatalog(params: {
   const cleanTitle = (params.title || '').trim();
   if (!cleanTitle) return;
   const finalWsId = resolveTargetWsId(params.workspaceId);
-  const current = await fetchPostProductionSettings(finalWsId);
+  const current = await fetchPostProductionSettings(finalWsId, true);
   const catLower = (params.category || 'Photos').trim().toLowerCase();
 
   let matchedCat = false;
@@ -379,9 +379,12 @@ export async function syncCustomDeliverableToStudioCatalog(params: {
     });
   }
 
-  await savePostProductionSettings(
+  const saved = await savePostProductionSettings(
     finalWsId,
     { categories: nextCategories, statuses: current.statuses },
     { category: params.category, title: cleanTitle, specs: params.specs }
   );
+  if (!saved) {
+    console.warn('[PostProductionSettings] Failed to persist custom deliverable to backend:', cleanTitle);
+  }
 }

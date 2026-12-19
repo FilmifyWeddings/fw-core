@@ -246,7 +246,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 5. Build gallery_photos rows (size_bytes = 0 -> ZERO Backblaze B2 quota consumed!)
+    // 5. Build gallery_photos rows (store real Drive size_bytes for accurate gallery card MB/GB display;
+    //    gdrive/* keys are excluded from Backblaze B2 workspace quota!)
     const rowsToInsert = newDriveImages.map((img) => {
       const subColId =
         mapSubfoldersToAlbums && img.subfolderName
@@ -269,7 +270,7 @@ export async function POST(req: NextRequest) {
         original_key: keys.originalKey,
         width: img.width || null,
         height: img.height || null,
-        size_bytes: 0,
+        size_bytes: Number(img.sizeBytes) || 0,
         face_count: 0,
       };
     });
@@ -292,7 +293,7 @@ export async function POST(req: NextRequest) {
           preview_key: r.preview_key,
           thumbnail_key: r.thumbnail_key,
           original_key: r.original_key,
-          size_bytes: 0,
+          size_bytes: r.size_bytes,
         }));
         const retry = await supabaseAdmin
           .from('gallery_photos')
@@ -314,115 +315,21 @@ export async function POST(req: NextRequest) {
         .eq('id', galleryId);
     }
 
-    // 7. Non-blocking High-Speed Parallel Face AI Indexing (NVIDIA L4 GPU Batches of 16)
-    if (insertedAll.length > 0 && isFaceAiEnabled) {
-      (async () => {
-        try {
-          const BATCH_SIZE = 16;
-          // Process 2 GPU batches concurrently (32 photos in flight at a time)
-          const CONCURRENT_BATCHES = 2;
-          const batches: any[][] = [];
-          for (let i = 0; i < insertedAll.length; i += BATCH_SIZE) {
-            batches.push(insertedAll.slice(i, i + BATCH_SIZE));
-          }
-
-          for (let b = 0; b < batches.length; b += CONCURRENT_BATCHES) {
-            const activeBatches = batches.slice(b, b + CONCURRENT_BATCHES);
-            await Promise.all(
-              activeBatches.map(async (chunk) => {
-                const batchItems = chunk.map((p) => ({
-                  id: p.id,
-                  key: p.preview_key || p.thumbnail_key,
-                }));
-
-                const resultMap = await extractFacesBatchFromS3Keys(batchItems);
-                const allFaceRecords: any[] = [];
-                const updates: Promise<any>[] = [];
-
-                for (const p of chunk) {
-                  const faces = resultMap.get(p.id) || [];
-                  for (const f of faces) {
-                    allFaceRecords.push({
-                      photo_id: p.id,
-                      gallery_id: galleryId,
-                      bounding_box: f.box,
-                      embedding: f.embedding,
-                    });
-                  }
-                  updates.push(
-                    Promise.resolve(
-                      supabaseAdmin
-                        .from('gallery_photos')
-                        .update({ face_count: faces.length })
-                        .eq('id', p.id)
-                    )
-                  );
-                }
-
-                const photoIds = chunk.map((p) => p.id);
-                await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
-                if (allFaceRecords.length > 0) {
-                  await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
-                }
-                upsertGalleryFacesInCache(
-                  galleryId,
-                  photoIds,
-                  allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
-                );
-                await Promise.all(updates);
-              })
-            );
-          }
-
-          const { count: faceCount } = await supabaseAdmin
-            .from('photo_faces')
-            .select('id', { count: 'estimated', head: true })
-            .eq('gallery_id', galleryId);
-
-          if (typeof faceCount === 'number') {
-            await supabaseAdmin
-              .from('event_galleries')
-              .update({ total_faces: faceCount })
-              .eq('id', galleryId);
-          }
-
-          // Re-match any pre-registered wedding guests automatically
-          const { data: guests } = await supabaseAdmin
-            .from('event_guest_registrations')
-            .select('id, face_embedding')
-            .eq('gallery_id', galleryId);
-
-          for (const guest of guests || []) {
-            const rawEmb = Array.isArray(guest.face_embedding)
-              ? guest.face_embedding
-              : typeof guest.face_embedding === 'string'
-              ? JSON.parse(guest.face_embedding)
-              : null;
-            if (!rawEmb || rawEmb.length !== 512) continue;
-            const guestVec = normalizeVector(rawEmb);
-            const matches = await matchGalleryFacesFast(
-              galleryId,
-              guestVec,
-              DEFAULT_FACE_MATCH_THRESHOLD,
-              false
-            );
-            await supabaseAdmin
-              .from('event_guest_registrations')
-              .update({ matched_photo_ids: matches.map((m) => m.photoId) })
-              .eq('id', guest.id);
-          }
-        } catch (bgErr) {
-          console.warn('[GDriveGallery] Background Face AI indexing warning:', bgErr);
-        }
-      })();
-    }
+    // 7. Reliable Resumable Face AI Indexing
+    //    NOTE: Never rely on a post-response fire-and-forget IIFE on serverless/Node hosting because
+    //    the container freezes right after HTTP 200 (which stopped indexing after ~30 photos on 3,938-photo galleries!).
+    //    Instead, return `faceAiQueued` + `faceAiEnabled` so the client drives the complete resumable
+    //    `/api/gallery/reindex?gallery_id=...&only_unindexed=true&limit=32` batch loop until 100% finished!
+    const totalImportedBytes = newDriveImages.reduce((sum, img) => sum + (Number(img.sizeBytes) || 0), 0);
 
     return NextResponse.json({
       success: true,
       folderName: scan.folderName,
       importedCount: insertedAll.length,
+      importedSizeBytes: totalImportedBytes,
       skippedDuplicates: scan.images.length - newDriveImages.length,
       albumsCreated: colNameMap.size,
+      faceAiEnabled: isFaceAiEnabled,
       faceAiQueued: isFaceAiEnabled ? insertedAll.length : 0,
       elapsedMs: Date.now() - t0,
     });

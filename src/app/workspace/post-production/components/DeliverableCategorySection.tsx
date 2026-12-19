@@ -347,7 +347,14 @@ export default function DeliverableCategorySection({
     if (!cleanTitle) return;
     const cleanSpec = customSpecs.trim() || undefined;
     onAddItem(segment, category, cleanTitle, cleanSpec);
-    syncCustomDeliverableToStudioCatalog(workspaceId || '', category, cleanTitle, cleanSpec).catch(() => {});
+    syncCustomDeliverableToStudioCatalog({
+      workspaceId: workspaceId || undefined,
+      category,
+      title: cleanTitle,
+      specs: cleanSpec,
+    }).catch((err) => {
+      console.warn('[DeliverableCategorySection] Custom deliverable sync failed:', err);
+    });
     setCustomTitle('');
     setCustomSpecs('');
     setShowCustomInlineForm(false);
@@ -365,7 +372,14 @@ export default function DeliverableCategorySection({
       const cleanCustom = customTitle.trim();
       const cleanSpec = customSpecs.trim() || undefined;
       onAddItem(segment, category, cleanCustom, cleanSpec);
-      syncCustomDeliverableToStudioCatalog(workspaceId || '', category, cleanCustom, cleanSpec).catch(() => {});
+      syncCustomDeliverableToStudioCatalog({
+        workspaceId: workspaceId || undefined,
+        category,
+        title: cleanCustom,
+        specs: cleanSpec,
+      }).catch((err) => {
+        console.warn('[DeliverableCategorySection] Custom deliverable sync failed:', err);
+      });
     }
 
     setSelectedPresets(new Set());

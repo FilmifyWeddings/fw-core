@@ -72,59 +72,97 @@ function formatBytes(bytes?: number): string {
   return `${tb.toFixed(2)} TB`;
 }
 
-// In-memory cache for folder real count and sizes to prevent redundant Google Drive sweeps
+// In-memory cache for folder real recursive count and sizes to prevent redundant Google Drive sweeps (5 min TTL)
 const folderStatsCache = new Map<string, {
   totalFiles: number;
+  totalImages: number;
   totalFolders: number;
   totalSizeBytes: number;
   totalSizeFormatted: string;
   timestamp: number;
 }>();
 
-async function getFolderRealStats(accessToken: string, parentId: string, cacheKey: string) {
+async function getFolderRealStats(
+  accessToken: string,
+  parentId: string,
+  cacheKey: string,
+  options?: { maxDepth?: number; maxFolders?: number }
+) {
   const cached = folderStatsCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < 120_000) {
+  if (cached && Date.now() - cached.timestamp < 300_000) {
     return cached;
   }
 
+  const maxDepth = options?.maxDepth ?? 4;
+  const maxFolders = options?.maxFolders ?? 45;
+
   let totalFiles = 0;
-  let totalFolders = 0;
+  let totalImages = 0;
+  let directSubfolders = 0;
   let totalSizeBytes = 0;
-  let countToken: string | null = null;
-  let pages = 0;
+  let visitedFolders = 0;
+  const seenFolderIds = new Set<string>([parentId]);
 
-  const countQ = `'${parentId}' in parents and trashed = false`;
+  const scanLevel = async (folderId: string, depth: number): Promise<string[]> => {
+    const childFolderIds: string[] = [];
+    let countToken: string | null = null;
+    let pages = 0;
+    const countQ = `'${folderId}' in parents and trashed = false`;
 
-  try {
-    do {
-      let url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
-        countQ
-      )}&fields=nextPageToken,files(mimeType,size)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
-      if (countToken) url += `&pageToken=${encodeURIComponent(countToken)}`;
+    try {
+      do {
+        let url = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
+          countQ
+        )}&fields=nextPageToken,files(id,mimeType,size)&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+        if (countToken) url += `&pageToken=${encodeURIComponent(countToken)}`;
 
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-      if (!res.ok) break;
+        const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+        if (!res.ok) break;
 
-      const data = await res.json();
-      const items = data.files || [];
-      for (const item of items) {
-        if (item.mimeType === 'application/vnd.google-apps.folder') {
-          totalFolders++;
-        } else {
-          totalFiles++;
-          totalSizeBytes += Number(item.size) || 0;
+        const data = await res.json();
+        const items = data.files || [];
+        for (const item of items) {
+          if (item.mimeType === 'application/vnd.google-apps.folder') {
+            if (depth === 0) directSubfolders++;
+            if (depth < maxDepth && item.id && !seenFolderIds.has(item.id) && visitedFolders + childFolderIds.length < maxFolders) {
+              seenFolderIds.add(item.id);
+              childFolderIds.push(item.id);
+            }
+          } else {
+            totalFiles++;
+            if (typeof item.mimeType === 'string' && item.mimeType.startsWith('image/')) {
+              totalImages++;
+            }
+            totalSizeBytes += Number(item.size) || 0;
+          }
         }
+        countToken = data.nextPageToken || null;
+        pages++;
+      } while (countToken && pages < 20);
+    } catch (err) {
+      console.warn('[GoogleFolders API] Recursive stats calculation warning:', err);
+    }
+
+    return childFolderIds;
+  };
+
+  let frontier: Array<{ id: string; depth: number }> = [{ id: parentId, depth: 0 }];
+  while (frontier.length > 0 && visitedFolders < maxFolders) {
+    const batch = frontier.splice(0, 8);
+    visitedFolders += batch.length;
+    const nextLists = await Promise.all(batch.map((node) => scanLevel(node.id, node.depth)));
+    for (let i = 0; i < nextLists.length; i++) {
+      const nextDepth = batch[i].depth + 1;
+      for (const childId of nextLists[i]) {
+        frontier.push({ id: childId, depth: nextDepth });
       }
-      countToken = data.nextPageToken || null;
-      pages++;
-    } while (countToken && pages < 30); // scan up to 30,000 files
-  } catch (err) {
-    console.warn('[GoogleFolders API] Stats calculation warning:', err);
+    }
   }
 
   const stats = {
     totalFiles,
-    totalFolders,
+    totalImages,
+    totalFolders: directSubfolders,
     totalSizeBytes,
     totalSizeFormatted: formatBytes(totalSizeBytes),
     timestamp: Date.now(),
@@ -280,7 +318,9 @@ export async function GET(req: NextRequest) {
           const stats = await getFolderRealStats(accessToken, folder.id, `${accountId}_${folder.id}`);
           return {
             ...folder,
-            filesCount: stats.totalFiles,
+            filesCount: stats.totalImages > 0 ? stats.totalImages : stats.totalFiles,
+            totalFilesCount: stats.totalFiles,
+            photosCount: stats.totalImages,
             foldersCount: stats.totalFolders,
             sizeBytes: stats.totalSizeBytes,
             formattedSize: stats.totalSizeFormatted,

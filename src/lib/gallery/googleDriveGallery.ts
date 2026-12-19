@@ -32,9 +32,9 @@ const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 // Hot thumbnailLink cache (12 min TTL) so OAuth thumb/preview fetches jump straight to lh3 CDN
 const thumbLinkCache = new Map<string, { url: string; ts: number }>();
 
-// Small hot byte-buffer LRU cache (max 80 entries, ~25MB cap) for rapid grid->lightbox & Face AI bursts
+// Small hot byte-buffer LRU cache (max 200 entries) for rapid grid->lightbox & Face AI bursts
 const hotBufferCache = new Map<string, { buffer: Buffer; contentType: string; ts: number }>();
-const MAX_HOT_BUFFERS = 80;
+const MAX_HOT_BUFFERS = 200;
 
 export function isGDriveKey(key?: string | null): boolean {
   if (!key || typeof key !== 'string') return false;
@@ -119,14 +119,19 @@ export function extractDriveFolderId(input?: string | null): string | null {
  */
 export async function resolveDriveAccessToken(
   accountId?: string | null,
-  allowAnyFallback = false
+  allowAnyFallback = false,
+  forceRefresh = false
 ): Promise<string | null> {
   const targetKey = accountId && accountId !== 'public' ? accountId : (allowAnyFallback ? '__any__' : null);
   if (!targetKey) return null;
 
-  const cached = tokenCache.get(targetKey);
-  if (cached && Date.now() < cached.expiresAt) {
-    return cached.token;
+  if (!forceRefresh) {
+    const cached = tokenCache.get(targetKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.token;
+    }
+  } else {
+    tokenCache.delete(targetKey);
   }
 
   try {
@@ -372,8 +377,8 @@ async function listSingleFolderContents(params: {
 }
 
 /**
- * Scans a Google Drive folder (and optionally 1 level of event subfolders like Haldi/Wedding/Reception)
- * in parallel for ultra-fast Gallery import.
+ * Scans a Google Drive folder (and up to 3 levels of nested event subfolders like Edited -> Haldi/Wedding/Reception)
+ * in parallel for ultra-fast, complete Gallery import with automatic 401 token refresh retry.
  */
 export async function scanDriveFolderForGallery(params: {
   folderId: string;
@@ -386,26 +391,55 @@ export async function scanDriveFolderForGallery(params: {
   subfolders: DriveSubfolderInfo[];
 }> {
   const { folderId, accountId, includeSubfolders = true } = params;
-  const accessToken = await resolveDriveAccessToken(accountId, true);
+  let accessToken = await resolveDriveAccessToken(accountId, true);
   const apiKey = getGoogleApiKey();
 
-  const rootResult = await listSingleFolderContents({
+  let rootResult = await listSingleFolderContents({
     folderId,
     accessToken,
     apiKey,
     subfolderLabel: null,
   });
 
+  // Auto-retry once with a force-refreshed OAuth token if the first attempt returned nothing (prevents first-click "No photos found")
+  if (rootResult.images.length === 0 && rootResult.subfolders.length === 0 && accountId) {
+    const freshToken = await resolveDriveAccessToken(accountId, true, true);
+    if (freshToken && freshToken !== accessToken) {
+      accessToken = freshToken;
+      rootResult = await listSingleFolderContents({
+        folderId,
+        accessToken,
+        apiKey,
+        subfolderLabel: null,
+      });
+    }
+  }
+
   let allImages = [...rootResult.images];
+  const seenImageIds = new Set<string>(allImages.map((img) => img.id));
 
   if (includeSubfolders && rootResult.subfolders.length > 0) {
-    // Scan up to 20 event subfolders in parallel batches of 5
-    const targetSubs = rootResult.subfolders.slice(0, 20);
-    const CONCURRENCY = 5;
-    for (let i = 0; i < targetSubs.length; i += CONCURRENCY) {
-      const slice = targetSubs.slice(i, i + CONCURRENCY);
+    const MAX_DEPTH = 3;
+    const MAX_FOLDERS = 60;
+    const visitedFolderIds = new Set<string>([folderId]);
+    let frontier: Array<{ id: string; name: string; depth: number }> = rootResult.subfolders.map((sub) => ({
+      id: sub.id,
+      name: sub.name,
+      depth: 1,
+    }));
+
+    const CONCURRENCY = 6;
+    while (frontier.length > 0 && visitedFolderIds.size < MAX_FOLDERS) {
+      const slice = frontier.splice(0, CONCURRENCY);
+      const batchToScan = slice.filter((s) => {
+        if (visitedFolderIds.has(s.id)) return false;
+        visitedFolderIds.add(s.id);
+        return true;
+      });
+      if (batchToScan.length === 0) continue;
+
       const subResults = await Promise.all(
-        slice.map((sub) =>
+        batchToScan.map((sub) =>
           listSingleFolderContents({
             folderId: sub.id,
             accessToken,
@@ -414,8 +448,27 @@ export async function scanDriveFolderForGallery(params: {
           }).catch(() => ({ folderName: sub.name, images: [], subfolders: [] }))
         )
       );
-      for (const sr of subResults) {
-        allImages = allImages.concat(sr.images);
+
+      for (let i = 0; i < subResults.length; i++) {
+        const sr = subResults[i];
+        const parentSub = batchToScan[i];
+        for (const img of sr.images) {
+          if (!seenImageIds.has(img.id)) {
+            seenImageIds.add(img.id);
+            allImages.push(img);
+          }
+        }
+        if (parentSub.depth < MAX_DEPTH && sr.subfolders.length > 0) {
+          for (const nested of sr.subfolders) {
+            if (!visitedFolderIds.has(nested.id) && visitedFolderIds.size + frontier.length < MAX_FOLDERS) {
+              frontier.push({
+                id: nested.id,
+                name: nested.name,
+                depth: parentSub.depth + 1,
+              });
+            }
+          }
+        }
       }
     }
   }
@@ -495,39 +548,21 @@ export async function fetchGDriveImageBuffer(
 
   // ── PATH A: THUMBNAIL / PREVIEW / FACE AI (FAST RESIZED IMAGE) ──
   if (!isDownload) {
-    // 1. OAuth Drive thumbnailLink (lh3.googleusercontent.com =s{W} — fastest 45-90ms Google CDN!)
-    if (accessToken) {
-      let cachedThumb = thumbLinkCache.get(parsed.fileId);
-      if (!cachedThumb || Date.now() - cachedThumb.ts > 12 * 60 * 1000) {
-        try {
-          const metaRes = await fetch(
-            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(parsed.fileId)}?fields=thumbnailLink&supportsAllDrives=true`,
-            { headers: { Authorization: `Bearer ${accessToken}` } }
-          );
-          if (metaRes.ok) {
-            const meta = await metaRes.json();
-            if (meta?.thumbnailLink) {
-              cachedThumb = { url: meta.thumbnailLink, ts: Date.now() };
-              thumbLinkCache.set(parsed.fileId, cachedThumb);
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (cachedThumb?.url) {
-        const sizedUrl = cachedThumb.url.replace(/=s\d+/, `=s${targetWidth}`);
-        const got = await tryFetchBytes(sizedUrl);
-        if (got) {
-          putHotBuffer(hotKey, got.buffer, got.contentType);
-          return got;
-        }
+    // 1. Hot cached OAuth Drive thumbnailLink (lh3.googleusercontent.com =s{W} — fastest 45-90ms Google CDN!)
+    const cachedThumb = thumbLinkCache.get(parsed.fileId);
+    if (cachedThumb?.url && Date.now() - cachedThumb.ts <= 12 * 60 * 1000) {
+      const sizedUrl = cachedThumb.url.replace(/=s\d+/, `=s${targetWidth}`);
+      const got = await tryFetchBytes(sizedUrl);
+      if (got) {
+        putHotBuffer(hotKey, got.buffer, got.contentType);
+        return got;
       }
     }
 
-    // 2. Public Google Drive high-speed thumbnail endpoints
+    // 2. Public Google Drive high-speed CDN thumbnail endpoints (no per-photo metadata API burst -> avoids 429!)
     const publicThumbCandidates = [
-      `https://drive.google.com/thumbnail?id=${encodeURIComponent(parsed.fileId)}&sz=w${targetWidth}`,
       `https://lh3.googleusercontent.com/d/${encodeURIComponent(parsed.fileId)}=w${targetWidth}`,
+      `https://drive.google.com/thumbnail?id=${encodeURIComponent(parsed.fileId)}&sz=w${targetWidth}`,
     ];
     for (const candidate of publicThumbCandidates) {
       const got = await tryFetchBytes(
@@ -538,6 +573,28 @@ export async function fetchGDriveImageBuffer(
         putHotBuffer(hotKey, got.buffer, got.contentType);
         return got;
       }
+    }
+
+    // 3. Fallback: Fetch OAuth Drive v3 thumbnailLink only when direct CDN endpoints fail (e.g. private Drive file)
+    if (accessToken) {
+      try {
+        const metaRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(parsed.fileId)}?fields=thumbnailLink&supportsAllDrives=true`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (metaRes.ok) {
+          const meta = await metaRes.json();
+          if (meta?.thumbnailLink) {
+            thumbLinkCache.set(parsed.fileId, { url: meta.thumbnailLink, ts: Date.now() });
+            const sizedUrl = meta.thumbnailLink.replace(/=s\d+/, `=s${targetWidth}`);
+            const got = await tryFetchBytes(sizedUrl);
+            if (got) {
+              putHotBuffer(hotKey, got.buffer, got.contentType);
+              return got;
+            }
+          }
+        }
+      } catch (_) {}
     }
   }
 

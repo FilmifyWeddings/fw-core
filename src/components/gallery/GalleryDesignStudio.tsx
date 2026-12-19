@@ -28,7 +28,7 @@ import {
   Download,
   Grid,
 } from 'lucide-react';
-import { parseCoverUrl, buildCoverUrl, CoverPositioning } from '@/lib/gallery-cover-utils';
+import { parseCoverUrl, buildCoverUrl, compressCoverImageToKB, CoverPositioning } from '@/lib/gallery-cover-utils';
 import { SparkleStar, WashiTape, HandDrawnOval, FaceAiFocusIcon } from '@/components/gallery/CoverPresetEffects';
 
 export type PresetId =
@@ -796,7 +796,8 @@ export default function GalleryDesignStudio({
     showToast('Uploading high-resolution cover photo...', 'loading');
 
     try {
-      const filename = `cover_${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+      const compressedFile = await compressCoverImageToKB(file, { maxWidth: 1600, quality: 0.82 });
+      const filename = `cover_${Date.now()}_${compressedFile.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
 
       // 1. Request upload authorization URL (accepts both galleryId and gallery_id)
       const upRes = await fetch('/api/gallery/upload-url', {
@@ -805,8 +806,8 @@ export default function GalleryDesignStudio({
         body: JSON.stringify({
           galleryId: targetGalleryId || 'global-default',
           filename,
-          originalType: file.type || 'image/jpeg',
-          size_bytes: file.size,
+          originalType: compressedFile.type || 'image/webp',
+          size_bytes: compressedFile.size,
         }),
       });
 
@@ -815,11 +816,11 @@ export default function GalleryDesignStudio({
         throw new Error(upJson.error || 'Failed to obtain upload authorization');
       }
 
-      // 2. Upload binary directly to Cloudflare R2 / Backblaze B2
+      // 2. Upload lightweight KB-size WebP directly to Cloudflare R2 / Backblaze B2
       const putRes = await fetch(upJson.upload_url, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type || 'image/jpeg' },
-        body: file,
+        headers: { 'Content-Type': compressedFile.type || 'image/webp' },
+        body: compressedFile,
       });
 
       if (!putRes.ok) {

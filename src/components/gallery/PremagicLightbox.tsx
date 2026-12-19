@@ -112,15 +112,15 @@ export function PremagicLightbox({
     const preload = (url?: string) => {
       if (!url) return;
       const img = new Image();
+      img.decoding = 'async';
       img.src = url;
     };
-    if (currentIndex < photos.length - 1) {
-      preload(photos[currentIndex + 1].preview_url);
-      if (currentIndex < photos.length - 2) preload(photos[currentIndex + 2].preview_url);
-    }
-    if (currentIndex > 0) {
-      preload(photos[currentIndex - 1].preview_url);
-      if (currentIndex > 1) preload(photos[currentIndex - 2].preview_url);
+    for (const offset of [1, 2, 3, -1, -2]) {
+      const idx = currentIndex + offset;
+      if (idx >= 0 && idx < photos.length) {
+        preload(photos[idx].preview_url);
+        if (photos[idx].thumbnail_url) preload(photos[idx].thumbnail_url);
+      }
     }
   }, [currentIndex, photos]);
 
