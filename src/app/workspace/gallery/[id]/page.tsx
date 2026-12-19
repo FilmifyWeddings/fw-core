@@ -863,17 +863,16 @@ function AlbumStudioContent() {
     };
   }, [selectedGuest, gallery]);
 
-  const handleReindexFaces = async () => {
+  const handleReindexFaces = async (silentToast = false) => {
     if (!gallery || isReindexing) return;
     setIsReindexing(true);
     setReindexProgress('Starting AI Scan...');
 
     try {
       let offset = 0;
-      const limit = 15;
+      const limit = 32;
       let hasMore = true;
       let totalFacesIndexed = 0;
-      let totalPhotosProcessed = 0;
       let totalPhotos = photos.length || 60;
 
       while (hasMore) {
@@ -895,19 +894,29 @@ function AlbumStudioContent() {
         if (!json.success) {
           throw new Error(json.error || 'Failed batch reindex');
         }
+        if (json.skipped) {
+          break;
+        }
 
         totalPhotos = json.totalPhotos || totalPhotos;
         totalFacesIndexed += json.totalFacesFound || 0;
-        totalPhotosProcessed += json.indexedCount || 0;
 
         hasMore = json.hasMore === true;
         offset = json.nextOffset ?? (offset + limit);
       }
 
+      // Auto re-match all registered guests against the complete face index
+      setReindexProgress('Matching registered guests...');
+      await fetch(`/api/gallery/reindex?gallery_id=${gallery.id}&rematch_guests=true&match_only=true`, {
+        method: 'POST',
+      });
+
       await loadData();
-      alert(`Face AI indexing complete! Found ${totalFacesIndexed} faces across ${totalPhotos} photos.`);
+      if (!silentToast) {
+        alert(`Face AI indexing complete! Found ${totalFacesIndexed} faces across ${totalPhotos} photos.`);
+      }
     } catch (err: any) {
-      alert(`Re-index notice: ${err.message}`);
+      if (!silentToast) alert(`Re-index notice: ${err.message}`);
       await loadData();
     } finally {
       setIsReindexing(false);
@@ -1097,8 +1106,13 @@ function AlbumStudioContent() {
       if (!data.success) {
         throw new Error(data.error || 'Failed to update Face AI');
       }
-      // Re-fetch data silently in background to update indexed faces & matched guests
-      loadData();
+      // When Face AI is switched ON, immediately scan ALL existing R2 & Google Drive photos
+      // in deterministic resumable GPU batches and auto re-match all registered guests!
+      if (nextVal) {
+        await handleReindexFaces(true);
+      } else {
+        loadData();
+      }
     } catch (err: any) {
       console.error('Error toggling Face AI:', err);
       setGallery((prev) => (prev ? { ...prev, is_face_ai_enabled: currentVal } : null));

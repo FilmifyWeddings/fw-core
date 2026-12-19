@@ -370,10 +370,10 @@ export function UploadSettingsModal({
             const limit = 32;
             let hasMore = true;
             let safetyLoops = 0;
-            while (hasMore && safetyLoops < 200) {
+            while (hasMore && safetyLoops < 250) {
               safetyLoops++;
               const idxRes = await fetch(
-                `/api/gallery/reindex?gallery_id=${encodeURIComponent(galleryId)}&offset=${offset}&limit=${limit}&only_unindexed=true`,
+                `/api/gallery/reindex?gallery_id=${encodeURIComponent(galleryId)}&offset=${offset}&limit=${limit}`,
                 { method: 'POST' }
               );
               if (!idxRes.ok) break;
