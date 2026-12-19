@@ -24,7 +24,10 @@ export function inferDeliverableCategory(
   if (/album|book|sheet|frame|calendar|calender|magazine|box|acrylic|canvas|print|gift|pendrive|hard\s*drive|hdd|ssd|mug|cushion/i.test(t)) {
     return 'Albums';
   }
-  if (/video|film|teaser|trailer|reel|highlight|cinematic|traditional\s*video|footage|edit\s*film|promo|drone|same\s*day/i.test(t)) {
+  if (/(edited|selected|raw|couple|portrait|still|save\s*the\s*date|countdown)\s*(photo|pic|image)/i.test(t) && !/reel|video|film|teaser|trailer/i.test(t)) {
+    return 'Photos';
+  }
+  if (/video|film|teaser|trailer|reel|highlight|cinematic|traditional\s*video|footage|edit\s*film|promo|drone/i.test(t)) {
     return 'Videos';
   }
   return 'Photos';
