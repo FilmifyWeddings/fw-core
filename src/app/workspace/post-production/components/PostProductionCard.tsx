@@ -522,15 +522,28 @@ export default function PostProductionCard({
     onUpdateProject(project.id, { deliverables: updated, disabled_categories: nextDisabled });
   };
 
-  // Handle Add Item to Category with Specs
+  // Handle Add Item to Category with Specs (strict duplicate guard)
   const handleAddItem = (segment: string, category: string, title: string, specs?: string) => {
+    const cleanTitle = (title || '').trim();
+    if (!cleanTitle) return;
+    const normTitle = cleanTitle.toLowerCase();
+    const normSeg = (segment || '').trim().toLowerCase();
+    const normCat = (category || '').trim().toLowerCase();
+    const exists = deliverables.some(
+      (d) =>
+        (d.segment || '').trim().toLowerCase() === normSeg &&
+        (d.category || '').trim().toLowerCase() === normCat &&
+        (d.title || '').trim().toLowerCase() === normTitle
+    );
+    if (exists) return;
+
     const cleanSpecs = specs ? specs.trim() : null;
     const newItem: PostProductionDeliverable = {
       id: 'deliv_' + Date.now() + '_' + Math.random().toString(36).substring(7),
       project_id: project.project_id || undefined,
       segment,
       category,
-      title,
+      title: cleanTitle,
       specs: cleanSpecs,
       count: cleanSpecs,
       status: 'Upcoming',
@@ -542,16 +555,75 @@ export default function PostProductionCard({
 
     logAudit({
       actionType: 'deliverable_added',
-      title: `Added deliverable "${title}"`,
-      deliverableTitle: title,
+      title: `Added deliverable "${cleanTitle}"`,
+      deliverableTitle: cleanTitle,
       category,
       segment,
-      newValue: title,
+      newValue: cleanTitle,
       details: `Added new deliverable to ${segment} > ${category}`
     });
 
     const updated = [...deliverables, newItem];
     onUpdateProject(project.id, { deliverables: updated });
+  };
+
+  // Handle Atomic Batch Add (prevents stale-closure overwrites & strictly skips duplicates)
+  const handleAddMultipleItems = (itemsToAdd: Partial<PostProductionDeliverable>[]) => {
+    if (!Array.isArray(itemsToAdd) || itemsToAdd.length === 0) return;
+
+    const existingKeys = new Set(
+      deliverables.map(
+        (d) =>
+          `${(d.segment || '').trim().toLowerCase()}::${(d.category || '').trim().toLowerCase()}::${(d.title || '').trim().toLowerCase()}`
+      )
+    );
+
+    const created: PostProductionDeliverable[] = [];
+    const nowTs = Date.now();
+    itemsToAdd.forEach((raw, idx) => {
+      const cleanTitle = (raw.title || '').trim();
+      const seg = (raw.segment || '').trim();
+      const cat = (raw.category || '').trim();
+      if (!cleanTitle || !seg || !cat) return;
+
+      const key = `${seg.toLowerCase()}::${cat.toLowerCase()}::${cleanTitle.toLowerCase()}`;
+      if (existingKeys.has(key)) return;
+      existingKeys.add(key);
+
+      const cleanSpecs = raw.specs ? String(raw.specs).trim() : null;
+      created.push({
+        id: `deliv_${nowTs}_${idx}_${Math.random().toString(36).substring(7)}`,
+        project_id: project.project_id || undefined,
+        segment: seg,
+        category: cat,
+        title: cleanTitle,
+        specs: cleanSpecs,
+        count: cleanSpecs,
+        status: 'Upcoming',
+        assigned_member_id: null,
+        assigned_to: null,
+        due_date: null,
+        is_custom: true,
+      });
+    });
+
+    if (created.length === 0) return;
+
+    const sample = created[0];
+    logAudit({
+      actionType: 'deliverable_added',
+      title:
+        created.length === 1
+          ? `Added deliverable "${sample.title}"`
+          : `Added ${created.length} deliverables to ${sample.segment} > ${sample.category}`,
+      deliverableTitle: created.map((c) => c.title).join(', '),
+      category: sample.category,
+      segment: sample.segment,
+      newValue: created.map((c) => c.title).join(', '),
+      details: `Added ${created.length} deliverable(s): ${created.map((c) => c.title).join(', ')}`,
+    });
+
+    onUpdateProject(project.id, { deliverables: [...deliverables, ...created] });
   };
 
   // Handle Remove / Hide Category in a Segment
@@ -1487,6 +1559,7 @@ export default function PostProductionCard({
                         onUpdateItemFields={handleUpdateItemFields}
                         onDeleteItem={handleDeleteItem}
                         onAddItem={handleAddItem}
+                        onAddMultipleItems={handleAddMultipleItems}
                         onRemoveCategory={handleRemoveCategory}
                         onAddCategory={handleAddCategory}
                         onRemoveSegment={canManage ? handleRemoveSegment : undefined}

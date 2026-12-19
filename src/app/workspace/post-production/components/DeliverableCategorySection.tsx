@@ -374,16 +374,30 @@ export default function DeliverableCategorySection({
 
   const handleBatchAdd = (e: React.FormEvent) => {
     e.preventDefault();
+    const existingKeys = new Set(
+      items.map((d) => (d.title || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const batch: Partial<PostProductionDeliverable>[] = [];
+
     selectedPresets.forEach(preset => {
+      const cleanTitle = (preset || '').trim();
+      const key = cleanTitle.toLowerCase();
+      if (!cleanTitle || existingKeys.has(key)) return;
+      existingKeys.add(key);
+
       const match = categoryPresets.find(p => p.title === preset);
       const spec = (presetSpecs[preset] !== undefined ? presetSpecs[preset] : match?.defaultSpecs || '').trim() || undefined;
-      onAddItem(segment, category, preset, spec);
+      batch.push({ segment, category, title: cleanTitle, specs: spec });
     });
 
     if (customTitle.trim()) {
       const cleanCustom = customTitle.trim();
       const cleanSpec = customSpecs.trim() || undefined;
-      onAddItem(segment, category, cleanCustom, cleanSpec);
+      const customKey = cleanCustom.toLowerCase();
+      if (!existingKeys.has(customKey)) {
+        existingKeys.add(customKey);
+        batch.push({ segment, category, title: cleanCustom, specs: cleanSpec });
+      }
       syncCustomDeliverableToStudioCatalog({
         workspaceId: workspaceId || undefined,
         category,
@@ -392,6 +406,14 @@ export default function DeliverableCategorySection({
       }).catch((err) => {
         console.warn('[DeliverableCategorySection] Custom deliverable sync failed:', err);
       });
+    }
+
+    if (batch.length > 0) {
+      if (onAddMultipleItems) {
+        onAddMultipleItems(batch);
+      } else {
+        batch.forEach((b) => onAddItem(segment, category, b.title || '', b.specs || undefined));
+      }
     }
 
     setSelectedPresets(new Set());

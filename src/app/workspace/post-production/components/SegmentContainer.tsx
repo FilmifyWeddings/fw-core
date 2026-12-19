@@ -41,6 +41,7 @@ interface SegmentContainerProps {
   onUpdateItemFields?: (itemId: string, fields: Partial<PostProductionDeliverable>) => void;
   onDeleteItem: (itemId: string) => void;
   onAddItem: (segment: string, category: string, title: string, specs?: string) => void;
+  onAddMultipleItems?: (items: Partial<PostProductionDeliverable>[]) => void;
   onRemoveCategory: (segment: string, category: string) => void;
   onAddCategory: (segment: string, category: string) => void;
   onRemoveSegment?: (segmentName: string) => void;
@@ -70,6 +71,7 @@ export default function SegmentContainer({
   onUpdateItemFields,
   onDeleteItem,
   onAddItem,
+  onAddMultipleItems,
   onRemoveCategory,
   onAddCategory,
   onRemoveSegment,
@@ -379,6 +381,7 @@ export default function SegmentContainer({
                 onUpdateItemFields={onUpdateItemFields}
                 onDeleteItem={onDeleteItem}
                 onAddItem={onAddItem}
+                onAddMultipleItems={onAddMultipleItems}
                 onRemoveCategory={!isReadOnly ? (seg, c) => {
                   setManuallyAddedCategories(prev => prev.filter(x => x.toLowerCase() !== c.toLowerCase()));
                   onRemoveCategory(seg, c);

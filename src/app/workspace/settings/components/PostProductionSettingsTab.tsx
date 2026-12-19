@@ -663,11 +663,60 @@ export default function PostProductionSettingsTab({
               )}
             </div>
 
+            {/* Add Preset Input with Title + Specs / Count + Category Dropdown (Top Position) */}
+            <div className="pb-3 border-b border-amber-200/60 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <input
+                type="text"
+                placeholder={`Deliverable title (e.g. Edited Photos, 4K Master Film)...`}
+                value={newPresetTitle}
+                onChange={(e) => setNewPresetTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddPreset(currentCategory.id);
+                }}
+                className="flex-1 min-w-0 px-3.5 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
+              />
+              <input
+                type="text"
+                placeholder="Specs / Count (e.g. 500 Photos)"
+                value={newPresetSpecs}
+                onChange={(e) => setNewPresetSpecs(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleAddPreset(currentCategory.id);
+                }}
+                className="w-full sm:w-44 px-3 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
+              />
+              <select
+                value={newPresetCategoryId || currentCategory.id}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  setNewPresetCategoryId(chosen);
+                  setActiveCategoryTab(chosen);
+                }}
+                title="Select Category"
+                className="w-full sm:w-36 px-3 py-2 text-xs font-bold bg-white border border-amber-200 rounded-xl text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs cursor-pointer"
+              >
+                {settings.categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => handleAddPreset(currentCategory.id)}
+                disabled={!newPresetTitle.trim()}
+                className="px-4 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1 shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Deliverable</span>
+              </button>
+            </div>
+
             {/* Presets Vertical List */}
             <div className="space-y-2">
               {currentCategory.presets.length === 0 ? (
                 <div className="text-center py-6 text-xs text-zinc-400 font-medium bg-white rounded-xl border border-dashed border-amber-200">
-                  No deliverables added to this category yet. Add one below.
+                  No deliverables added to this category yet. Add one above.
                 </div>
               ) : (
                 currentCategory.presets.map((preset, pIdx) => {
@@ -772,55 +821,6 @@ export default function PostProductionSettingsTab({
                   );
                 })
               )}
-            </div>
-
-            {/* Add Preset Input with Title + Specs / Count + Category Dropdown */}
-            <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <input
-                type="text"
-                placeholder={`Deliverable title (e.g. Edited Photos, 4K Master Film)...`}
-                value={newPresetTitle}
-                onChange={(e) => setNewPresetTitle(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddPreset(currentCategory.id);
-                }}
-                className="flex-1 min-w-0 px-3.5 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
-              />
-              <input
-                type="text"
-                placeholder="Specs / Count (e.g. 500 Photos)"
-                value={newPresetSpecs}
-                onChange={(e) => setNewPresetSpecs(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleAddPreset(currentCategory.id);
-                }}
-                className="w-full sm:w-44 px-3 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
-              />
-              <select
-                value={newPresetCategoryId || currentCategory.id}
-                onChange={(e) => {
-                  const chosen = e.target.value;
-                  setNewPresetCategoryId(chosen);
-                  setActiveCategoryTab(chosen);
-                }}
-                title="Select Category"
-                className="w-full sm:w-36 px-3 py-2 text-xs font-bold bg-white border border-amber-200 rounded-xl text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs cursor-pointer"
-              >
-                {settings.categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => handleAddPreset(currentCategory.id)}
-                disabled={!newPresetTitle.trim()}
-                className="px-4 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl shadow-xs transition cursor-pointer flex items-center justify-center gap-1 shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Deliverable</span>
-              </button>
             </div>
           </div>
         )}
