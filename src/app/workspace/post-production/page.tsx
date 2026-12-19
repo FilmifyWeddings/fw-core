@@ -1568,18 +1568,52 @@ export default function PostProductionPage() {
     return due < today;
   };
 
+  // Normalize deliverable name by stripping attached specs/counts (e.g. "50 Photos", "100 Photos", "- 40 Pages")
+  // so filter groups by MAIN deliverable name instead of duplicating per spec!
+  const normalizeDeliverableBaseName = (rawTitle?: string | null): string => {
+    const cleaned = cleanDeliverableTitle(rawTitle || '').trim();
+    if (!cleaned) return '';
+    return cleaned
+      .replace(/\s*\([^)]*\d+[^)]*\)\s*$/i, '')
+      .replace(/\s*[-–•:|]\s*\d+[\s\w+.-]*$/i, '')
+      .replace(/\s+\d+\+?\s*(?:photos?|pics?|pictures?|images?|edited|raw|reels?|videos?|films?|mins?|minutes?|hours?|hrs?|pages?|sheets?|frames?|albums?|prints?|copies)\b.*$/i, '')
+      .trim() || cleaned;
+  };
+
+  const activeSelectedDeliverables: string[] = Array.isArray(filters.deliverables) && filters.deliverables.length > 0
+    ? filters.deliverables
+    : filters.deliverable && filters.deliverable !== 'all' && filters.deliverable !== '__MULTI__'
+    ? [filters.deliverable]
+    : [];
+
   const hasDeliverableLevelFilter =
     filters.status !== 'all' ||
-    filters.deliverable !== 'all' ||
+    activeSelectedDeliverables.length > 0 ||
+    (filters.assignmentFilter || 'all') !== 'all' ||
     filters.deadlineFilter !== 'all';
 
   // Exact Deliverable-Level Matcher (used both for filtering cards AND highlighting matched rows inside cards!)
   const doesDeliverableMatchActiveFilters = (d: PostProductionDeliverable): boolean => {
-    if (filters.deliverable !== 'all') {
-      const targetTitle = filters.deliverable.trim().toLowerCase();
+    if (activeSelectedDeliverables.length > 0) {
+      const targetSet = new Set(activeSelectedDeliverables.map((t) => normalizeDeliverableBaseName(t).toLowerCase()));
+      const dBase = normalizeDeliverableBaseName(d.title || '').toLowerCase();
       const dClean = cleanDeliverableTitle(d.title || '').trim().toLowerCase();
       const dRaw = String(d.title || '').trim().toLowerCase();
-      if (dClean !== targetTitle && dRaw !== targetTitle) return false;
+      const matchesAny =
+        targetSet.has(dBase) ||
+        targetSet.has(dClean) ||
+        targetSet.has(dRaw) ||
+        Array.from(targetSet).some((t) => t.length >= 3 && (dBase.includes(t) || dClean.includes(t)));
+      if (!matchesAny) return false;
+    }
+
+    if ((filters.assignmentFilter || 'all') !== 'all') {
+      const hasAssignee = Boolean(
+        (d.assigned_member_id && String(d.assigned_member_id).trim() !== '' && String(d.assigned_member_id).toLowerCase() !== 'unassigned') ||
+        (d.assigned_to && String(d.assigned_to).trim() !== '' && String(d.assigned_to).toLowerCase() !== 'unassigned')
+      );
+      if (filters.assignmentFilter === 'unassigned' && hasAssignee) return false;
+      if (filters.assignmentFilter === 'assigned' && !hasAssignee) return false;
     }
 
     if (filters.status !== 'all') {
@@ -1739,15 +1773,9 @@ export default function PostProductionPage() {
       }
     }
     return map;
-  }, [filteredProjects, hasDeliverableLevelFilter, filters.deliverable, filters.status, filters.deadlineFilter]);
+  }, [filteredProjects, hasDeliverableLevelFilter, filters.deliverable, filters.deliverables, filters.assignmentFilter, filters.status, filters.deadlineFilter]);
 
-  useEffect(() => {
-    if (!hasDeliverableLevelFilter) return;
-    const idsToExpand = filteredProjects.slice(0, 12).map((p) => p.id);
-    if (idsToExpand.length > 0) {
-      setExpandedCards((prev) => new Set([...Array.from(prev), ...idsToExpand]));
-    }
-  }, [filters.deliverable, filters.status, filters.deadlineFilter, hasDeliverableLevelFilter]);
+  // Cards intentionally stay collapsed when filters change — they only expand when the user clicks them!
 
   const getDaysOverdue = (dueDateStr: string): number => {
     const due = new Date(dueDateStr);
@@ -1878,10 +1906,11 @@ export default function PostProductionPage() {
     for (const cat of ppSettings.categories || []) {
       for (const p of cat.presets || []) {
         const norm = normalizePreset(p);
-        if (!norm.title) continue;
-        const key = norm.title.toLowerCase();
+        const baseTitle = normalizeDeliverableBaseName(norm.title);
+        if (!baseTitle) continue;
+        const key = baseTitle.toLowerCase();
         if (!titleToCat.has(key)) {
-          titleToCat.set(key, { title: norm.title, category: cat.name });
+          titleToCat.set(key, { title: baseTitle, category: cat.name });
         }
       }
     }
@@ -1889,11 +1918,11 @@ export default function PostProductionPage() {
     for (const proj of projects) {
       if (proj.overall_status === 'trash' || proj.is_trash) continue;
       for (const d of proj.deliverables || []) {
-        const clean = (d.title || '').trim();
-        if (!clean) continue;
-        const key = clean.toLowerCase();
+        const baseTitle = normalizeDeliverableBaseName(d.title || '');
+        if (!baseTitle) continue;
+        const key = baseTitle.toLowerCase();
         if (!titleToCat.has(key)) {
-          titleToCat.set(key, { title: clean, category: d.category || 'Photos' });
+          titleToCat.set(key, { title: baseTitle, category: d.category || 'Photos' });
         }
       }
     }

@@ -19,7 +19,9 @@ import Searchable3DCreamSelect, {
 export interface PostProductionFilters {
   pm: string; // 'all' | 'unassigned' | specific pm name
   status: string; // 'all' | '__NONE__' | specific workflow status name
-  deliverable: string; // 'all' | specific deliverable title
+  deliverable: string; // legacy single select ('all' | specific deliverable title)
+  deliverables?: string[]; // multi-select base deliverable titles
+  assignmentFilter?: 'all' | 'unassigned' | 'assigned';
   deadlineFilter: 'all' | 'not_selected' | 'overdue' | 'has_deadline';
   dateScopeMode: 'all' | 'year' | 'month' | 'custom';
   dateScopeYear: number;
@@ -88,6 +90,12 @@ const DATE_SCOPE_OPTIONS: Searchable3DCreamSelectOption[] = [
   { value: 'custom', label: 'Custom Date Range', dotColor: '#8b5cf6', color: '#6d28d9' },
 ];
 
+const ASSIGNMENT_FILTER_OPTIONS: Searchable3DCreamSelectOption[] = [
+  { value: 'all', label: 'All (Assigned & Unassigned)', dotColor: '#64748b' },
+  { value: 'unassigned', label: 'Unassigned Only (No Editor)', dotColor: '#e11d48', color: '#be123c' },
+  { value: 'assigned', label: 'Assigned Only', dotColor: '#10b981', color: '#047857' },
+];
+
 export default function PostProductionFilterModal({
   isOpen,
   onClose,
@@ -99,6 +107,9 @@ export default function PostProductionFilterModal({
   totalProjectsCount,
   filteredProjectsCount,
 }: PostProductionFilterModalProps) {
+  const [delivSearch, setDelivSearch] = React.useState('');
+  const [delivOpen, setDelivOpen] = React.useState(false);
+
   const currentYear = new Date().getFullYear();
   const yearChoices = [
     currentYear - 2,
@@ -109,10 +120,33 @@ export default function PostProductionFilterModal({
     currentYear + 3,
   ];
 
+  const selectedDeliverables: string[] = Array.isArray(filters.deliverables) && filters.deliverables.length > 0
+    ? filters.deliverables
+    : filters.deliverable && filters.deliverable !== 'all'
+    ? [filters.deliverable]
+    : [];
+
+  const toggleDeliverable = (val: string) => {
+    const next = selectedDeliverables.includes(val)
+      ? selectedDeliverables.filter((v) => v !== val)
+      : [...selectedDeliverables, val];
+    onChangeFilters({
+      ...filters,
+      deliverables: next,
+      deliverable: next.length === 1 ? next[0] : next.length > 1 ? '__MULTI__' : 'all',
+    });
+  };
+
+  const deliverableChoices = deliverableOptions.filter((opt) => opt.value !== 'all');
+  const filteredDeliverableChoices = delivSearch.trim()
+    ? deliverableChoices.filter((opt) => opt.label.toLowerCase().includes(delivSearch.trim().toLowerCase()))
+    : deliverableChoices;
+
   const activeCount = [
     filters.pm !== 'all',
     filters.status !== 'all',
-    filters.deliverable !== 'all',
+    selectedDeliverables.length > 0,
+    (filters.assignmentFilter || 'all') !== 'all',
     filters.deadlineFilter !== 'all',
     filters.dateScopeMode !== 'all',
   ].filter(Boolean).length;
@@ -122,6 +156,8 @@ export default function PostProductionFilterModal({
       pm: 'all',
       status: 'all',
       deliverable: 'all',
+      deliverables: [],
+      assignmentFilter: 'all',
       deadlineFilter: 'all',
       dateScopeMode: 'all',
       dateScopeYear: currentYear,
@@ -199,21 +235,126 @@ export default function PostProductionFilterModal({
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <Film className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Specific Deliverable</span>
+                <div className="space-y-1.5 relative">
+                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center justify-between gap-1.5">
+                    <span className="flex items-center gap-1.5">
+                      <Film className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Deliverables (Multi-Select)</span>
+                    </span>
+                    {selectedDeliverables.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeFilters({ ...filters, deliverables: [], deliverable: 'all' })}
+                        className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer normal-case"
+                      >
+                        Clear ({selectedDeliverables.length})
+                      </button>
+                    )}
                   </label>
-                  <Searchable3DCreamSelect
-                    value={filters.deliverable}
-                    onChange={(val) => onChangeFilters({ ...filters, deliverable: val })}
-                    options={deliverableOptions}
-                    searchable={true}
-                    searchPlaceholder="Search deliverable (e.g. Teaser, Album)..."
-                    placeholder="All Deliverables"
-                    usePortal={true}
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setDelivOpen((o) => !o)}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#FFFDF8] to-[#F7F1E5] border border-[#E5DCCB] text-left text-xs font-bold text-slate-800 flex items-center justify-between gap-2 shadow-2xs cursor-pointer hover:border-amber-400 transition"
+                  >
+                    <span className="truncate">
+                      {selectedDeliverables.length === 0
+                        ? 'All Deliverables'
+                        : selectedDeliverables.length === 1
+                        ? selectedDeliverables[0]
+                        : `${selectedDeliverables.length} Deliverables Selected`}
+                    </span>
+                    <span className="text-[10px] text-slate-400 shrink-0">{delivOpen ? '▲' : '▼'}</span>
+                  </button>
+
+                  {selectedDeliverables.length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {selectedDeliverables.map((title) => (
+                        <span
+                          key={title}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900"
+                        >
+                          <span className="truncate max-w-[140px]">{title}</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleDeliverable(title)}
+                            className="text-amber-600 hover:text-rose-600 cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {delivOpen && (
+                    <div className="absolute left-0 right-0 top-[62px] z-[80] bg-white rounded-2xl border border-[#E5DCCB] shadow-2xl p-2 space-y-1.5 max-h-60 flex flex-col">
+                      <input
+                        type="text"
+                        value={delivSearch}
+                        onChange={(e) => setDelivSearch(e.target.value)}
+                        placeholder="Search deliverable name..."
+                        className="w-full px-2.5 py-1.5 text-xs font-medium bg-[#FAF8F4] border border-[#E5DCCB] rounded-lg focus:outline-none focus:border-amber-400"
+                      />
+                      <div className="overflow-y-auto space-y-0.5 flex-1">
+                        {filteredDeliverableChoices.length === 0 ? (
+                          <div className="py-3 text-center text-[11px] text-slate-400 font-medium">No matching deliverables</div>
+                        ) : (
+                          filteredDeliverableChoices.map((opt) => {
+                            const checked = selectedDeliverables.includes(opt.value);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => toggleDeliverable(opt.value)}
+                                className={`w-full px-2.5 py-1.5 rounded-lg text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition ${
+                                  checked
+                                    ? 'bg-amber-50 text-amber-950 font-bold border border-amber-200'
+                                    : 'hover:bg-slate-50 text-slate-700 font-medium border border-transparent'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`w-3.5 h-3.5 rounded flex items-center justify-center border shrink-0 text-[9px] font-black ${
+                                      checked ? 'bg-amber-500 border-amber-600 text-white' : 'bg-white border-slate-300'
+                                    }`}
+                                  >
+                                    {checked ? '✓' : ''}
+                                  </span>
+                                  <span className="truncate">{opt.label}</span>
+                                </span>
+                                {opt.badge && (
+                                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded shrink-0 ${opt.badgeClassName || 'bg-slate-100 text-slate-600'}`}>
+                                    {opt.badge}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
+              </div>
+
+              {/* Row 2: Editor Assignment Filter (Unassigned Only / Assigned Only) */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Deliverable Assignment</span>
+                </label>
+                <Searchable3DCreamSelect
+                  value={filters.assignmentFilter || 'all'}
+                  onChange={(val) =>
+                    onChangeFilters({
+                      ...filters,
+                      assignmentFilter: val as 'all' | 'unassigned' | 'assigned',
+                    })
+                  }
+                  options={ASSIGNMENT_FILTER_OPTIONS}
+                  placeholder="All (Assigned & Unassigned)"
+                  usePortal={true}
+                />
               </div>
 
               {/* 3. Event Date Scope (Dropdown — Placed ABOVE Deliverable Workflow Status) */}
