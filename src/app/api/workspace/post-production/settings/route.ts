@@ -10,7 +10,10 @@ import {
   PostProductionSettingsData,
 } from '@/lib/post-production-settings';
 import { DEFAULT_WORKSPACE_QUOTATION_SETTINGS } from '@/lib/workspace-settings';
-import { syncDeliverablesCatalogBidirectional } from '@/lib/deliverables-catalog-sync';
+import {
+  deriveDeliverablesFromCategories,
+  syncDeliverablesCatalogBidirectional,
+} from '@/lib/deliverables-catalog-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -175,7 +178,11 @@ export async function GET(req: NextRequest) {
       sourceStatuses = ppTableData.statuses || embeddedPp?.statuses || null;
     }
 
-    const mergedCategories = mergeStudioCatalogIntoCategories(sourceCategories, quoteJson);
+    const hasAuthoritativeCategories =
+      Array.isArray(sourceCategories) && sourceCategories.length > 0;
+    const mergedCategories = hasAuthoritativeCategories
+      ? sourceCategories!
+      : mergeStudioCatalogIntoCategories(sourceCategories, quoteJson);
     const mergedStatuses = ensureGroupedStatuses(sourceStatuses || DEFAULT_POST_PRODUCTION_STATUSES);
 
     const settings: PostProductionSettingsData = {
@@ -262,23 +269,23 @@ export async function POST(req: NextRequest) {
         ? { ...existingQuoteRows[0].settings }
         : { ...DEFAULT_WORKSPACE_QUOTATION_SETTINGS };
 
-    // Bidirectional full catalog sync: Post-Production <-> Quotations & Proposals
-    const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
-      quotationSettings: currentQuoteSettings,
-      postProductionCategories: cleanCategories,
-    });
-    currentQuoteSettings.deliverables = mergedDeliverables;
+    // Authoritative single source of truth:
+    // Derive Quotation deliverables 1:1 from saved Post-Production categories so
+    // Add, Rename (title/specs), and Delete stay strictly synced in BOTH places
+    // without resurrecting deleted items or duplicating renamed titles.
+    const syncedDeliverables = deriveDeliverablesFromCategories(cleanCategories);
+    currentQuoteSettings.deliverables = syncedDeliverables;
 
-    // Update dedicated table with mergedCategories
+    // Mirror to dedicated table with exact saved categories (handles insert/update race safely)
     try {
       await supabaseAdmin
         .from('post_production_settings')
-        .update({ categories: mergedCategories, statuses: cleanStatuses, updated_at: now })
+        .update({ categories: cleanCategories, statuses: cleanStatuses, updated_at: now })
         .eq('workspace_id', workspaceId);
     } catch (_) {}
 
     currentQuoteSettings.postProductionSettings = {
-      categories: mergedCategories,
+      categories: cleanCategories,
       statuses: cleanStatuses,
       updated_at: now,
     };
@@ -320,6 +327,7 @@ export async function POST(req: NextRequest) {
         categories: cleanCategories,
         statuses: cleanStatuses,
       },
+      deliverables: syncedDeliverables,
       updatedAt: now,
     });
   } catch (err: any) {

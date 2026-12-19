@@ -317,6 +317,33 @@ export async function savePostProductionSettings(
     });
     if (res.ok) {
       const json = await res.json();
+      if (json.success && typeof window !== 'undefined') {
+        try {
+          const quoteCacheKey = `wg_quote_settings_${finalWsId}`;
+          const cachedRaw = localStorage.getItem(quoteCacheKey);
+          if (cachedRaw && Array.isArray(json.deliverables)) {
+            const parsed = JSON.parse(cachedRaw);
+            if (parsed && typeof parsed === 'object' && Array.isArray(parsed.specialAddons)) {
+              const nextQuote = {
+                ...parsed,
+                deliverables: json.deliverables,
+                postProductionSettings: {
+                  ...(parsed.postProductionSettings || {}),
+                  categories: json.settings?.categories || normalizedSettings.categories,
+                  statuses: json.settings?.statuses || normalizedSettings.statuses,
+                  updated_at: json.updatedAt || new Date().toISOString(),
+                },
+              };
+              localStorage.setItem(quoteCacheKey, JSON.stringify(nextQuote));
+              window.dispatchEvent(new CustomEvent('workspace_quotation_settings_updated', { detail: nextQuote }));
+            } else {
+              window.dispatchEvent(new CustomEvent('workspace_quotation_settings_updated'));
+            }
+          } else {
+            window.dispatchEvent(new CustomEvent('workspace_quotation_settings_updated'));
+          }
+        } catch (_) {}
+      }
       return Boolean(json.success);
     }
   } catch (err) {

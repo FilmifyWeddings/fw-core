@@ -55,6 +55,58 @@ function getItemTitle(item: any): string {
 }
 
 /**
+ * Authoritatively derives Quotation & Proposal `deliverables` directly from
+ * Post-Production `categories` (single source of truth).
+ * Guarantees Add, Rename (title/specs), Category move, and Delete propagate 1:1
+ * with zero resurrection of deleted items and zero rename duplication.
+ */
+export function deriveDeliverablesFromCategories(
+  categories: PostProductionCategorySetting[] | null | undefined
+): Array<{
+  id: string;
+  title: string;
+  category: 'Photos' | 'Videos' | 'Albums';
+  specs?: string;
+  count?: string;
+  is_default: boolean;
+  display_order: number;
+}> {
+  const source = Array.isArray(categories) ? categories : [];
+  const result: Array<{
+    id: string;
+    title: string;
+    category: 'Photos' | 'Videos' | 'Albums';
+    specs?: string;
+    count?: string;
+    is_default: boolean;
+    display_order: number;
+  }> = [];
+  const seenKeys = new Set<string>();
+
+  for (const cat of source) {
+    const catName = inferDeliverableCategory('', cat?.name);
+    const presets = Array.isArray(cat?.presets) ? cat.presets : [];
+    for (const p of presets) {
+      const norm = normalizePreset(p);
+      const key = normalizeDeliverableBaseKey(norm.title);
+      if (!norm.title || !key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+
+      result.push({
+        id: norm.id || `deliv_cat_${result.length + 1}`,
+        title: norm.title,
+        category: catName,
+        ...(norm.specs ? { specs: norm.specs, count: norm.specs } : {}),
+        is_default: false,
+        display_order: result.length + 1,
+      });
+    }
+  }
+
+  return result;
+}
+
+/**
  * Bidirectional, non-destructive merge between:
  *  - Quotations & Proposals catalog (`deliverables`, `preWeddingDeliverables`, `specialAddons`)
  *  - Post-Production category presets (`Photos`, `Videos`, `Albums`, plus any custom categories)

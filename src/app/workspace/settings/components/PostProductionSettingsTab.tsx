@@ -56,6 +56,8 @@ export default function PostProductionSettingsTab({
   const [newPresetCategoryId, setNewPresetCategoryId] = useState<string>('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
+  const [editCategoryName, setEditCategoryName] = useState('');
 
   // Preset editing state
   const [editingPresetKey, setEditingPresetKey] = useState<string | null>(null);
@@ -153,6 +155,32 @@ export default function PostProductionSettingsTab({
     setActiveCategoryTab(newCatId);
   };
 
+  const handleStartEditCategory = (cat: PostProductionCategorySetting) => {
+    setEditingCategoryId(cat.id);
+    setEditCategoryName(cat.name);
+  };
+
+  const handleSaveEditCategory = (catId: string) => {
+    const cleanName = editCategoryName.trim();
+    if (!cleanName) return;
+    const duplicate = settings.categories.find(
+      (c) => c.id !== catId && c.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    if (duplicate) {
+      alert(`Category "${duplicate.name}" already exists!`);
+      return;
+    }
+    const updated: PostProductionSettingsData = {
+      ...settings,
+      categories: settings.categories.map((c) =>
+        c.id === catId ? { ...c, name: cleanName } : c
+      ),
+    };
+    handleSave(updated);
+    setEditingCategoryId(null);
+    setEditCategoryName('');
+  };
+
   const handleDeleteCategory = (catId: string) => {
     // Prevent deleting default 3 categories
     if (['cat_photos', 'cat_videos', 'cat_albums'].includes(catId)) {
@@ -222,7 +250,7 @@ export default function PostProductionSettingsTab({
       categories: updatedCategories,
     };
 
-    const targetCategoryObj = settings.categories.find(c => c.id === catId);
+    const targetCategoryObj = settings.categories.find(c => c.id === targetCatId);
     handleSave(updated, {
       category: targetCategoryObj?.name || 'Photos',
       title: cleanTitle,
@@ -278,6 +306,33 @@ export default function PostProductionSettingsTab({
     const cleanSpecs = editPresetSpecs.trim();
 
     const targetNorm = normalizePreset(originalPreset);
+    const baseKeyOf = (raw: string) =>
+      raw
+        .trim()
+        .replace(/\s*\([^)]*\d+[^)]*\)\s*$/i, '')
+        .replace(/\s*[-–•:|]\s*\d+[\s\w+.-]*$/i, '')
+        .replace(/\s+\d+\+?\s*(?:photos?|pics?|pictures?|images?|edited|raw|reels?|videos?|films?|mins?|minutes?|hours?|hrs?|pages?|sheets?|frames?|albums?|prints?|copies)?\s*$/i, '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ') || raw.trim().toLowerCase();
+
+    const nextKey = baseKeyOf(cleanTitle);
+    for (const c of settings.categories) {
+      const dup = c.presets.find((p) => {
+        const norm = normalizePreset(p);
+        const isSelf =
+          c.id === catId &&
+          ((targetNorm.id && norm.id && norm.id === targetNorm.id) ||
+            (!targetNorm.id && norm.title === targetNorm.title));
+        if (isSelf) return false;
+        return baseKeyOf(norm.title) === nextKey;
+      });
+      if (dup) {
+        alert(`"${normalizePreset(dup).title}" already exists in "${c.name}"! Duplicate titles are not allowed even with different counts/specs.`);
+        return;
+      }
+    }
+
     const updatedCategories = settings.categories.map(c => {
       if (c.id === catId) {
         return {
@@ -433,10 +488,14 @@ export default function PostProductionSettingsTab({
           </div>
           <div>
             <h2 className="text-lg font-black text-amber-950">
-              Post-Production Deliverables &amp; Workflow Statuses
+              {hideWorkflowStatuses
+                ? 'Deliverables Catalog (Categories & Presets)'
+                : 'Post-Production Deliverables & Workflow Statuses'}
             </h2>
             <p className="text-xs font-medium text-zinc-500 mt-0.5">
-              Manage preset deliverables for Photos, Videos &amp; Albums, and customize studio workflow status stages.
+              {hideWorkflowStatuses
+                ? 'Add, rename, or delete categories and deliverables — synced live with Post-Production Settings.'
+                : 'Manage preset deliverables for Photos, Videos & Albums, and customize studio workflow status stages.'}
             </p>
           </div>
         </div>
@@ -536,23 +595,71 @@ export default function PostProductionSettingsTab({
         {/* Active Category Deliverables Card */}
         {currentCategory && (
           <div className="p-4 bg-[#FAF8F5] rounded-2xl border border-amber-200/90 space-y-4 shadow-2xs">
-            <div className="flex items-center justify-between border-b border-amber-200/60 pb-3">
-              <div className="flex items-center gap-2">
-                {getCategoryIcon(currentCategory.name)}
-                <span className="text-xs font-black text-amber-950">
-                  {currentCategory.name} Deliverables ({currentCategory.presets.length} Presets)
-                </span>
-              </div>
+            <div className="flex items-center justify-between gap-2 border-b border-amber-200/60 pb-3">
+              {editingCategoryId === currentCategory.id ? (
+                <div className="flex items-center gap-2 flex-1 max-w-md">
+                  <input
+                    type="text"
+                    autoFocus
+                    value={editCategoryName}
+                    onChange={(e) => setEditCategoryName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveEditCategory(currentCategory.id);
+                      if (e.key === 'Escape') {
+                        setEditingCategoryId(null);
+                        setEditCategoryName('');
+                      }
+                    }}
+                    className="flex-1 px-2.5 py-1 text-xs font-bold bg-white border border-amber-300 rounded-lg text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                    placeholder="Category name"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSaveEditCategory(currentCategory.id)}
+                    disabled={!editCategoryName.trim()}
+                    className="px-2.5 py-1 text-xs font-bold bg-[#0F9D58] hover:bg-[#0B8043] disabled:opacity-50 text-white rounded-lg cursor-pointer"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingCategoryId(null);
+                      setEditCategoryName('');
+                    }}
+                    className="px-2 py-1 text-xs font-bold text-zinc-600 hover:text-zinc-800 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  {getCategoryIcon(currentCategory.name)}
+                  <span className="text-xs font-black text-amber-950">
+                    {currentCategory.name} Deliverables ({currentCategory.presets.length} Presets)
+                  </span>
+                </div>
+              )}
 
-              {!['cat_photos', 'cat_videos', 'cat_albums'].includes(currentCategory.id) && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCategory(currentCategory.id)}
-                  className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-bold cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Category</span>
-                </button>
+              {!['cat_photos', 'cat_videos', 'cat_albums'].includes(currentCategory.id) && editingCategoryId !== currentCategory.id && (
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleStartEditCategory(currentCategory)}
+                    className="text-xs text-amber-800 hover:text-amber-950 flex items-center gap-1 font-bold cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Rename</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCategory(currentCategory.id)}
+                    className="text-xs text-rose-600 hover:text-rose-700 flex items-center gap-1 font-bold cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Category</span>
+                  </button>
+                </div>
               )}
             </div>
 

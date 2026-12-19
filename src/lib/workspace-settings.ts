@@ -23,6 +23,8 @@ export interface WorkspaceQuotationDeliverable {
   id: string;
   title: string;
   category?: string;
+  specs?: string;
+  count?: string;
   is_default?: boolean;
   display_order?: number;
 }

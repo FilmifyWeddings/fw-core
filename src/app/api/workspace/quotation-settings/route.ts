@@ -5,7 +5,10 @@ import {
   DEFAULT_WORKSPACE_QUOTATION_SETTINGS,
   WorkspaceQuotationSettings,
 } from '@/lib/workspace-settings';
-import { syncDeliverablesCatalogBidirectional } from '@/lib/deliverables-catalog-sync';
+import {
+  deriveDeliverablesFromCategories,
+  syncDeliverablesCatalogBidirectional,
+} from '@/lib/deliverables-catalog-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,7 +116,7 @@ export async function GET(req: NextRequest) {
         .limit(1),
       supabaseAdmin
         .from('post_production_settings')
-        .select('categories, statuses')
+        .select('categories, statuses, updated_at')
         .eq('workspace_id', workspaceId)
         .maybeSingle(),
     ]);
@@ -126,15 +129,38 @@ export async function GET(req: NextRequest) {
     const latestRow = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
     const settings = mergeWithDefaults(latestRow?.settings);
 
-    const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
-      quotationSettings: settings,
-      postProductionCategories: ppRow?.categories || (settings as any).postProductionSettings?.categories || null,
-    });
-    (settings as any).deliverables = mergedDeliverables;
-    (settings as any).postProductionSettings = {
-      categories: mergedCategories,
-      statuses: ppRow?.statuses || (settings as any).postProductionSettings?.statuses || undefined,
-    };
+    const embeddedPp = (settings as any).postProductionSettings || null;
+    const ppTableTime = ppRow?.updated_at ? new Date(ppRow.updated_at).getTime() : 0;
+    const embeddedTime = embeddedPp?.updated_at ? new Date(embeddedPp.updated_at).getTime() : 0;
+    const authoritativeCats =
+      embeddedPp && embeddedTime >= ppTableTime && Array.isArray(embeddedPp.categories) && embeddedPp.categories.length > 0
+        ? embeddedPp.categories
+        : Array.isArray(ppRow?.categories) && ppRow.categories.length > 0
+        ? ppRow.categories
+        : Array.isArray(embeddedPp?.categories) && embeddedPp.categories.length > 0
+        ? embeddedPp.categories
+        : null;
+
+    if (authoritativeCats) {
+      // Single source of truth: keep Quotation deliverables strictly synced with PP categories
+      // so deletes and renames never revert on reload.
+      (settings as any).deliverables = deriveDeliverablesFromCategories(authoritativeCats);
+      (settings as any).postProductionSettings = {
+        categories: authoritativeCats,
+        statuses: ppRow?.statuses || embeddedPp?.statuses || undefined,
+        updated_at: embeddedPp?.updated_at || ppRow?.updated_at || undefined,
+      };
+    } else {
+      const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
+        quotationSettings: settings,
+        postProductionCategories: null,
+      });
+      (settings as any).deliverables = mergedDeliverables;
+      (settings as any).postProductionSettings = {
+        categories: mergedCategories,
+        statuses: ppRow?.statuses || embeddedPp?.statuses || undefined,
+      };
+    }
 
     return NextResponse.json({
       success: true,
@@ -199,24 +225,50 @@ export async function POST(req: NextRequest) {
         : existingSettings?.aiRules,
     });
 
-    // Bidirectional full catalog sync: Quotations & Proposals <-> Post-Production Settings
+    // Authoritative single source of truth: Quotations & Proposals <-> Post-Production Settings
     const existingPpEmbedded = existingSettings?.postProductionSettings || null;
+    const incomingPpCategories =
+      Array.isArray(incomingSettings?.postProductionSettings?.categories) &&
+      incomingSettings.postProductionSettings.categories.length > 0
+        ? incomingSettings.postProductionSettings.categories
+        : null;
     const { data: existingPpTable } = await supabaseAdmin
       .from('post_production_settings')
-      .select('categories, statuses')
+      .select('categories, statuses, updated_at')
       .eq('workspace_id', workspaceId)
       .maybeSingle();
 
-    const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
-      quotationSettings: mergedSettings,
-      postProductionCategories: existingPpTable?.categories || existingPpEmbedded?.categories || null,
-    });
+    const ppTableTime = existingPpTable?.updated_at ? new Date(existingPpTable.updated_at).getTime() : 0;
+    const embeddedTime = existingPpEmbedded?.updated_at ? new Date(existingPpEmbedded.updated_at).getTime() : 0;
+    const authoritativeCats =
+      incomingPpCategories ||
+      (existingPpEmbedded && embeddedTime >= ppTableTime && Array.isArray(existingPpEmbedded.categories) && existingPpEmbedded.categories.length > 0
+        ? existingPpEmbedded.categories
+        : Array.isArray(existingPpTable?.categories) && existingPpTable.categories.length > 0
+        ? existingPpTable.categories
+        : Array.isArray(existingPpEmbedded?.categories) && existingPpEmbedded.categories.length > 0
+        ? existingPpEmbedded.categories
+        : null);
 
-    (mergedSettings as any).deliverables = mergedDeliverables;
+    let syncedCategories: any[];
+    let syncedDeliverables: any[];
+    if (authoritativeCats) {
+      syncedCategories = authoritativeCats;
+      syncedDeliverables = deriveDeliverablesFromCategories(authoritativeCats);
+    } else {
+      const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
+        quotationSettings: mergedSettings,
+        postProductionCategories: null,
+      });
+      syncedCategories = mergedCategories;
+      syncedDeliverables = mergedDeliverables;
+    }
+
+    (mergedSettings as any).deliverables = syncedDeliverables;
     (mergedSettings as any).postProductionSettings = {
-      categories: mergedCategories,
+      categories: syncedCategories,
       statuses: existingPpTable?.statuses || existingPpEmbedded?.statuses || undefined,
-      updated_at: now,
+      updated_at: incomingPpCategories ? now : (existingPpEmbedded?.updated_at || existingPpTable?.updated_at || now),
     };
 
     // Best-effort mirror to dedicated post_production_settings table
@@ -224,12 +276,12 @@ export async function POST(req: NextRequest) {
       if (existingPpTable) {
         await supabaseAdmin
           .from('post_production_settings')
-          .update({ categories: mergedCategories, updated_at: now })
+          .update({ categories: syncedCategories, updated_at: now })
           .eq('workspace_id', workspaceId);
       } else {
         await supabaseAdmin
           .from('post_production_settings')
-          .insert([{ workspace_id: workspaceId, categories: mergedCategories, updated_at: now }]);
+          .insert([{ workspace_id: workspaceId, categories: syncedCategories, updated_at: now }]);
       }
     } catch (_) {}
 
