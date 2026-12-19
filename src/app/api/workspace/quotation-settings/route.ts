@@ -104,12 +104,19 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const { data: rows, error } = await supabaseAdmin
-      .from('workspace_quotation_settings')
-      .select('workspace_id, settings, updated_at')
-      .eq('workspace_id', workspaceId)
-      .order('updated_at', { ascending: false })
-      .limit(1);
+    const [{ data: rows, error }, { data: ppRow }] = await Promise.all([
+      supabaseAdmin
+        .from('workspace_quotation_settings')
+        .select('workspace_id, settings, updated_at')
+        .eq('workspace_id', workspaceId)
+        .order('updated_at', { ascending: false })
+        .limit(1),
+      supabaseAdmin
+        .from('post_production_settings')
+        .select('categories, statuses')
+        .eq('workspace_id', workspaceId)
+        .maybeSingle(),
+    ]);
 
     if (error) {
       console.error('[API workspace/quotation-settings GET error]:', error.message);
@@ -118,6 +125,16 @@ export async function GET(req: NextRequest) {
 
     const latestRow = Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
     const settings = mergeWithDefaults(latestRow?.settings);
+
+    const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
+      quotationSettings: settings,
+      postProductionCategories: ppRow?.categories || (settings as any).postProductionSettings?.categories || null,
+    });
+    (settings as any).deliverables = mergedDeliverables;
+    (settings as any).postProductionSettings = {
+      categories: mergedCategories,
+      statuses: ppRow?.statuses || (settings as any).postProductionSettings?.statuses || undefined,
+    };
 
     return NextResponse.json({
       success: true,
