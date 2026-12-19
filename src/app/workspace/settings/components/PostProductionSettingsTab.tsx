@@ -53,6 +53,7 @@ export default function PostProductionSettingsTab({
   const [activeCategoryTab, setActiveCategoryTab] = useState<string>('cat_photos');
   const [newPresetTitle, setNewPresetTitle] = useState('');
   const [newPresetSpecs, setNewPresetSpecs] = useState('');
+  const [newPresetCategoryId, setNewPresetCategoryId] = useState<string>('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [isAddingCategory, setIsAddingCategory] = useState(false);
 
@@ -172,6 +173,7 @@ export default function PostProductionSettingsTab({
     const cleanTitle = newPresetTitle.trim();
     if (!cleanTitle) return;
     const cleanSpecs = newPresetSpecs.trim();
+    const targetCatId = newPresetCategoryId || catId;
 
     const baseKeyOf = (raw: string) =>
       raw
@@ -200,7 +202,7 @@ export default function PostProductionSettingsTab({
     };
 
     const updatedCategories = settings.categories.map(c => {
-      if (c.id === catId) {
+      if (c.id === targetCatId) {
         return {
           ...c,
           presets: [...c.presets, newPreset],
@@ -208,6 +210,10 @@ export default function PostProductionSettingsTab({
       }
       return c;
     });
+
+    if (targetCatId !== activeCategoryTab) {
+      setActiveCategoryTab(targetCatId);
+    }
 
     const updated: PostProductionSettingsData = {
       ...settings,
@@ -659,7 +665,7 @@ export default function PostProductionSettingsTab({
               )}
             </div>
 
-            {/* Add Preset Input with Spacing & Specs / Count */}
+            {/* Add Preset Input with Title + Specs / Count + Category Dropdown */}
             <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
                 type="text"
@@ -669,18 +675,34 @@ export default function PostProductionSettingsTab({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleAddPreset(currentCategory.id);
                 }}
-                className="flex-1 px-3.5 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
+                className="flex-1 min-w-0 px-3.5 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
               />
               <input
                 type="text"
-                placeholder="Specs / Count (e.g. 500 Photos, 25 Mins)"
+                placeholder="Specs / Count (e.g. 500 Photos)"
                 value={newPresetSpecs}
                 onChange={(e) => setNewPresetSpecs(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleAddPreset(currentCategory.id);
                 }}
-                className="w-full sm:w-56 px-3.5 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
+                className="w-full sm:w-44 px-3 py-2 text-xs bg-white border border-amber-200 rounded-xl text-amber-950 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs"
               />
+              <select
+                value={newPresetCategoryId || currentCategory.id}
+                onChange={(e) => {
+                  const chosen = e.target.value;
+                  setNewPresetCategoryId(chosen);
+                  setActiveCategoryTab(chosen);
+                }}
+                title="Select Category"
+                className="w-full sm:w-36 px-3 py-2 text-xs font-bold bg-white border border-amber-200 rounded-xl text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500 shadow-2xs cursor-pointer"
+              >
+                {settings.categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={() => handleAddPreset(currentCategory.id)}
