@@ -1664,15 +1664,27 @@ export async function saveAllWorkspaceQuotationSettings(
 export async function saveWorkspaceQuotationDeliverable(
   workspaceId?: string,
   title?: string,
-  category = 'General'
+  category = 'Photos'
 ): Promise<WorkspaceQuotationDeliverable | null> {
   const cleanTitle = (title || '').trim();
   if (!cleanTitle) return null;
   const current = await fetchWorkspaceQuotationSettings(workspaceId);
 
-  const existingIdx = current.deliverables.findIndex(d => d.title.toLowerCase() === cleanTitle.toLowerCase());
+  const normalizeKey = (raw: string) =>
+    raw
+      .trim()
+      .replace(/\s*\([^)]*\d+[^)]*\)\s*$/i, '')
+      .replace(/\s*[-–•:|]\s*\d+[\s\w+.-]*$/i, '')
+      .replace(/\s+\d+\+?\s*(?:photos?|pics?|pictures?|images?|edited|raw|reels?|videos?|films?|mins?|minutes?|hours?|hrs?|pages?|sheets?|frames?|albums?|prints?|copies)?\s*$/i, '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ') || raw.trim().toLowerCase();
+
+  const targetKey = normalizeKey(cleanTitle);
+  const existingIdx = current.deliverables.findIndex(d => normalizeKey(d.title) === targetKey);
   if (existingIdx !== -1) {
-    return current.deliverables[existingIdx];
+    // Strictly block duplicate base titles (even if count/specs differ!)
+    return null;
   }
 
   const newDeliverable: WorkspaceQuotationDeliverable = {
@@ -1685,6 +1697,9 @@ export async function saveWorkspaceQuotationDeliverable(
 
   const updatedDeliverables = [...current.deliverables, newDeliverable];
   await saveAllWorkspaceQuotationSettings(workspaceId, { deliverables: updatedDeliverables });
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('post_production_settings_updated', { detail: { workspaceId } }));
+  }
   return newDeliverable;
 }
 

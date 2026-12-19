@@ -30,6 +30,22 @@ export function inferDeliverableCategory(
   return 'Photos';
 }
 
+/**
+ * Normalizes a deliverable title into a strict deduplication base key.
+ * Strips trailing specs/counts like "(50)", "50 Photos", "100 photo", "- 40 Pages"
+ * so "Unlimited Photo" + "50" and "Unlimited Photo" + "100" ALWAYS share the exact same key.
+ */
+export function normalizeDeliverableBaseKey(rawTitle?: string | null): string {
+  const cleaned = String(rawTitle || '').trim();
+  if (!cleaned) return '';
+  const stripped = cleaned
+    .replace(/\s*\([^)]*\d+[^)]*\)\s*$/i, '')
+    .replace(/\s*[-–•:|]\s*\d+[\s\w+.-]*$/i, '')
+    .replace(/\s+\d+\+?\s*(?:photos?|pics?|pictures?|images?|edited|raw|reels?|videos?|films?|mins?|minutes?|hours?|hrs?|pages?|sheets?|frames?|albums?|prints?|copies)?\s*$/i, '')
+    .trim();
+  return (stripped || cleaned).toLowerCase().replace(/\s+/g, ' ');
+}
+
 function getItemTitle(item: any): string {
   if (typeof item === 'string') return item.trim();
   return String(item?.title || item?.name || '').trim();
@@ -82,24 +98,34 @@ export function syncDeliverablesCatalogBidirectional(params: {
   for (const cat of baseCategories) {
     for (const p of cat.presets || []) {
       const norm = normalizePreset(p);
-      if (norm.title) ppTitles.add(norm.title.toLowerCase());
+      const key = normalizeDeliverableBaseKey(norm.title);
+      if (key) ppTitles.add(key);
     }
   }
 
-  // 2. Initialize Quotation deliverables list
-  const mergedDeliverables: any[] =
-    Array.isArray(qSettings.deliverables) && qSettings.deliverables.length > 0
-      ? [...qSettings.deliverables]
-      : [...(DEFAULT_WORKSPACE_QUOTATION_SETTINGS.deliverables || [])];
-
+  // 2. Initialize Quotation deliverables list (strict base-title dedupe)
+  const mergedDeliverables: any[] = [];
   const quoteTitles = new Set<string>();
+  const rawBaseDelivs =
+    Array.isArray(qSettings.deliverables) && qSettings.deliverables.length > 0
+      ? qSettings.deliverables
+      : DEFAULT_WORKSPACE_QUOTATION_SETTINGS.deliverables || [];
+
+  for (const d of rawBaseDelivs) {
+    const t = getItemTitle(d);
+    const key = normalizeDeliverableBaseKey(t);
+    if (!key || quoteTitles.has(key)) continue;
+    quoteTitles.add(key);
+    mergedDeliverables.push(d);
+  }
+
   for (const d of [
-    ...mergedDeliverables,
     ...(Array.isArray(qSettings.preWeddingDeliverables) ? qSettings.preWeddingDeliverables : []),
     ...(Array.isArray(qSettings.specialAddons) ? qSettings.specialAddons : []),
   ]) {
     const t = getItemTitle(d);
-    if (t) quoteTitles.add(t.toLowerCase());
+    const key = normalizeDeliverableBaseKey(t);
+    if (key) quoteTitles.add(key);
   }
 
   let addedToPP = 0;
@@ -107,17 +133,15 @@ export function syncDeliverablesCatalogBidirectional(params: {
 
   // 3. Direction A: Quotations & Proposals -> Post-Production
   const allQuoteItems = [
-    ...(Array.isArray(qSettings.deliverables) && qSettings.deliverables.length > 0
-      ? qSettings.deliverables
-      : DEFAULT_WORKSPACE_QUOTATION_SETTINGS.deliverables || []),
+    ...mergedDeliverables,
     ...(Array.isArray(qSettings.preWeddingDeliverables) ? qSettings.preWeddingDeliverables : []),
     ...(Array.isArray(qSettings.specialAddons) ? qSettings.specialAddons : []),
   ];
 
   for (const item of allQuoteItems) {
     const title = getItemTitle(item);
-    if (!title) continue;
-    const key = title.toLowerCase();
+    const key = normalizeDeliverableBaseKey(title);
+    if (!title || !key) continue;
     if (ppTitles.has(key)) continue;
     ppTitles.add(key);
 
@@ -135,8 +159,8 @@ export function syncDeliverablesCatalogBidirectional(params: {
     const catName = inferDeliverableCategory('', cat.name);
     for (const p of cat.presets || []) {
       const norm = normalizePreset(p);
-      if (!norm.title) continue;
-      const key = norm.title.toLowerCase();
+      const key = normalizeDeliverableBaseKey(norm.title);
+      if (!norm.title || !key) continue;
       if (quoteTitles.has(key)) continue;
       quoteTitles.add(key);
 

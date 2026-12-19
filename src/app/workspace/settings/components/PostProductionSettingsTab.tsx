@@ -171,6 +171,26 @@ export default function PostProductionSettingsTab({
     if (!cleanTitle) return;
     const cleanSpecs = newPresetSpecs.trim();
 
+    const baseKeyOf = (raw: string) =>
+      raw
+        .trim()
+        .replace(/\s*\([^)]*\d+[^)]*\)\s*$/i, '')
+        .replace(/\s*[-–•:|]\s*\d+[\s\w+.-]*$/i, '')
+        .replace(/\s+\d+\+?\s*(?:photos?|pics?|pictures?|images?|edited|raw|reels?|videos?|films?|mins?|minutes?|hours?|hrs?|pages?|sheets?|frames?|albums?|prints?|copies)?\s*$/i, '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ') || raw.trim().toLowerCase();
+
+    const targetKey = baseKeyOf(cleanTitle);
+    // Strict global base-title duplicate check across ALL categories (ignores count/specs!)
+    for (const c of settings.categories) {
+      const dup = c.presets.find((p) => baseKeyOf(normalizePreset(p).title) === targetKey);
+      if (dup) {
+        alert(`"${normalizePreset(dup).title}" already exists in "${c.name}"! Duplicate titles are not allowed even with different counts/specs.`);
+        return;
+      }
+    }
+
     const newPreset: PostProductionPresetItem = {
       id: 'preset_' + Date.now(),
       title: cleanTitle,
@@ -179,13 +199,6 @@ export default function PostProductionSettingsTab({
 
     const updatedCategories = settings.categories.map(c => {
       if (c.id === catId) {
-        const exists = c.presets.some(p => {
-          const norm = normalizePreset(p);
-          return norm.title.toLowerCase() === cleanTitle.toLowerCase();
-        });
-        if (exists) {
-          return c;
-        }
         return {
           ...c,
           presets: [...c.presets, newPreset],

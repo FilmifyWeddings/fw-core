@@ -2927,24 +2927,28 @@ export default function SettingsPage() {
                   <div className="space-y-4">
                     <div className="p-4 bg-blue-50/60 border border-blue-100 rounded-2xl flex flex-col md:flex-row items-center justify-between gap-3">
                       <div>
-                        <h3 className="text-xs font-black text-blue-950 uppercase tracking-wider"> Output Deliverables Catalog</h3>
-                        <p className="text-[11px] text-blue-800 font-medium">Deliverables managed here sync automatically with the Quotation Builder dropdowns and client proposals.</p>
+                        <h3 className="text-xs font-black text-blue-950 uppercase tracking-wider">Standard Deliverables Catalog (Synced with Post-Production)</h3>
+                        <p className="text-[11px] text-blue-800 font-medium">Two-way synced with Quotation Builder &amp; Post-Production. Duplicate titles are blocked even if specs/count differ.</p>
                       </div>
                       <span className="px-3 py-1 bg-white border border-blue-200 text-blue-900 text-xs font-extrabold rounded-full shadow-2xs">
                         {quotationSettings.deliverables.length} Deliverables Available
                       </span>
                     </div>
 
-                    {/* Quick Add Bar */}
+                    {/* Quick Add Bar (Unified Post-Production Style: Title + Category) */}
                     <div className="p-3 bg-[#FEFDF8] border border-amber-200/90 rounded-xl flex flex-col sm:flex-row items-center gap-2">
                       <input
                         type="text"
-                        placeholder="Enter Deliverable title (e.g. 10 Drone 4K Highlight Clips)..."
+                        placeholder="Enter Deliverable title (e.g. Unlimited Photo, 4K Highlight Film)..."
                         value={newDelivTitle}
                         onChange={e => setNewDelivTitle(e.target.value)}
                         onKeyDown={async e => {
                           if (e.key === 'Enter' && newDelivTitle.trim()) {
-                            await saveWorkspaceQuotationDeliverable(workspaceId, newDelivTitle, newDelivCat);
+                            const added = await saveWorkspaceQuotationDeliverable(workspaceId, newDelivTitle, newDelivCat);
+                            if (!added) {
+                              alert(`"${newDelivTitle.trim()}" already exists! Duplicate deliverable titles are not allowed even with different counts/specs.`);
+                              return;
+                            }
                             const updated = await fetchWorkspaceQuotationSettings(workspaceId);
                             setQuotationSettings(updated);
                             setNewDelivTitle('');
@@ -2957,10 +2961,10 @@ export default function SettingsPage() {
                         onChange={e => setNewDelivCat(e.target.value)}
                         className="px-3 py-2 bg-white border border-amber-200/90 rounded-lg text-xs font-bold text-zinc-700 cursor-pointer"
                       >
-                        <option value="Video">Video</option>
-                        <option value="Photo">Photo</option>
+                        <option value="Photos">Photos</option>
+                        <option value="Videos">Videos</option>
+                        <option value="Albums">Albums</option>
                         <option value="Social Media">Social Media</option>
-                        <option value="Album">Album</option>
                         <option value="Data">Data</option>
                         <option value="General">General</option>
                       </select>
@@ -2968,7 +2972,11 @@ export default function SettingsPage() {
                         type="button"
                         onClick={async () => {
                           if (newDelivTitle.trim()) {
-                            await saveWorkspaceQuotationDeliverable(workspaceId, newDelivTitle, newDelivCat);
+                            const added = await saveWorkspaceQuotationDeliverable(workspaceId, newDelivTitle, newDelivCat);
+                            if (!added) {
+                              alert(`"${newDelivTitle.trim()}" already exists! Duplicate deliverable titles are not allowed even with different counts/specs.`);
+                              return;
+                            }
                             const updated = await fetchWorkspaceQuotationSettings(workspaceId);
                             setQuotationSettings(updated);
                             setNewDelivTitle('');
