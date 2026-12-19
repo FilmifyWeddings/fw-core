@@ -135,7 +135,7 @@ export default function WorkspaceTeamPage() {
   const [financeInitialTab, setFinanceInitialTab] = useState<'bookings' | 'payroll' | 'analytics' | 'deliverables' | 'album_printing'>('payroll');
   const [memberFinancials, setMemberFinancials] = useState<Record<string, TeamFinancialSummary>>(() => memCachedFinSummary);
   const [financePeriod, setFinancePeriod] = useState<'all' | 'today' | 'yesterday' | 'this_month' | 'last_month' | 'this_year' | 'custom'>('all');
-  const [financeViewMode, setFinanceViewMode] = useState<'all' | 'paid_only'>('all');
+  const [financeViewMode, setFinanceViewMode] = useState<'all' | 'paid_only' | 'overdue_past'>('all');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
@@ -799,6 +799,7 @@ export default function WorkspaceTeamPage() {
     if ((financePeriod === 'all' && financeViewMode === 'all') || aggregateRecords.length === 0) return null;
     const statsMap: Record<string, { total_agreed: number; total_paid: number; total_balance: number; count: number }> = {};
 
+    const todayIso = new Date().toISOString().split('T')[0];
     aggregateRecords.forEach((rec: any) => {
       const targetDate = financeViewMode === 'paid_only'
         ? (rec.payment_date || rec.date || '')
@@ -807,13 +808,18 @@ export default function WorkspaceTeamPage() {
       if (matches && rec.member_id) {
         const agreed = Number(rec.agreed_amount) || 0;
         const paid = Number(rec.paid_amount) || 0;
+        const bal = Math.max(0, agreed - paid);
         if (financeViewMode === 'paid_only' && paid <= 0) return;
+        if (financeViewMode === 'overdue_past') {
+          const isOverdue = Boolean(rec.is_past_overdue || (rec.date && rec.date < todayIso && bal > 0));
+          if (!isOverdue) return;
+        }
         if (!statsMap[rec.member_id]) {
           statsMap[rec.member_id] = { total_agreed: 0, total_paid: 0, total_balance: 0, count: 0 };
         }
         statsMap[rec.member_id].total_agreed += agreed;
         statsMap[rec.member_id].total_paid += paid;
-        statsMap[rec.member_id].total_balance += Math.max(0, agreed - paid);
+        statsMap[rec.member_id].total_balance += bal;
         statsMap[rec.member_id].count += 1;
       }
     });
@@ -924,8 +930,15 @@ export default function WorkspaceTeamPage() {
         }
       }
 
-      // 4. Period Filter: When filtering by a date window, only show members with activity in that period!
-      if (periodMemberStats !== null) {
+      // 4. Period / Overdue Filter: When filtering by a date window or view mode, only show matching members!
+      if (financeViewMode === 'overdue_past') {
+        const memFin = memberFinancials[member.id];
+        const hasPastDue = Number(memFin?.overdue_past_count ?? (member as any).overdue_past_count ?? 0) > 0;
+        const stats = periodMemberStats ? periodMemberStats[member.id] : null;
+        if (!hasPastDue && (!stats || stats.total_balance <= 0)) {
+          return false;
+        }
+      } else if (periodMemberStats !== null) {
         const stats = periodMemberStats[member.id];
         if (!stats || (stats.total_agreed === 0 && stats.total_paid === 0 && stats.total_balance === 0 && stats.count === 0)) {
           return false;
@@ -934,7 +947,7 @@ export default function WorkspaceTeamPage() {
 
       return true;
     });
-  }, [members, hiddenMemberIds, selectedFilter, selectedRole, searchQuery, periodMemberStats]);
+  }, [members, hiddenMemberIds, selectedFilter, selectedRole, searchQuery, periodMemberStats, financeViewMode, memberFinancials]);
 
   // Incremental Batch Scroll (15 Members at a Time)
   const [visibleCount, setVisibleCount] = useState(15);
@@ -1028,11 +1041,16 @@ export default function WorkspaceTeamPage() {
     // Cross-reference with overview members (includes hidden in All Crew, or hidden-only in Hidden tab)
     const activeMemberIds = new Set(overviewMembersForTotals.map(m => m.id));
 
+    const todayIso = new Date().toISOString().split('T')[0];
     const filtered = aggregateRecords.filter((rec: any) => {
       if (!activeMemberIds.has(rec.member_id)) return false;
       const targetDate = financeViewMode === 'paid_only' ? (rec.payment_date || rec.date || '') : (rec.date || '');
       if (!matchesSelectedPeriod(targetDate)) return false;
       if (financeViewMode === 'paid_only' && (Number(rec.paid_amount) || 0) <= 0) return false;
+      if (financeViewMode === 'overdue_past') {
+        const bal = Math.max(0, (Number(rec.agreed_amount) || 0) - (Number(rec.paid_amount) || 0));
+        if (!(rec.is_past_overdue || (rec.date && rec.date < todayIso && bal > 0))) return false;
+      }
       return true;
     });
 
@@ -1201,9 +1219,15 @@ export default function WorkspaceTeamPage() {
               {/* Compact Filter Icon Button + Dropdown Popover */}
               <div className="relative flex items-center gap-2">
                 {(financePeriod !== 'all' || financeViewMode !== 'all') && (
-                  <span className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-bold">
-                    {financeViewMode === 'paid_only' ? 'Paid: ' : ''}
-                    {financePeriod === 'today' ? 'Today' : financePeriod === 'yesterday' ? 'Yesterday' : financePeriod === 'this_month' ? 'This Month' : financePeriod === 'last_month' ? 'Last Month' : financePeriod === 'this_year' ? 'This Year' : financePeriod === 'custom' ? 'Custom Range' : 'All Time'}
+                  <span className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                    financeViewMode === 'overdue_past'
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : financeViewMode === 'paid_only'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-100 text-amber-900 border-amber-200'
+                  }`}>
+                    {financeViewMode === 'overdue_past' ? 'Past Due · ' : financeViewMode === 'paid_only' ? 'Paid · ' : ''}
+                    {financePeriod === 'today' ? 'Today' : financePeriod === 'yesterday' ? 'Yesterday' : financePeriod === 'this_month' ? 'This Month' : financePeriod === 'last_month' ? 'Last Month' : financePeriod === 'this_year' ? 'This Year' : financePeriod === 'custom' ? 'Custom' : 'All Time'}
                   </span>
                 )}
                 <button
@@ -1230,21 +1254,28 @@ export default function WorkspaceTeamPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-black uppercase tracking-wider text-zinc-400">View Type</label>
-                      <div className="grid grid-cols-2 gap-1.5 bg-zinc-100 p-1 rounded-xl">
+                      <label className="text-[10px] font-black uppercase tracking-wider text-zinc-400">Payment View</label>
+                      <div className="grid grid-cols-3 gap-1 bg-slate-100/90 p-1 rounded-xl border border-slate-200/70">
                         <button
                           type="button"
                           onClick={() => setFinanceViewMode('all')}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${financeViewMode === 'all' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-600'}`}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${financeViewMode === 'all' ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/70' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                          All Commitments
+                          All
                         </button>
                         <button
                           type="button"
                           onClick={() => setFinanceViewMode('paid_only')}
-                          className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${financeViewMode === 'paid_only' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-zinc-600'}`}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${financeViewMode === 'paid_only' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                         >
-                          Paid Payments
+                          Paid
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFinanceViewMode('overdue_past')}
+                          className={`py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${financeViewMode === 'overdue_past' ? 'bg-rose-600 text-white shadow-2xs' : 'text-slate-600 hover:text-rose-700'}`}
+                        >
+                          Past Due
                         </button>
                       </div>
                     </div>
@@ -1478,7 +1509,8 @@ export default function WorkspaceTeamPage() {
                     selectedFilter === tab.id ? 'bg-white text-amber-700 border border-amber-200 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {tab.id === 'Hidden' && (tab.locked ? <Lock className="w-3 h-3 inline mr-1" /> : <EyeOff className="w-3 h-3 inline mr-1" />)}{tab.label} <span className="opacity-70 text-[10px]">({tab.count})</span>
+                  {tab.id === 'Hidden' && (tab.locked ? <Lock className="w-3 h-3 inline mr-1" /> : <EyeOff className="w-3 h-3 inline mr-1" />)}{tab.label}
+                  {tab.id !== 'Hidden' && <span className="opacity-70 text-[10px] ml-1">({tab.count})</span>}
                 </button>
               ))}
             </div>
@@ -1554,6 +1586,8 @@ export default function WorkspaceTeamPage() {
                       agreed={fin?.total_agreed}
                       paid={fin?.total_paid}
                       balance={fin?.total_balance}
+                      overduePastCount={Number(memberFinancials[member.id]?.overdue_past_count ?? (member as any).overdue_past_count ?? 0)}
+                      overduePastDue={Number(memberFinancials[member.id]?.overdue_past_due ?? (member as any).overdue_past_due ?? 0)}
                       handleOpenDetails={handleOpenDetails}
                       handleOpenVendorDeliverables={handleOpenVendorDeliverables}
                       handleEditMember={handleEditMember}

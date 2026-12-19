@@ -11,7 +11,9 @@ export async function GET(req: NextRequest) {
     const token = authHeader?.replace('Bearer ', '');
     const wsId = req.nextUrl.searchParams.get('workspace_id');
     const moduleFilter = req.nextUrl.searchParams.get('module');
-    const limit = parseInt(req.nextUrl.searchParams.get('limit') || '50', 10);
+    const memberIdFilter = req.nextUrl.searchParams.get('member_id');
+    const memberNameFilter = (req.nextUrl.searchParams.get('member_name') || '').trim().toLowerCase();
+    const limit = Math.min(parseInt(req.nextUrl.searchParams.get('limit') || '50', 10), 200);
 
     if (!token || !wsId) {
       return NextResponse.json({ error: 'Missing token or workspace_id' }, { status: 400 });
@@ -26,14 +28,28 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const matchesMember = (l: any) => {
+      if (!memberIdFilter && !memberNameFilter) return true;
+      const d = l?.details || {};
+      if (memberIdFilter && (String(d.member_id || '') === memberIdFilter || String(l.user_id || '') === memberIdFilter)) {
+        return true;
+      }
+      if (memberNameFilter) {
+        const desc = String(l.description || '').toLowerCase();
+        const dName = String(d.member_name || '').toLowerCase();
+        if (dName === memberNameFilter || desc.includes(memberNameFilter)) return true;
+      }
+      return false;
+    };
+
     // 1. Try fetching from workspace_activity_logs table
     try {
       let query = supabaseAdmin
         .from('workspace_activity_logs')
-        .select('*')
+        .select('id, workspace_id, user_id, user_name, user_email, user_role, module, action, description, details, created_at')
         .eq('workspace_id', wsId)
         .order('created_at', { ascending: false })
-        .limit(limit);
+        .limit(memberIdFilter || memberNameFilter ? 300 : limit);
 
       if (moduleFilter && moduleFilter !== 'ALL') {
         query = query.eq('module', moduleFilter);
@@ -41,7 +57,10 @@ export async function GET(req: NextRequest) {
 
       const { data: logs, error: logErr } = await query;
       if (!logErr && logs && logs.length > 0) {
-        return NextResponse.json({ success: true, logs });
+        const filtered = (memberIdFilter || memberNameFilter) ? logs.filter(matchesMember) : logs;
+        if (filtered.length > 0) {
+          return NextResponse.json({ success: true, logs: filtered.slice(0, limit) });
+        }
       }
     } catch (_) {}
 
@@ -59,6 +78,9 @@ export async function GET(req: NextRequest) {
 
       if (moduleFilter && moduleFilter !== 'ALL') {
         logs = logs.filter((l: any) => l.module === moduleFilter);
+      }
+      if (memberIdFilter || memberNameFilter) {
+        logs = logs.filter(matchesMember);
       }
 
       return NextResponse.json({ success: true, logs: logs.slice(0, limit) });
@@ -83,6 +105,7 @@ export async function POST(req: NextRequest) {
       action,
       description,
       details,
+      member_id,
       user_name,
       user_role,
     } = body;
@@ -106,6 +129,7 @@ export async function POST(req: NextRequest) {
       user_name: user_name || user.user_metadata?.full_name || user.user_metadata?.name || 'Studio Member',
       user_email: user.email || '',
       user_role: user_role || 'MEMBER',
+      member_id: member_id || details?.member_id,
       module,
       action,
       description,

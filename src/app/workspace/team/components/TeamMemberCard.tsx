@@ -24,6 +24,8 @@ export interface TeamMemberCardProps {
   agreed?: number;
   paid?: number;
   balance?: number;
+  overduePastCount?: number;
+  overduePastDue?: number;
   handleOpenDetails: (member: any) => void;
   handleEditMember: (member: any) => void;
   handleDeleteMember: (memberId: string) => void;
@@ -36,6 +38,8 @@ export default function TeamMemberCard({
   member,
   agreed,
   paid,
+  overduePastCount = 0,
+  overduePastDue = 0,
   handleOpenDetails,
   handleEditMember,
   handleDeleteMember,
@@ -173,6 +177,14 @@ export default function TeamMemberCard({
               >
                 {typeLabel}
               </span>
+              {overduePastCount > 0 && (
+                <span
+                  title={`${overduePastCount} past shoot${overduePastCount > 1 ? 's' : ''} unpaid • ₹${overduePastDue.toLocaleString('en-IN')} due`}
+                  className="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200/80 whitespace-nowrap"
+                >
+                  Pending
+                </span>
+              )}
             </div>
             <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
               {rolesList.join(' • ') || 'Crew Member'}

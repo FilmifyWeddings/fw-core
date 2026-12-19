@@ -238,9 +238,13 @@ function groupByMonthFromCurrentDate<T>(
     const isCurrent = ym === currentYm;
     const isUpcoming = ym !== 'unscheduled' && ym > currentYm;
 
-    // Sort dates inside each month relative to current date:
-    // Current/Upcoming months -> nearest date first (ascending); Past months -> most recent date first (descending)
+    // Sort inside each month: 1) Payment Due cards FIRST (due > 0) -> 2) Date-wise (nearest/most recent first)
     const sortedItems = [...bucketItems].sort((a, b) => {
+      const aDue = getAmounts(a).due > 0;
+      const bDue = getAmounts(b).due > 0;
+      if (aDue && !bDue) return -1;
+      if (!aDue && bDue) return 1;
+
       const da = String(getDate(a) || '').split('T')[0];
       const db = String(getDate(b) || '').split('T')[0];
       if (isCurrent) {
@@ -407,6 +411,66 @@ export default function TeamMemberFinanceDrawer({
 
   // Modal States for Payment
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+
+  // Per-Member Date-Wise Activity History Drawer
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [memberHistory, setMemberHistory] = useState<any[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const loadMemberHistory = useCallback(async () => {
+    if (!workspaceId || !member?.id) return;
+    setHistoryLoading(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) return;
+      const params = new URLSearchParams({
+        workspace_id: workspaceId,
+        member_id: member.id,
+        member_name: member.name || '',
+        limit: '100',
+      });
+      const res = await fetch(`/api/workspace/activity-logs?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (json.success && Array.isArray(json.logs)) {
+        setMemberHistory(json.logs);
+      }
+    } catch (err) {
+      console.warn('[TeamMemberFinanceDrawer] Failed loading history:', err);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [workspaceId, member?.id, member?.name]);
+
+  const logCompactMemberEvent = useCallback(async (action: string, description: string, details?: Record<string, any>) => {
+    if (!workspaceId || !member?.id) return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) return;
+      await fetch('/api/workspace/activity-logs', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          workspace_id: workspaceId,
+          member_id: member.id,
+          module: 'FINANCE',
+          action,
+          description,
+          details: {
+            member_id: member.id,
+            member_name: member.name || '',
+            ...(details || {}),
+          },
+        }),
+      });
+    } catch (_) {}
+  }, [workspaceId, member?.id, member?.name]);
   const [paymentTarget, setPaymentTarget] = useState<{
     type: 'EVENT' | 'ALBUM' | 'SALARY' | 'DELIVERABLE';
     id: string;
@@ -1502,15 +1566,32 @@ export default function TeamMemberFinanceDrawer({
             setDeliverables(freshDelivs);
           }
 
-          if (typeof (window as any).mutate === 'function') {
-            (window as any).mutate(
-              (key: any) =>
-                typeof key === 'string' &&
-                (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')),
-              undefined,
-              { revalidate: true }
+            if (typeof (window as any).mutate === 'function') {
+              (window as any).mutate(
+                (key: any) =>
+                  typeof key === 'string' &&
+                  (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')),
+                undefined,
+                { revalidate: true }
+              );
+            }
+
+            // Record compact KB-level audit history log for this member
+            logCompactMemberEvent(
+              'PAYMENT_UPDATED',
+              `${member?.name || 'Crew'}: ${paymentTarget.title || paymentTarget.type} updated (Agreed ₹${agreedVal.toLocaleString('en-IN')}, Paid ₹${paidVal.toLocaleString('en-IN')})`,
+              {
+                type: paymentTarget.type,
+                title: paymentTarget.title,
+                client_name: paymentTarget.clientName,
+                agreed: agreedVal,
+                paid: paidVal,
+                due: Math.max(0, agreedVal - paidVal),
+                mode: pMode,
+                date: pDate,
+                notes: pNotes,
+              }
             );
-          }
         } catch (bgErr) {
           console.error('[TeamMemberFinanceDrawer] Background payment sync error:', bgErr);
         }
@@ -1673,6 +1754,18 @@ export default function TeamMemberFinanceDrawer({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <HoverIconTip label="Member History">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHistoryOpen(true);
+                    loadMemberHistory();
+                  }}
+                  className="w-8 h-8 rounded-xl bg-slate-50 hover:bg-amber-50 text-slate-500 hover:text-amber-700 border border-slate-200/80 flex items-center justify-center cursor-pointer transition"
+                >
+                  <History className="w-3.5 h-3.5" />
+                </button>
+              </HoverIconTip>
               <HoverIconTip label="Refresh Ledger">
                 <button
                   type="button"
@@ -2080,9 +2173,9 @@ export default function TeamMemberFinanceDrawer({
                             </div>
                           </div>
 
-                          {/* Month Cards Grid (1 col mobile, 2 cols desktop for compact scannability) */}
+                          {/* Single-Column Stacked Cards (Date-wise, Due First) */}
                           {!isCollapsed && (
-                            <div className="p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#FAF9F6]/50">
+                            <div className="p-3 sm:p-3.5 flex flex-col gap-3 bg-[#FAF9F6]/50">
                               {group.items.map((payout) => {
                                 const rawCardAgreed = Number(payout.agreed_amount) || 0;
                                 const cardPaid = Number(payout.paid_amount || 0);
@@ -2337,7 +2430,7 @@ export default function TeamMemberFinanceDrawer({
                           </div>
 
                           {!isCollapsed && (
-                            <div className="p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#FAF9F6]/50">
+                            <div className="p-3 sm:p-3.5 flex flex-col gap-3 bg-[#FAF9F6]/50">
                               {group.items.map((deliv) => {
                                 const amt = Number(deliv.agreed_amount) || 0;
                                 const pd = Number(deliv.paid_amount) || 0;
@@ -2620,7 +2713,7 @@ export default function TeamMemberFinanceDrawer({
                           </div>
 
                           {!isCollapsed && (
-                            <div className="p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-[#FAF9F6]/50">
+                            <div className="p-3 sm:p-3.5 flex flex-col gap-3 bg-[#FAF9F6]/50">
                               {group.items.map((order) => {
                                 const amt = Number(order.total_amount) || 0;
                                 const pd = Number(order.paid_amount) || 0;
@@ -3371,6 +3464,91 @@ export default function TeamMemberFinanceDrawer({
           member={member}
           studioName={workspaceName || 'Filmify Weddings'}
         />
+
+        {/* Per-Member Date-Wise Activity History Drawer (Post-Production style) */}
+        {isHistoryOpen && (
+          <div
+            className="fixed inset-0 z-[10001] flex items-center justify-end bg-black/40 backdrop-blur-[2px]"
+            onClick={() => setIsHistoryOpen(false)}
+          >
+            <div
+              className="w-full max-w-md h-full bg-[#FAF9F6] border-l border-slate-200 shadow-2xl flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 bg-white border-b border-slate-200/80 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-700 flex items-center justify-center shrink-0">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-black text-slate-900 truncate">{member?.name} — History</h3>
+                    <p className="text-[10px] font-medium text-slate-500">All payments, status, dates &amp; edits</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={loadMemberHistory}
+                    className="w-7 h-7 rounded-lg bg-slate-50 hover:bg-amber-50 border border-slate-200/80 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsHistoryOpen(false)}
+                    className="w-7 h-7 rounded-lg bg-slate-50 hover:bg-rose-50 border border-slate-200/80 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                {historyLoading ? (
+                  <div className="py-12 text-center text-xs font-bold text-slate-400">Loading activity history...</div>
+                ) : memberHistory.length === 0 ? (
+                  <div className="py-12 text-center space-y-1.5">
+                    <History className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="text-xs font-bold text-slate-600">No activity recorded yet</p>
+                    <p className="text-[11px] text-slate-400">Payments, status edits, and notes will appear here automatically.</p>
+                  </div>
+                ) : (
+                  memberHistory.map((log: any, idx: number) => {
+                    const dt = log.created_at ? new Date(log.created_at) : null;
+                    const dateLabel = dt && !isNaN(dt.getTime())
+                      ? dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                      : '';
+                    const timeLabel = dt && !isNaN(dt.getTime())
+                      ? dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+                      : '';
+                    return (
+                      <div key={log.id || idx} className="bg-white rounded-xl border border-slate-200/80 p-3 space-y-1.5 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-[9px] font-black uppercase tracking-wider text-amber-800">
+                            {String(log.action || 'UPDATED').replace(/_/g, ' ')}
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-400 whitespace-nowrap">
+                            {dateLabel}{timeLabel ? ` • ${timeLabel}` : ''}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-slate-800 leading-snug">{log.description}</p>
+                        {log.details?.notes && (
+                          <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-lg px-2 py-1">
+                            {log.details.notes}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
+                          <span>By <strong className="text-slate-600">{log.user_name || 'Studio Owner'}</strong></span>
+                          {log.details?.mode && <span className="font-mono uppercase">{log.details.mode}</span>}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </AnimatePresence>
   );

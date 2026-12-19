@@ -108,6 +108,10 @@ export default function TeamTableRow({
   const outerDue = Math.max(0, outerAmount - outerPaid);
   const paidPct = outerAmount > 0 ? Math.min(100, Math.round((outerPaid / outerAmount) * 100)) : outerPaid > 0 ? 100 : 0;
 
+  // Minimal red tag for unpaid shoots before today's date
+  const overduePastCount = Number(fin?.overdue_past_count ?? member.overdue_past_count ?? 0);
+  const overduePastDue = Number(fin?.overdue_past_due ?? member.overdue_past_due ?? 0);
+
   const isFreelancer =
     member.primary_type === 'FREELANCER' ||
     member.member_types?.includes('FREELANCER') ||
@@ -164,9 +168,19 @@ export default function TeamTableRow({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <span className="font-bold text-xs sm:text-sm text-slate-900 hover:text-amber-700 truncate block transition-colors">
-            {member.name}
-          </span>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="font-bold text-xs sm:text-sm text-slate-900 hover:text-amber-700 truncate block transition-colors">
+              {member.name}
+            </span>
+            {overduePastCount > 0 && (
+              <span
+                title={`${overduePastCount} past shoot${overduePastCount > 1 ? 's' : ''} unpaid • ₹${overduePastDue.toLocaleString('en-IN')} due`}
+                className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200/80 whitespace-nowrap shrink-0"
+              >
+                Pending
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2 text-[11px] text-slate-400 truncate mt-0.5">
             {member.phone && (
               <span className="inline-flex items-center gap-1 truncate" title={member.phone}>

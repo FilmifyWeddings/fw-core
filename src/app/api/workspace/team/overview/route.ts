@@ -179,6 +179,8 @@ export async function GET(req: NextRequest) {
         const nameToIdMap = new Map<string, string>();
         const memberById = new Map<string, any>();
 
+        const todayIso = new Date().toISOString().split('T')[0];
+
         for (const m of combinedMembers) {
           summaryMap[m.id] = {
             member_id: m.id,
@@ -188,6 +190,8 @@ export async function GET(req: NextRequest) {
             active_events_count: 0,
             paid_events_count: 0,
             pending_events_count: 0,
+            overdue_past_count: 0,
+            overdue_past_due: 0,
           };
           memberById.set(m.id, m);
           if (m.name) {
@@ -307,12 +311,17 @@ export async function GET(req: NextRequest) {
             const bal = Math.max(0, agreed - paid);
             const payDate = String(linkedPayout?.payment_date || (paid > 0 ? (linkedPayout?.updated_at || row.updated_at || evDate) : '')).split('T')[0];
 
+            const isPastOverdue = Boolean(evDate && /^\d{4}-\d{2}-\d{2}$/.test(evDate) && evDate < todayIso && bal > 0);
             summaryMap[mid].total_agreed += agreed;
             summaryMap[mid].total_paid += paid;
             summaryMap[mid].total_balance += bal;
             summaryMap[mid].active_events_count += 1;
             if (bal <= 0 && agreed > 0) summaryMap[mid].paid_events_count += 1;
             else if (bal > 0) summaryMap[mid].pending_events_count += 1;
+            if (isPastOverdue) {
+              summaryMap[mid].overdue_past_count += 1;
+              summaryMap[mid].overdue_past_due += bal;
+            }
 
             if (agreed > 0 || paid > 0) {
               records.push({
@@ -325,6 +334,7 @@ export async function GET(req: NextRequest) {
                 agreed_amount: agreed,
                 paid_amount: paid,
                 balance_amount: bal,
+                is_past_overdue: isPastOverdue,
                 source: 'assignment',
               });
             }
@@ -345,12 +355,17 @@ export async function GET(req: NextRequest) {
             const bal = Math.max(0, agreed - paid);
             const payDate = String(p.payment_date || (paid > 0 ? (p.updated_at || evDate) : '')).split('T')[0];
 
+            const isPastOverdue = Boolean(evDate && /^\d{4}-\d{2}-\d{2}$/.test(evDate) && evDate < todayIso && bal > 0);
             summaryMap[mid].total_agreed += agreed;
             summaryMap[mid].total_paid += paid;
             summaryMap[mid].total_balance += bal;
             summaryMap[mid].active_events_count += 1;
             if (bal <= 0 && agreed > 0) summaryMap[mid].paid_events_count += 1;
             else if (bal > 0) summaryMap[mid].pending_events_count += 1;
+            if (isPastOverdue) {
+              summaryMap[mid].overdue_past_count += 1;
+              summaryMap[mid].overdue_past_due += bal;
+            }
 
             if (agreed > 0 || paid > 0) {
               records.push({
@@ -363,6 +378,7 @@ export async function GET(req: NextRequest) {
                 agreed_amount: agreed,
                 paid_amount: paid,
                 balance_amount: bal,
+                is_past_overdue: isPastOverdue,
                 source: 'payout',
               });
             }
