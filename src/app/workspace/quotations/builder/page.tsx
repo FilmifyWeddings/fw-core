@@ -2395,6 +2395,10 @@ function StudioCoreAiryBuilderContent() {
     'Teaser Video (1-2 Min)',
     'Main Highlight Film (15-20 Min)',
   ]);
+  const [availableSpecialAddons, setAvailableSpecialAddons] = useState<string[]>([]);
+  const [availablePaidAddons, setAvailablePaidAddons] = useState<Array<{ id: string; title: string; price: number }>>([]);
+  const [hasLoadedSettingsDeliverables, setHasLoadedSettingsDeliverables] = useState(false);
+  const [hasLoadedSettingsSpecials, setHasLoadedSettingsSpecials] = useState(false);
 
   // Functions Page Module Available Dropdown States
   const [availableFunctionNames, setAvailableFunctionNames] = useState<string[]>([
@@ -2429,9 +2433,123 @@ function StudioCoreAiryBuilderContent() {
       try {
         const qSettings = await fetchWorkspaceQuotationSettings(userId);
         if (qSettings) {
-          if (Array.isArray(qSettings.deliverables) && qSettings.deliverables.length > 0) {
-            setAvailableDeliverables(qSettings.deliverables.map(d => d.title));
+          if (Array.isArray(qSettings.deliverables)) {
+            const delivTitles = Array.from(
+              new Set(
+                qSettings.deliverables
+                  .map((d) => String(d?.title || '').trim())
+                  .filter(Boolean)
+              )
+            );
+            setAvailableDeliverables(delivTitles);
+            setHasLoadedSettingsDeliverables(true);
+            setData((prev) => {
+              const currentObj = prev.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
+              const selected = Array.isArray(currentObj.selectedItems) ? currentObj.selectedItems : [];
+              const seen = new Set<string>();
+              const mergedOpts: string[] = [];
+              [...delivTitles, ...selected].forEach((t) => {
+                const clean = String(t || '').trim();
+                const k = clean.toLowerCase();
+                if (!clean || seen.has(k)) return;
+                seen.add(k);
+                mergedOpts.push(clean);
+              });
+              return {
+                ...prev,
+                deliverablesPage: {
+                  ...currentObj,
+                  availableOptions: mergedOpts,
+                },
+              };
+            });
           }
+
+          if (Array.isArray(qSettings.specialAddons)) {
+            const specialTitles = Array.from(
+              new Set(
+                qSettings.specialAddons
+                  .map((s) => String(s?.title || '').trim())
+                  .filter(Boolean)
+              )
+            );
+            setAvailableSpecialAddons(specialTitles);
+            setHasLoadedSettingsSpecials(true);
+            setData((prev) => {
+              const currentObj = prev.specialValueAdditions || DEFAULT_AIRY_PROPOSAL.specialValueAdditions;
+              const selected = Array.isArray(currentObj.selectedItems) ? currentObj.selectedItems : [];
+              const seen = new Set<string>();
+              const mergedOpts: string[] = [];
+              [...specialTitles, ...selected].forEach((t) => {
+                const clean = String(t || '').trim();
+                const k = clean.toLowerCase();
+                if (!clean || seen.has(k)) return;
+                seen.add(k);
+                mergedOpts.push(clean);
+              });
+              return {
+                ...prev,
+                specialValueAdditions: {
+                  ...currentObj,
+                  availableOptions: mergedOpts,
+                },
+              };
+            });
+          }
+
+          if (Array.isArray(qSettings.paidAddons)) {
+            const normalizedPaid = qSettings.paidAddons
+              .map((a, idx) => ({
+                id: a?.id || `paid_sync_${idx}`,
+                title: String(a?.title || '').trim(),
+                price: Number(a?.price) || 0,
+              }))
+              .filter((a) => Boolean(a.title));
+            setAvailablePaidAddons(normalizedPaid);
+            setData((prev) => {
+              const currentObj = prev.addOnsPage || DEFAULT_AIRY_PROPOSAL.addOnsPage;
+              const existingItems = Array.isArray(currentObj.items) ? currentObj.items : [];
+              const existingByTitle = new Map<string, AddOnItem>();
+              existingItems.forEach((item) => {
+                const k = String(item?.title || '').trim().toLowerCase();
+                if (k) existingByTitle.set(k, item);
+              });
+              const seen = new Set<string>();
+              const nextItems: AddOnItem[] = [];
+              normalizedPaid.forEach((pa) => {
+                const k = pa.title.toLowerCase();
+                if (seen.has(k)) return;
+                seen.add(k);
+                const existing = existingByTitle.get(k);
+                if (existing) {
+                  nextItems.push({ ...existing, title: pa.title });
+                } else {
+                  nextItems.push({
+                    id: pa.id,
+                    title: pa.title,
+                    price: pa.price,
+                    selected: false,
+                  });
+                }
+              });
+              // Preserve any custom selected items that are unique to this quotation
+              existingItems.forEach((item) => {
+                const k = String(item?.title || '').trim().toLowerCase();
+                if (k && !seen.has(k) && item.selected) {
+                  seen.add(k);
+                  nextItems.push(item);
+                }
+              });
+              return {
+                ...prev,
+                addOnsPage: {
+                  ...currentObj,
+                  items: nextItems,
+                },
+              };
+            });
+          }
+
           if (Array.isArray(qSettings.requirements) && qSettings.requirements.length > 0) {
             setAvailableRequirements(qSettings.requirements);
           }
@@ -2454,17 +2572,19 @@ function StudioCoreAiryBuilderContent() {
 
     loadQuotationWorkspaceSettings();
 
-    // Listen for live cross-tab/modal settings updates
+    // Listen for live cross-tab/modal settings updates (including Post-Production catalog updates)
     const handleSettingsUpdate = () => {
       loadQuotationWorkspaceSettings();
     };
 
     window.addEventListener('workspace_quotation_settings_updated', handleSettingsUpdate);
+    window.addEventListener('post_production_settings_updated', handleSettingsUpdate);
     window.addEventListener('workspace_event_types_updated', handleSettingsUpdate);
     window.addEventListener('workspace_crew_roles_updated', handleSettingsUpdate);
 
     return () => {
       window.removeEventListener('workspace_quotation_settings_updated', handleSettingsUpdate);
+      window.removeEventListener('post_production_settings_updated', handleSettingsUpdate);
       window.removeEventListener('workspace_event_types_updated', handleSettingsUpdate);
       window.removeEventListener('workspace_crew_roles_updated', handleSettingsUpdate);
     };
@@ -3579,7 +3699,16 @@ function StudioCoreAiryBuilderContent() {
                       
               <ThreeDCurvedMultiSelect
                 title="Deliverables"
-                availableOptions={data.deliverablesPage?.availableOptions || DEFAULT_AIRY_PROPOSAL.deliverablesPage.availableOptions}
+                availableOptions={
+                  hasLoadedSettingsDeliverables
+                    ? Array.from(
+                        new Set([
+                          ...availableDeliverables,
+                          ...(data.deliverablesPage?.selectedItems || []),
+                        ])
+                      )
+                    : (data.deliverablesPage?.availableOptions || DEFAULT_AIRY_PROPOSAL.deliverablesPage.availableOptions)
+                }
                 selectedText={(data.deliverablesPage?.selectedItems || DEFAULT_AIRY_PROPOSAL.deliverablesPage.selectedItems).join('\n')}
                 onChangeSelectedText={(newText) => {
                   const arr = newText.split('\n').map(s => s.trim()).filter(Boolean);
@@ -3587,24 +3716,30 @@ function StudioCoreAiryBuilderContent() {
                   setData({ ...data, deliverablesPage: { ...currentObj, selectedItems: arr } });
                 }}
                 onAddCustomOption={(newItem) => {
+                  const clean = (newItem || '').trim();
+                  if (!clean) return;
+                  setAvailableDeliverables(prev => prev.some(x => x.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]);
                   const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
                   const opts = currentObj.availableOptions || [];
-                  if (!opts.includes(newItem)) {
+                  if (!opts.some(x => x.toLowerCase() === clean.toLowerCase())) {
                     setData({
                       ...data,
                       deliverablesPage: {
                         ...currentObj,
-                        availableOptions: [...opts, newItem]
+                        availableOptions: [...opts, clean]
                       }
                     });
                   }
                   // 2-Way Sync to Workspace Settings
-                  saveWorkspaceQuotationDeliverable(userId || '', newItem);
+                  saveWorkspaceQuotationDeliverable(userId || '', clean);
                 }}
                 onEditOption={(oldItem, newItem) => {
+                  const cleanNew = (newItem || '').trim();
+                  if (!cleanNew) return;
+                  setAvailableDeliverables(prev => prev.map(item => item === oldItem ? cleanNew : item));
                   const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
-                  const opts = (currentObj.availableOptions || []).map(item => item === oldItem ? newItem : item);
-                  const sel = (currentObj.selectedItems || []).map(item => item === oldItem ? newItem : item);
+                  const opts = (currentObj.availableOptions || []).map(item => item === oldItem ? cleanNew : item);
+                  const sel = (currentObj.selectedItems || []).map(item => item === oldItem ? cleanNew : item);
                   setData({
                     ...data,
                     deliverablesPage: {
@@ -3614,9 +3749,10 @@ function StudioCoreAiryBuilderContent() {
                     }
                   });
                   // 2-Way Sync to Workspace Settings
-                  updateWorkspaceQuotationDeliverable(oldItem, newItem, 'General', userId || '');
+                  updateWorkspaceQuotationDeliverable(oldItem, cleanNew, 'General', userId || '');
                 }}
                 onDeleteOption={(itemToDelete) => {
+                  setAvailableDeliverables(prev => prev.filter(item => item !== itemToDelete));
                   const currentObj = data.deliverablesPage || DEFAULT_AIRY_PROPOSAL.deliverablesPage;
                   const opts = (currentObj.availableOptions || []).filter(item => item !== itemToDelete);
                   const sel = (currentObj.selectedItems || []).filter(item => item !== itemToDelete);
@@ -3642,7 +3778,16 @@ function StudioCoreAiryBuilderContent() {
               
               <ThreeDCurvedMultiSelect
                 title="Complimentary Value Additions"
-                availableOptions={data.specialValueAdditions?.availableOptions || DEFAULT_AIRY_PROPOSAL.specialValueAdditions.availableOptions}
+                availableOptions={
+                  hasLoadedSettingsSpecials
+                    ? Array.from(
+                        new Set([
+                          ...availableSpecialAddons,
+                          ...(data.specialValueAdditions?.selectedItems || []),
+                        ])
+                      )
+                    : (data.specialValueAdditions?.availableOptions || DEFAULT_AIRY_PROPOSAL.specialValueAdditions.availableOptions)
+                }
                 selectedText={(data.specialValueAdditions?.selectedItems || DEFAULT_AIRY_PROPOSAL.specialValueAdditions.selectedItems).join('\n')}
                 onChangeSelectedText={(newText) => {
                   const arr = newText.split('\n').map(s => s.trim()).filter(Boolean);
@@ -3650,24 +3795,30 @@ function StudioCoreAiryBuilderContent() {
                   setData({ ...data, specialValueAdditions: { ...currentObj, selectedItems: arr } });
                 }}
                 onAddCustomOption={(newItem) => {
+                  const clean = (newItem || '').trim();
+                  if (!clean) return;
+                  setAvailableSpecialAddons(prev => prev.some(x => x.toLowerCase() === clean.toLowerCase()) ? prev : [...prev, clean]);
                   const currentObj = data.specialValueAdditions || DEFAULT_AIRY_PROPOSAL.specialValueAdditions;
                   const opts = currentObj.availableOptions || [];
-                  if (!opts.includes(newItem)) {
+                  if (!opts.some(x => x.toLowerCase() === clean.toLowerCase())) {
                     setData({
                       ...data,
                       specialValueAdditions: {
                         ...currentObj,
-                        availableOptions: [...opts, newItem]
+                        availableOptions: [...opts, clean]
                       }
                     });
                   }
                   // 2-Way Sync to Workspace Settings
-                  saveWorkspaceQuotationSpecialAddon(userId || '', newItem);
+                  saveWorkspaceQuotationSpecialAddon(userId || '', clean);
                 }}
                 onEditOption={(oldItem, newItem) => {
+                  const cleanNew = (newItem || '').trim();
+                  if (!cleanNew) return;
+                  setAvailableSpecialAddons(prev => prev.map(item => item === oldItem ? cleanNew : item));
                   const currentObj = data.specialValueAdditions || DEFAULT_AIRY_PROPOSAL.specialValueAdditions;
-                  const opts = (currentObj.availableOptions || []).map(item => item === oldItem ? newItem : item);
-                  const sel = (currentObj.selectedItems || []).map(item => item === oldItem ? newItem : item);
+                  const opts = (currentObj.availableOptions || []).map(item => item === oldItem ? cleanNew : item);
+                  const sel = (currentObj.selectedItems || []).map(item => item === oldItem ? cleanNew : item);
                   setData({
                     ...data,
                     specialValueAdditions: {
@@ -3677,9 +3828,10 @@ function StudioCoreAiryBuilderContent() {
                     }
                   });
                   // 2-Way Sync to Workspace Settings
-                  updateWorkspaceQuotationSpecialAddon(oldItem, newItem, 'Complimentary', userId || '');
+                  updateWorkspaceQuotationSpecialAddon(oldItem, cleanNew, 'Complimentary', userId || '');
                 }}
                 onDeleteOption={(itemToDelete) => {
+                  setAvailableSpecialAddons(prev => prev.filter(item => item !== itemToDelete));
                   const currentObj = data.specialValueAdditions || DEFAULT_AIRY_PROPOSAL.specialValueAdditions;
                   const opts = (currentObj.availableOptions || []).filter(item => item !== itemToDelete);
                   const sel = (currentObj.selectedItems || []).filter(item => item !== itemToDelete);
