@@ -1474,128 +1474,140 @@ export default function TeamMemberFinanceDrawer({
         setDeliverables(nextDelivs);
       }
 
+      const targetSnap = { ...paymentTarget };
       const updatedMetrics = recomputeUnifiedSummary(nextPayouts, salaryRecords, nextOrders, nextDelivs);
       setSummary(updatedMetrics);
       onFinancialUpdate?.(member!.id, updatedMetrics);
 
       setIsPaymentModalOpen(false);
       setPaymentTarget(null);
-      showToast(`Updated! Amount: ₹${agreedVal.toLocaleString('en-IN')} • Paid: ₹${paidVal.toLocaleString('en-IN')}`);
+      showToast(`Saving... Amount: ₹${agreedVal.toLocaleString('en-IN')} • Paid: ₹${paidVal.toLocaleString('en-IN')}`);
 
-      if (typeof window !== 'undefined' && memberId) {
-        window.dispatchEvent(
-          new CustomEvent('team_finance_updated', {
-            detail: {
+      try {
+        if (targetSnap.type === 'EVENT') {
+          await recordCrewPayoutTranche({
+            workspaceId,
+            assignmentId: safeAssignmentId,
+            memberId: memberId!,
+            memberName: memberName,
+            projectId: targetSnap.projectId,
+            subEventId: targetSnap.subEventId,
+            clientName: targetSnap.clientName,
+            eventName: targetSnap.title,
+            installmentAmount: Math.max(0, paidVal - Number(targetSnap.paidAmount || 0)),
+            paymentDate: pDate,
+            paymentMode: pMode,
+            referenceNo: pRef,
+            notes: pNotes,
+            currentAgreedAmount: targetSnap.totalAmount,
+            currentPaidAmount: targetSnap.paidAmount,
+            explicitAgreedAmount: agreedVal,
+            explicitPaidAmount: paidVal,
+          });
+        } else if (targetSnap.type === 'ALBUM') {
+          await recordAlbumOrderPayment(workspaceId, safeAssignmentId, member!.id, {
+            amount,
+            payment_date: pDate,
+            payment_mode: pMode,
+            reference_no: pRef,
+            notes: pNotes,
+            partnerName: member?.name,
+            clientName: targetSnap.clientName,
+          });
+
+          if (pAutoSync && amount > 0) {
+            await syncTeamPaymentToExpensesAndAnalytics(workspaceId, {
+              paymentType,
+              memberName,
               memberId,
-              assignmentId: paymentTarget.id,
-              amount,
-              newAgreed: finalAgreed,
-              newPaid: finalPaid,
-              newBalance: finalBalance,
-              summary: updatedMetrics,
-            },
-          })
-        );
-      }
-
-      (async () => {
-        try {
-          if (paymentTarget.type === 'EVENT') {
-            await recordCrewPayoutTranche({
-              workspaceId,
-              assignmentId: safeAssignmentId,
-              memberId: memberId!,
-              memberName: memberName,
-              projectId: paymentTarget.projectId,
-              subEventId: paymentTarget.subEventId,
-              clientName: paymentTarget.clientName,
-              eventName: paymentTarget.title,
-              installmentAmount: Math.max(0, paidVal - Number(paymentTarget.paidAmount || 0)),
+              memberType: mType,
+              paidAmount: amount,
               paymentDate: pDate,
-              paymentMode: pMode,
-              referenceNo: pRef,
-              notes: pNotes,
-              currentAgreedAmount: paymentTarget.totalAmount,
-              currentPaidAmount: paymentTarget.paidAmount,
-              explicitAgreedAmount: agreedVal,
-              explicitPaidAmount: paidVal,
+              paymentMethod: pMode,
+              safeAssignmentId,
+              notes: pNotes || `${paymentType} for ${targetSnap.title || 'Assignment'}`,
             });
-          } else if (paymentTarget.type === 'ALBUM') {
-            await recordAlbumOrderPayment(workspaceId, safeAssignmentId, member!.id, {
-              amount,
-              payment_date: pDate,
-              payment_mode: pMode,
-              reference_no: pRef,
-              notes: pNotes,
-              partnerName: member?.name,
-              clientName: paymentTarget.clientName,
-            });
-
-            if (pAutoSync && amount > 0) {
-              await syncTeamPaymentToExpensesAndAnalytics(workspaceId, {
-                paymentType,
-                memberName,
-                memberId,
-                memberType: mType,
-                paidAmount: amount,
-                paymentDate: pDate,
-                paymentMethod: pMode,
-                safeAssignmentId,
-                notes: pNotes || `${paymentType} for ${paymentTarget.title || 'Assignment'}`,
-              });
-            }
-          } else if (paymentTarget.type === 'DELIVERABLE') {
-            await recordDeliverablePayment(workspaceId, {
-              deliverableId: safeAssignmentId,
-              projectId: paymentTarget.projectId,
-              memberId: memberId!,
-              memberName: memberName,
-              clientName: paymentTarget.clientName,
-              deliverableTitle: paymentTarget.title,
-              amountPaid: Math.max(0, paidVal - Number(paymentTarget.paidAmount || 0)),
-              paymentMode: pMode,
-              referenceNo: pRef,
-              paymentDate: pDate,
-              notes: pNotes,
-              autoSyncExpense: pAutoSync,
-              explicitAgreed: agreedVal,
-              explicitPaid: paidVal,
-            });
-
-            const freshDelivs = await fetchMemberDeliverables(workspaceId, [member!.id]);
-            setDeliverables(freshDelivs);
           }
+        } else if (targetSnap.type === 'DELIVERABLE') {
+          await recordDeliverablePayment(workspaceId, {
+            deliverableId: safeAssignmentId,
+            projectId: targetSnap.projectId,
+            memberId: memberId!,
+            memberName: memberName,
+            clientName: targetSnap.clientName,
+            deliverableTitle: targetSnap.title,
+            amountPaid: Math.max(0, paidVal - Number(targetSnap.paidAmount || 0)),
+            paymentMode: pMode,
+            referenceNo: pRef,
+            paymentDate: pDate,
+            notes: pNotes,
+            autoSyncExpense: pAutoSync,
+            explicitAgreed: agreedVal,
+            explicitPaid: paidVal,
+          });
 
-            if (typeof (window as any).mutate === 'function') {
-              (window as any).mutate(
-                (key: any) =>
-                  typeof key === 'string' &&
-                  (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')),
-                undefined,
-                { revalidate: true }
-              );
-            }
-
-            // Record compact KB-level audit history log for this member
-            logCompactMemberEvent(
-              'PAYMENT_UPDATED',
-              `${member?.name || 'Crew'}: ${paymentTarget.title || paymentTarget.type} updated (Agreed ₹${agreedVal.toLocaleString('en-IN')}, Paid ₹${paidVal.toLocaleString('en-IN')})`,
-              {
-                type: paymentTarget.type,
-                title: paymentTarget.title,
-                client_name: paymentTarget.clientName,
-                agreed: agreedVal,
-                paid: paidVal,
-                due: Math.max(0, agreedVal - paidVal),
-                mode: pMode,
-                date: pDate,
-                notes: pNotes,
-              }
-            );
-        } catch (bgErr) {
-          console.error('[TeamMemberFinanceDrawer] Background payment sync error:', bgErr);
+          const freshDelivs = await fetchMemberDeliverables(workspaceId, [member!.id]);
+          setDeliverables(freshDelivs);
         }
-      })();
+
+        // Persist compact KB-level audit history log BEFORE closing/refreshing
+        const oldAgreed = Number(targetSnap.totalAmount || 0);
+        const oldPaid = Number(targetSnap.paidAmount || 0);
+        const actionType = paidVal > oldPaid ? 'PAYMENT_RECORDED' : agreedVal !== oldAgreed ? 'AMOUNT_UPDATED' : 'PAYMENT_UPDATED';
+        await logCompactMemberEvent(
+          actionType,
+          `${memberName}: ${targetSnap.title || targetSnap.type}${targetSnap.clientName ? ` (${targetSnap.clientName})` : ''} — Agreed ₹${oldAgreed.toLocaleString('en-IN')} → ₹${agreedVal.toLocaleString('en-IN')}, Paid ₹${oldPaid.toLocaleString('en-IN')} → ₹${paidVal.toLocaleString('en-IN')}`,
+          {
+            type: targetSnap.type,
+            title: targetSnap.title,
+            client_name: targetSnap.clientName,
+            old_agreed: oldAgreed,
+            agreed: agreedVal,
+            old_paid: oldPaid,
+            paid: paidVal,
+            due: Math.max(0, agreedVal - paidVal),
+            mode: pMode,
+            date: pDate,
+            notes: pNotes,
+          }
+        );
+
+        // Bust cached team overview on next fetch so payment NEVER reverts to stale SWR snapshot
+        if (typeof window !== 'undefined' && memberId) {
+          window.dispatchEvent(
+            new CustomEvent('team_finance_updated', {
+              detail: {
+                memberId,
+                assignmentId: targetSnap.id,
+                amount,
+                newAgreed: finalAgreed,
+                newPaid: finalPaid,
+                newBalance: finalBalance,
+                summary: updatedMetrics,
+                fresh: true,
+              },
+            })
+          );
+        }
+
+        if (typeof (window as any).mutate === 'function') {
+          (window as any).mutate(
+            (key: any) =>
+              typeof key === 'string' &&
+              (key.includes('expenses') || key.includes('analytics') || key.includes('team') || key.includes('finance')),
+            undefined,
+            { revalidate: true }
+          );
+        }
+
+        if (isHistoryOpen) {
+          loadMemberHistory();
+        }
+        showToast(`Saved! Amount: ₹${agreedVal.toLocaleString('en-IN')} • Paid: ₹${paidVal.toLocaleString('en-IN')}`);
+      } catch (bgErr) {
+        console.error('[TeamMemberFinanceDrawer] Payment persistence error:', bgErr);
+        showToast('Could not save payment to database. Please retry.');
+      }
     } catch (err) {
       console.error('[TeamMemberFinanceDrawer] Failed to record payment:', err);
     } finally {
