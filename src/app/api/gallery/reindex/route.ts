@@ -80,13 +80,6 @@ export async function POST(req: NextRequest) {
         .select('id', { count: 'estimated', head: true })
         .eq('gallery_id', galleryId);
 
-      if (typeof faceCount === 'number') {
-        await supabaseAdmin
-          .from('event_galleries')
-          .update({ total_faces: faceCount })
-          .eq('id', galleryId);
-      }
-
       return NextResponse.json({
         success: true,
         rematchedGuests: matchedGuests,
@@ -124,11 +117,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Fetch batch slice (when onlyUnindexed is true, always pull from start of remaining unindexed unless offset is explicitly used)
+    // Fetch batch slice ordered deterministically by id so paging never skips photos
     let query = supabaseAdmin
       .from('gallery_photos')
       .select('id, gallery_id, preview_key, thumbnail_key, width, height')
-      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
       .range(offset, offset + limit - 1);
 
     if (galleryId) {
