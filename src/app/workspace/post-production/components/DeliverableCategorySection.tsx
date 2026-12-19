@@ -180,7 +180,7 @@ export default function DeliverableCategorySection({
   // Loaded synchronously from in-memory cache (0ms)
   const [categoryPresets, setCategoryPresets] = useState<{ title: string; defaultSpecs: string }[]>(() => {
     const catLower = String(category || '').toLowerCase();
-    const cached = getCachedPostProductionSettings();
+    const cached = getCachedPostProductionSettings(workspaceId);
     const match = cached.categories?.find(c => String(c?.name || '').toLowerCase() === catLower);
     if (match && match.presets.length > 0) {
       return match.presets.map(p => {
@@ -196,37 +196,45 @@ export default function DeliverableCategorySection({
     });
   });
 
+  const applySettings = (settings: any) => {
+    if (!settings || !Array.isArray(settings.categories)) return;
+    const catLower = String(category || '').toLowerCase();
+    const match = settings.categories.find((c: any) => String(c?.name || '').toLowerCase() === catLower);
+    if (match && Array.isArray(match.presets) && match.presets.length > 0) {
+      const normalized = match.presets.map((p: any) => {
+        const n = normalizePreset(p);
+        return { title: n.title, defaultSpecs: n.specs };
+      });
+      setCategoryPresets(normalized);
+      const defaults: Record<string, string> = {};
+      normalized.forEach((item: { title: string; defaultSpecs: string }) => {
+        if (item.defaultSpecs) defaults[item.title] = item.defaultSpecs;
+      });
+      setPresetSpecs(prev => ({ ...defaults, ...prev }));
+    } else {
+      const defMatch = DEFAULT_POST_PRODUCTION_CATEGORIES.find(c => String(c?.name || '').toLowerCase() === catLower);
+      const rawPresets = defMatch?.presets || [{ title: 'Standard Deliverable', specs: '' }, { title: 'Final Master Export', specs: '' }];
+      const normalized = rawPresets.map(p => {
+        const n = normalizePreset(p);
+        return { title: n.title, defaultSpecs: n.specs };
+      });
+      setCategoryPresets(normalized);
+    }
+  };
+
   const loadCategorySettings = () => {
-    fetchPostProductionSettings(workspaceId).then(settings => {
-      const catLower = String(category || '').toLowerCase();
-      const match = settings.categories.find(c => String(c?.name || '').toLowerCase() === catLower);
-      if (match && match.presets.length > 0) {
-        const normalized = match.presets.map(p => {
-          const n = normalizePreset(p);
-          return { title: n.title, defaultSpecs: n.specs };
-        });
-        setCategoryPresets(normalized);
-        const defaults: Record<string, string> = {};
-        normalized.forEach(item => {
-          if (item.defaultSpecs) defaults[item.title] = item.defaultSpecs;
-        });
-        setPresetSpecs(prev => ({ ...defaults, ...prev }));
-      } else {
-        const defMatch = DEFAULT_POST_PRODUCTION_CATEGORIES.find(c => String(c?.name || '').toLowerCase() === catLower);
-        const rawPresets = defMatch?.presets || [{ title: 'Standard Deliverable', specs: '' }, { title: 'Final Master Export', specs: '' }];
-        const normalized = rawPresets.map(p => {
-          const n = normalizePreset(p);
-          return { title: n.title, defaultSpecs: n.specs };
-        });
-        setCategoryPresets(normalized);
-      }
-    }).catch(() => {});
+    fetchPostProductionSettings(workspaceId).then(applySettings).catch(() => {});
   };
 
   useEffect(() => {
     loadCategorySettings();
-    const handleSettingsUpdated = () => {
-      loadCategorySettings();
+    const handleSettingsUpdated = (e: Event) => {
+      const detailSettings = (e as CustomEvent)?.detail?.settings;
+      if (detailSettings) {
+        applySettings(detailSettings);
+      } else {
+        loadCategorySettings();
+      }
     };
     window.addEventListener('post_production_settings_updated', handleSettingsUpdated);
     return () => {
@@ -347,6 +355,10 @@ export default function DeliverableCategorySection({
     if (!cleanTitle) return;
     const cleanSpec = customSpecs.trim() || undefined;
     onAddItem(segment, category, cleanTitle, cleanSpec);
+    setCategoryPresets((prev) => {
+      if (prev.some((p) => p.title.toLowerCase() === cleanTitle.toLowerCase())) return prev;
+      return [...prev, { title: cleanTitle, defaultSpecs: cleanSpec || '' }];
+    });
     syncCustomDeliverableToStudioCatalog({
       workspaceId: workspaceId || undefined,
       category,

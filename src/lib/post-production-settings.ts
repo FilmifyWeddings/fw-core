@@ -339,7 +339,7 @@ export async function syncCustomDeliverableToStudioCatalog(params: {
   const cleanTitle = (params.title || '').trim();
   if (!cleanTitle) return;
   const finalWsId = resolveTargetWsId(params.workspaceId);
-  const current = await fetchPostProductionSettings(finalWsId, true);
+  const current = memoryCache[finalWsId] || await fetchPostProductionSettings(finalWsId, true);
   const catLower = (params.category || 'Photos').trim().toLowerCase();
 
   let matchedCat = false;
