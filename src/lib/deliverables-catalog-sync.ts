@@ -1,0 +1,160 @@
+import {
+  DEFAULT_POST_PRODUCTION_CATEGORIES,
+  normalizePreset,
+  PostProductionCategorySetting,
+} from '@/lib/post-production-settings';
+import { DEFAULT_WORKSPACE_QUOTATION_SETTINGS } from '@/lib/workspace-settings';
+
+export function inferDeliverableCategory(
+  title: string,
+  explicitCategory?: string
+): 'Photos' | 'Videos' | 'Albums' {
+  const cat = String(explicitCategory || '').toLowerCase();
+  if (cat.includes('album') || cat.includes('print') || cat.includes('book') || cat.includes('gift') || cat.includes('frame') || cat.includes('box')) {
+    return 'Albums';
+  }
+  if (cat.includes('video') || cat.includes('film') || cat.includes('cinema') || cat.includes('reel') || cat.includes('teaser')) {
+    return 'Videos';
+  }
+  if (cat.includes('photo') || cat.includes('image') || cat.includes('still') || cat.includes('candid')) {
+    return 'Photos';
+  }
+
+  const t = String(title || '').toLowerCase();
+  if (/album|book|sheet|frame|calendar|calender|magazine|box|acrylic|canvas|print|gift|pendrive|hard\s*drive|hdd|ssd|mug|cushion/i.test(t)) {
+    return 'Albums';
+  }
+  if (/video|film|teaser|trailer|reel|highlight|cinematic|traditional\s*video|footage|edit\s*film|promo|drone|same\s*day/i.test(t)) {
+    return 'Videos';
+  }
+  return 'Photos';
+}
+
+function getItemTitle(item: any): string {
+  if (typeof item === 'string') return item.trim();
+  return String(item?.title || item?.name || '').trim();
+}
+
+/**
+ * Bidirectional, non-destructive merge between:
+ *  - Quotations & Proposals catalog (`deliverables`, `preWeddingDeliverables`, `specialAddons`)
+ *  - Post-Production category presets (`Photos`, `Videos`, `Albums`, plus any custom categories)
+ *
+ * Guarantees zero duplicates (case-insensitive) and zero deletions of existing studio data.
+ */
+export function syncDeliverablesCatalogBidirectional(params: {
+  quotationSettings?: any;
+  postProductionCategories?: PostProductionCategorySetting[] | null;
+}) {
+  const qSettings = params.quotationSettings && typeof params.quotationSettings === 'object'
+    ? params.quotationSettings
+    : {};
+
+  // 1. Initialize Post-Production categories
+  const baseCategories: PostProductionCategorySetting[] =
+    Array.isArray(params.postProductionCategories) && params.postProductionCategories.length > 0
+      ? params.postProductionCategories.map((c) => ({
+          id: c.id || `cat_${String(c.name || 'custom').toLowerCase().replace(/[^a-z0-9]/g, '_')}`,
+          name: c.name,
+          presets: Array.isArray(c.presets) ? [...c.presets] : [],
+        }))
+      : DEFAULT_POST_PRODUCTION_CATEGORIES.map((c) => ({
+          ...c,
+          presets: [...c.presets],
+        }));
+
+  const ensureBucket = (name: 'Photos' | 'Videos' | 'Albums', id: string) => {
+    let found = baseCategories.find((c) => String(c.name || '').trim().toLowerCase() === name.toLowerCase());
+    if (!found) {
+      found = { id, name, presets: [] };
+      baseCategories.push(found);
+    }
+    return found;
+  };
+
+  const bucketMap = {
+    Photos: ensureBucket('Photos', 'cat_photos'),
+    Videos: ensureBucket('Videos', 'cat_videos'),
+    Albums: ensureBucket('Albums', 'cat_albums'),
+  };
+
+  const ppTitles = new Set<string>();
+  for (const cat of baseCategories) {
+    for (const p of cat.presets || []) {
+      const norm = normalizePreset(p);
+      if (norm.title) ppTitles.add(norm.title.toLowerCase());
+    }
+  }
+
+  // 2. Initialize Quotation deliverables list
+  const mergedDeliverables: any[] =
+    Array.isArray(qSettings.deliverables) && qSettings.deliverables.length > 0
+      ? [...qSettings.deliverables]
+      : [...(DEFAULT_WORKSPACE_QUOTATION_SETTINGS.deliverables || [])];
+
+  const quoteTitles = new Set<string>();
+  for (const d of [
+    ...mergedDeliverables,
+    ...(Array.isArray(qSettings.preWeddingDeliverables) ? qSettings.preWeddingDeliverables : []),
+    ...(Array.isArray(qSettings.specialAddons) ? qSettings.specialAddons : []),
+  ]) {
+    const t = getItemTitle(d);
+    if (t) quoteTitles.add(t.toLowerCase());
+  }
+
+  let addedToPP = 0;
+  let addedToQuote = 0;
+
+  // 3. Direction A: Quotations & Proposals -> Post-Production
+  const allQuoteItems = [
+    ...(Array.isArray(qSettings.deliverables) && qSettings.deliverables.length > 0
+      ? qSettings.deliverables
+      : DEFAULT_WORKSPACE_QUOTATION_SETTINGS.deliverables || []),
+    ...(Array.isArray(qSettings.preWeddingDeliverables) ? qSettings.preWeddingDeliverables : []),
+    ...(Array.isArray(qSettings.specialAddons) ? qSettings.specialAddons : []),
+  ];
+
+  for (const item of allQuoteItems) {
+    const title = getItemTitle(item);
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (ppTitles.has(key)) continue;
+    ppTitles.add(key);
+
+    const catName = inferDeliverableCategory(title, typeof item === 'object' ? item?.category : undefined);
+    bucketMap[catName].presets.push({
+      id: `preset_${catName.toLowerCase()}_${bucketMap[catName].presets.length + 1}`,
+      title,
+      specs: typeof item === 'object' ? String(item?.specs || item?.count || '').trim() : '',
+    });
+    addedToPP++;
+  }
+
+  // 4. Direction B: Post-Production -> Quotations & Proposals
+  for (const cat of baseCategories) {
+    const catName = inferDeliverableCategory('', cat.name);
+    for (const p of cat.presets || []) {
+      const norm = normalizePreset(p);
+      if (!norm.title) continue;
+      const key = norm.title.toLowerCase();
+      if (quoteTitles.has(key)) continue;
+      quoteTitles.add(key);
+
+      mergedDeliverables.push({
+        id: `deliv_sync_${Date.now()}_${mergedDeliverables.length + 1}`,
+        title: norm.title,
+        category: catName,
+        is_default: false,
+        display_order: mergedDeliverables.length + 1,
+      });
+      addedToQuote++;
+    }
+  }
+
+  return {
+    mergedCategories: baseCategories,
+    mergedDeliverables,
+    addedToPP,
+    addedToQuote,
+  };
+}

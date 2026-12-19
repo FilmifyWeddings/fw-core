@@ -5,6 +5,7 @@ import {
   DEFAULT_WORKSPACE_QUOTATION_SETTINGS,
   WorkspaceQuotationSettings,
 } from '@/lib/workspace-settings';
+import { syncDeliverablesCatalogBidirectional } from '@/lib/deliverables-catalog-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -180,6 +181,40 @@ export async function POST(req: NextRequest) {
           }
         : existingSettings?.aiRules,
     });
+
+    // Bidirectional full catalog sync: Quotations & Proposals <-> Post-Production Settings
+    const existingPpEmbedded = existingSettings?.postProductionSettings || null;
+    const { data: existingPpTable } = await supabaseAdmin
+      .from('post_production_settings')
+      .select('categories, statuses')
+      .eq('workspace_id', workspaceId)
+      .maybeSingle();
+
+    const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
+      quotationSettings: mergedSettings,
+      postProductionCategories: existingPpTable?.categories || existingPpEmbedded?.categories || null,
+    });
+
+    (mergedSettings as any).deliverables = mergedDeliverables;
+    (mergedSettings as any).postProductionSettings = {
+      categories: mergedCategories,
+      statuses: existingPpTable?.statuses || existingPpEmbedded?.statuses || undefined,
+      updated_at: now,
+    };
+
+    // Best-effort mirror to dedicated post_production_settings table
+    try {
+      if (existingPpTable) {
+        await supabaseAdmin
+          .from('post_production_settings')
+          .update({ categories: mergedCategories, updated_at: now })
+          .eq('workspace_id', workspaceId);
+      } else {
+        await supabaseAdmin
+          .from('post_production_settings')
+          .insert([{ workspace_id: workspaceId, categories: mergedCategories, updated_at: now }]);
+      }
+    } catch (_) {}
 
     if (existingRows && existingRows.length > 0) {
       const { error: updateErr } = await supabaseAdmin

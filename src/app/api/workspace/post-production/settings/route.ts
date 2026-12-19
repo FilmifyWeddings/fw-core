@@ -10,6 +10,7 @@ import {
   PostProductionSettingsData,
 } from '@/lib/post-production-settings';
 import { DEFAULT_WORKSPACE_QUOTATION_SETTINGS } from '@/lib/workspace-settings';
+import { syncDeliverablesCatalogBidirectional } from '@/lib/deliverables-catalog-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -261,32 +262,23 @@ export async function POST(req: NextRequest) {
         ? { ...existingQuoteRows[0].settings }
         : { ...DEFAULT_WORKSPACE_QUOTATION_SETTINGS };
 
-    // Optional bidirectional deliverable catalog sync when Studio Owner adds a custom deliverable from Post-Production
-    if (newDeliverableSync && typeof newDeliverableSync.title === 'string' && newDeliverableSync.title.trim()) {
-      const cleanTitle = newDeliverableSync.title.trim();
-      const existingDelivs: any[] = Array.isArray(currentQuoteSettings.deliverables)
-        ? [...currentQuoteSettings.deliverables]
-        : [...DEFAULT_WORKSPACE_QUOTATION_SETTINGS.deliverables];
+    // Bidirectional full catalog sync: Post-Production <-> Quotations & Proposals
+    const { mergedCategories, mergedDeliverables } = syncDeliverablesCatalogBidirectional({
+      quotationSettings: currentQuoteSettings,
+      postProductionCategories: cleanCategories,
+    });
+    currentQuoteSettings.deliverables = mergedDeliverables;
 
-      const alreadyInQuoteCatalog = existingDelivs.some((d: any) => {
-        const t = typeof d === 'string' ? d : d?.title || '';
-        return t.trim().toLowerCase() === cleanTitle.toLowerCase();
-      });
-
-      if (!alreadyInQuoteCatalog) {
-        existingDelivs.push({
-          id: `deliv_pp_${Date.now()}`,
-          title: cleanTitle,
-          category: newDeliverableSync.category || inferDeliverableCategoryName(cleanTitle),
-          is_default: false,
-          display_order: existingDelivs.length + 1,
-        });
-        currentQuoteSettings.deliverables = existingDelivs;
-      }
-    }
+    // Update dedicated table with mergedCategories
+    try {
+      await supabaseAdmin
+        .from('post_production_settings')
+        .update({ categories: mergedCategories, statuses: cleanStatuses, updated_at: now })
+        .eq('workspace_id', workspaceId);
+    } catch (_) {}
 
     currentQuoteSettings.postProductionSettings = {
-      categories: cleanCategories,
+      categories: mergedCategories,
       statuses: cleanStatuses,
       updated_at: now,
     };
