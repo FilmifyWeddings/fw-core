@@ -15,6 +15,7 @@ import {
   UserPlus, Minus, Server, Disc
 } from 'lucide-react';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
+import { GoogleDriveLogo } from '@/components/storage/GoogleDriveLogo';
 import { supabase } from '@/lib/supabase';
 import { getActiveGoogleClientId } from '@/lib/google-credentials';
 import { fetchWorkspaceEventTypes, DEFAULT_EVENT_TYPES, type WorkspaceEventType } from '@/lib/workspace-settings';
@@ -1982,6 +1983,15 @@ export default function StorageHubPage() {
 
             {/* Quick Actions */}
             <div className="flex items-center gap-2 flex-wrap">
+              <Link
+                href="/workspace/drive-upload"
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold shadow-2xs transition"
+                title="Direct-to-Studio Google Drive Upload & Share Links"
+              >
+                <GoogleDriveLogo className="w-4 h-4" />
+                <span>Drive Upload</span>
+              </Link>
+
               {/* PRIMARY ACTION: + Add Project Card */}
               <button
                 type="button"
