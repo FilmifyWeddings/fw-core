@@ -160,6 +160,9 @@ export async function openGoogleDriveFolderMultiPicker(accountId: string): Promi
     if (cfg.appId) {
       builder.setAppId(String(cfg.appId));
     }
+    if (cfg.accountEmail && typeof builder.setAuthUser === 'function') {
+      builder.setAuthUser(String(cfg.accountEmail));
+    }
 
     const picker = builder.build();
     picker.setVisible(true);

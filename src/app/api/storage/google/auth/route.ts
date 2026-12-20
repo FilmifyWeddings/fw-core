@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const rawWsId = searchParams.get('workspace_id');
   const returnUrl = searchParams.get('return_url') || '/workspace/storage';
+  const loginHint = searchParams.get('login_hint')?.trim() || '';
 
   const host = req.headers.get('x-forwarded-host') || req.headers.get('host') || req.nextUrl.host;
   const proto = req.headers.get('x-forwarded-proto') || (req.nextUrl.protocol ? req.nextUrl.protocol.replace(':', '') : 'https');
@@ -66,7 +67,9 @@ export async function GET(req: NextRequest) {
     redirectUri
   )}&response_type=code&scope=${encodeURIComponent(
     scopes
-  )}&access_type=offline&prompt=select_account%20consent&state=${encodeURIComponent(state)}`;
+  )}&access_type=offline&prompt=${loginHint ? 'consent' : 'select_account%20consent'}${
+    loginHint ? `&login_hint=${encodeURIComponent(loginHint)}` : ''
+  }&state=${encodeURIComponent(state)}`;
 
   return NextResponse.redirect(authUrl);
 }

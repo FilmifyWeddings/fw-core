@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase';
 import { getGoogleDriveCredentials } from '@/lib/google-credentials';
 import { getGoogleApiKey, resolveDriveAccessToken } from '@/lib/gallery/googleDriveGallery';
 
@@ -46,11 +47,18 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    const { data: acctRow } = await supabaseAdmin
+      .from('storage_drive_accounts')
+      .select('account_email')
+      .eq('id', accountId)
+      .maybeSingle();
+
     return NextResponse.json({
       success: true,
       apiKey,
       appId,
       accessToken,
+      accountEmail: acctRow?.account_email || '',
     });
   } catch (err: any) {
     return NextResponse.json(

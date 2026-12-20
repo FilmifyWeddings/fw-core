@@ -11,6 +11,8 @@ import {
 import { GoogleDriveLogo } from '@/components/storage/GoogleDriveLogo';
 import {
   runResumableDriveUpload,
+  runParallelQueue,
+  DEFAULT_UPLOAD_CONCURRENCY,
   formatBytesCompact,
   formatSpeed,
   formatEta,
@@ -75,6 +77,7 @@ export default function PublicDriveUploadPortalPage() {
 
   // Upload Queue
   const [tasks, setTasks] = useState<ResumableUploadTask[]>([]);
+  const [concurrency, setConcurrency] = useState<number>(DEFAULT_UPLOAD_CONCURRENCY);
   const abortMapRef = useRef<Map<string, AbortController>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -202,16 +205,9 @@ export default function PublicDriveUploadPortalPage() {
     setTasks((prev) => [...newTasks, ...prev]);
     const targetFolder = currentFolderId;
 
-    // Upload up to 2 files concurrently for fast throughput + rock-solid resumability
-    let idx = 0;
-    const runNext = async (): Promise<void> => {
-      const current = newTasks[idx++];
-      if (!current) return;
-      await startSingleUpload(current, targetFolder);
-      await runNext();
-    };
-    Promise.all([runNext(), runNext()]);
-  }, [canUploadFiles, currentFolderId, startSingleUpload]);
+    // Air Explorer-style parallel streams (default 6x Turbo; selectable 3x / 6x / 8x)
+    runParallelQueue(newTasks, concurrency, (task) => startSingleUpload(task, targetFolder));
+  }, [canUploadFiles, currentFolderId, startSingleUpload, concurrency]);
 
   const pauseTask = (taskId: string) => {
     const ctrl = abortMapRef.current.get(taskId);
@@ -292,6 +288,7 @@ export default function PublicDriveUploadPortalPage() {
   const activePreviewFile = previewIndex !== null ? files[previewIndex] : null;
   const completedCount = tasks.filter((t) => t.status === 'completed').length;
   const uploadingCount = tasks.filter((t) => t.status === 'uploading' || t.status === 'initializing' || t.status === 'queued').length;
+  const totalSpeedBps = tasks.reduce((sum, t) => sum + (t.status === 'uploading' ? (t.speedBps || 0) : 0), 0);
 
   const permBadge = linkInfo?.permission === 'full'
     ? { label: 'Full Access (Upload + Delete)', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: ShieldCheck }
@@ -453,9 +450,21 @@ export default function PublicDriveUploadPortalPage() {
                 Files upload <strong>directly to {linkInfo?.studio_name}&apos;s Google Drive</strong> — uses <strong>0 MB</strong> of your storage. If internet drops, resume from the exact byte!
               </span>
             </div>
-            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full self-start sm:self-auto">
-              Resumable 8 MB Chunks
-            </span>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+              <select
+                value={concurrency}
+                onChange={(e) => setConcurrency(Number(e.target.value))}
+                className="text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-full outline-none cursor-pointer"
+                title="Parallel upload speed"
+              >
+                <option value={3}>3x Safe</option>
+                <option value={6}>6x Turbo</option>
+                <option value={8}>8x Max Speed</option>
+              </select>
+              <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                Resumable 16 MB
+              </span>
+            </div>
           </div>
         )}
 
@@ -471,6 +480,7 @@ export default function PublicDriveUploadPortalPage() {
                 )}
                 <span className="text-xs font-black text-slate-900">
                   Uploads ({completedCount}/{tasks.length} completed)
+                  {totalSpeedBps > 0 ? ` • ${formatSpeed(totalSpeedBps)} total` : ''}
                 </span>
               </div>
               {uploadingCount === 0 && (

@@ -16,6 +16,7 @@ const RESERVED_ROOT_PATHS = new Set([
   'dashboard',
   'data-deletion',
   'downloads',
+  'drive-upload',
   'features',
   'fix-431',
   'forgot-password',
@@ -139,6 +140,7 @@ export async function proxy(request: NextRequest) {
       'data-deletion',
       'deliverables',
       'downloads',
+      'drive-upload',
       'features',
       'finance',
       'fix-431',
@@ -401,6 +403,8 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith('/integration-showcase') ||
       pathname.startsWith('/p/') ||
       pathname.startsWith('/g/') ||
+      pathname.startsWith('/drive-upload') ||
+      pathname.startsWith('/api/drive-upload') ||
       pathname.includes('.');
 
     // If visiting any public route (except /login which needs session resolution for auto-redirect), pass through!
@@ -804,6 +808,7 @@ export async function proxy(request: NextRequest) {
         pathname.startsWith('/api/sushant') ||
         pathname.startsWith('/api/fonts') ||
         pathname.startsWith('/api/gallery') ||
+        pathname.startsWith('/api/drive-upload') ||
         pathname.startsWith('/api/moodboard') ||
         pathname.startsWith('/api/upload/moodboard') ||
         pathname.startsWith('/api/quotations/response') ||

@@ -14,8 +14,11 @@ export interface ResumableUploadTask {
   resumedFromBytes?: number;
 }
 
-// 8 MB chunk size (exact multiple of 256 KB required by Google Drive Resumable Upload API)
-const CHUNK_SIZE = 8 * 1024 * 1024;
+// 16 MB chunk size for large videos (exact multiple of 256 KB required by Google Drive Resumable Upload API)
+const CHUNK_SIZE = 16 * 1024 * 1024;
+// Single-shot direct PUT threshold: photos/small files upload in 1 request with zero extra probe overhead
+const SINGLE_SHOT_THRESHOLD = 16 * 1024 * 1024;
+export const DEFAULT_UPLOAD_CONCURRENCY = 6;
 const SESSION_TTL_MS = 6 * 24 * 60 * 60 * 1000; // Drive resumable sessions last ~7 days
 
 interface StoredSession {
@@ -325,3 +328,27 @@ export function formatEta(remainingBytes: number, speedBps: number): string {
   const rem = secs % 60;
   return `${mins}m ${rem}s left`;
 }
+
+/**
+ * Runs a batch of upload tasks in parallel (Air Explorer style) with configurable concurrency (e.g. 3, 6, or 8 streams).
+ */
+export async function runParallelQueue<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  const limit = Math.max(1, Math.min(10, Math.floor(concurrency || DEFAULT_UPLOAD_CONCURRENCY)));
+  let nextIndex = 0;
+  const runWorker = async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      const item = items[idx];
+      if (item !== undefined) {
+        await worker(item);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => runWorker()));
+}
+
+export { SINGLE_SHOT_THRESHOLD };

@@ -14,6 +14,8 @@ import { GoogleDriveLogo } from '@/components/storage/GoogleDriveLogo';
 import { openGoogleDriveFolderMultiPicker } from '@/lib/gallery/googlePickerClient';
 import {
   runResumableDriveUpload,
+  runParallelQueue,
+  DEFAULT_UPLOAD_CONCURRENCY,
   formatBytesCompact,
   formatSpeed,
   formatEta,
@@ -98,6 +100,7 @@ export default function StudioDriveUploadHubPage() {
   const [files, setFiles] = useState<DriveFileItem[]>([]);
   const [folderStatsMap, setFolderStatsMap] = useState<Record<string, FolderRealStats>>({});
   const [loadingItems, setLoadingItems] = useState(false);
+  const [driveError, setDriveError] = useState<{ message: string; needsReconnect: boolean } | null>(null);
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
@@ -123,6 +126,7 @@ export default function StudioDriveUploadHubPage() {
 
   // Resumable Upload Queue
   const [tasks, setTasks] = useState<ResumableUploadTask[]>([]);
+  const [concurrency, setConcurrency] = useState<number>(DEFAULT_UPLOAD_CONCURRENCY);
   const abortMapRef = useRef<Map<string, AbortController>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const statsRequestTokenRef = useRef(0);
@@ -232,6 +236,7 @@ export default function StudioDriveUploadHubPage() {
   const loadFolderContents = useCallback(async (acctId: string, parentId: string, q?: string) => {
     if (!acctId) return;
     setLoadingItems(true);
+    setDriveError(null);
     try {
       const qs = new URLSearchParams({
         account_id: acctId,
@@ -249,7 +254,12 @@ export default function StudioDriveUploadHubPage() {
 
       const json = await driveRes.json();
       if (!driveRes.ok || !json.success) {
-        showToast('err', json.error || 'Could not load Drive folders');
+        const errMsg = String(json.error || 'Could not load Drive folders');
+        const needsReconnect = /insufficient|scope|invalid_grant|unauthorized|expired|401/i.test(errMsg) || driveRes.status === 401 || driveRes.status === 403;
+        setDriveError({ message: errMsg, needsReconnect });
+        setFolders([]);
+        setFiles([]);
+        showToast('err', errMsg);
         return;
       }
 
@@ -542,7 +552,8 @@ export default function StudioDriveUploadHubPage() {
       speedBps: 0,
     }));
     setTasks((prev) => [...newTasks, ...prev]);
-    newTasks.forEach((t) => startOwnerUpload(t, currentFolderId));
+    const targetFolder = currentFolderId;
+    runParallelQueue(newTasks, concurrency, (t) => startOwnerUpload(t, targetFolder));
   };
 
   // Keyboard nav for preview lightbox
@@ -655,12 +666,12 @@ export default function StudioDriveUploadHubPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
             <a
               href={`/api/storage/google/auth?workspace_id=${encodeURIComponent(effectiveWs)}&return_url=${encodeURIComponent('/workspace/drive-upload')}`}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition shadow-2xs whitespace-nowrap"
             >
-              <GoogleDriveLogo className="w-4 h-4" />
+              <GoogleDriveLogo className="w-3.5 h-3.5" />
               Connect Drive
             </a>
             {selectedAccountId && (
@@ -668,36 +679,36 @@ export default function StudioDriveUploadHubPage() {
                 <button
                   type="button"
                   onClick={handleOpenPicker}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer whitespace-nowrap"
                 >
-                  <FolderOpen className="w-4 h-4 text-amber-600" />
-                  Add Drive Folders
+                  <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+                  Add Folders
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowNewFolder(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer whitespace-nowrap"
                 >
-                  <FolderPlus className="w-4 h-4 text-amber-600" />
+                  <FolderPlus className="w-3.5 h-3.5 text-amber-600" />
                   New Folder
                 </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer whitespace-nowrap"
                 >
-                  <UploadCloud className="w-4 h-4 text-amber-600" />
+                  <UploadCloud className="w-3.5 h-3.5 text-amber-600" />
                   Upload
                 </button>
                 <button
                   type="button"
                   onClick={() => setShareModalTarget({ id: currentFolderId, name: currentFolderName })}
                   disabled={currentFolderId === 'root'}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-45 text-white text-xs font-black shadow-sm shadow-amber-600/20 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-45 text-white text-xs font-black shadow-sm shadow-amber-600/20 transition cursor-pointer whitespace-nowrap"
                   title={currentFolderId === 'root' ? 'Open or create a folder to share' : 'Share this folder'}
                 >
-                  <Share2 className="w-4 h-4" />
-                  Share Upload Link
+                  <Share2 className="w-3.5 h-3.5" />
+                  Share Link
                 </button>
               </>
             )}
@@ -749,8 +760,11 @@ export default function StudioDriveUploadHubPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             {accounts.map((acct) => {
               const active = acct.id === selectedAccountId;
-              const usedGb = acct.used_storage_bytes ? (acct.used_storage_bytes / 1024 ** 3).toFixed(1) : '0';
-              const totalGb = acct.total_storage_bytes ? (acct.total_storage_bytes / 1024 ** 3).toFixed(0) : '—';
+              const usedNum = acct.used_storage_bytes ? acct.used_storage_bytes / 1024 ** 3 : 0;
+              const totalNum = acct.total_storage_bytes ? acct.total_storage_bytes / 1024 ** 3 : 0;
+              const quotaLabel = totalNum > 0 && usedNum <= totalNum
+                ? `${usedNum.toFixed(1)} GB / ${totalNum.toFixed(0)} GB`
+                : `${usedNum.toFixed(1)} GB used`;
               return (
                 <button
                   key={acct.id}
@@ -776,7 +790,7 @@ export default function StudioDriveUploadHubPage() {
                         <Check className="w-2.5 h-2.5" /> Connected
                       </span>
                     </div>
-                    <div className="text-[10px] text-slate-500">{usedGb} GB / {totalGb} GB</div>
+                    <div className="text-[10px] text-slate-500">{quotaLabel}</div>
                   </div>
                 </button>
               );
@@ -787,14 +801,28 @@ export default function StudioDriveUploadHubPage() {
         {/* Active Owner Uploads */}
         {tasks.length > 0 && (
           <div className="bg-white border border-[#EBE6DB] rounded-2xl overflow-hidden shadow-2xs">
-            <div className="px-4 py-2.5 bg-[#FCFBF8] border-b border-[#F0ECE2] flex items-center justify-between">
+            <div className="px-4 py-2.5 bg-[#FCFBF8] border-b border-[#F0ECE2] flex items-center justify-between gap-2">
               <span className="text-xs font-black text-slate-900 flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 text-amber-600 animate-spin" />
                 Resumable Upload Queue ({tasks.filter((t) => t.status === 'completed').length}/{tasks.length})
+                {tasks.reduce((s, t) => s + (t.status === 'uploading' ? (t.speedBps || 0) : 0), 0) > 0
+                  ? ` • ${formatSpeed(tasks.reduce((s, t) => s + (t.status === 'uploading' ? (t.speedBps || 0) : 0), 0))} total`
+                  : ''}
               </span>
-              <button type="button" onClick={() => setTasks([])} className="text-[11px] font-bold text-slate-500 cursor-pointer">
-                Clear
-              </button>
+              <div className="flex items-center gap-2">
+                <select
+                  value={concurrency}
+                  onChange={(e) => setConcurrency(Number(e.target.value))}
+                  className="text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full outline-none cursor-pointer"
+                >
+                  <option value={3}>3x Safe</option>
+                  <option value={6}>6x Turbo</option>
+                  <option value={8}>8x Max</option>
+                </select>
+                <button type="button" onClick={() => setTasks([])} className="text-[11px] font-bold text-slate-500 cursor-pointer">
+                  Clear
+                </button>
+              </div>
             </div>
             <div className="divide-y divide-[#F0ECE2] max-h-56 overflow-y-auto">
               {tasks.map((t) => {
@@ -993,7 +1021,26 @@ export default function StudioDriveUploadHubPage() {
               </div>
             </div>
 
-            {loadingItems ? (
+            {driveError ? (
+              <div className="bg-rose-50 border border-rose-200 rounded-3xl p-8 text-center">
+                <AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-2.5" />
+                <div className="text-sm font-black text-rose-900">
+                  {driveError.needsReconnect
+                    ? 'This Google Drive Account Needs Reconnection'
+                    : 'Could Not Load Google Drive Folders'}
+                </div>
+                <p className="text-xs text-rose-700 mt-1 max-w-lg mx-auto">{driveError.message}</p>
+                {driveError.needsReconnect && (
+                  <a
+                    href={`/api/storage/google/auth?workspace_id=${encodeURIComponent(effectiveWs)}&return_url=${encodeURIComponent('/workspace/drive-upload')}${selectedAccount?.account_email ? `&login_hint=${encodeURIComponent(selectedAccount.account_email)}` : ''}`}
+                    className="mt-4 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-sm"
+                  >
+                    <GoogleDriveLogo className="w-4 h-4 bg-white rounded-sm p-0.5" />
+                    Reconnect {selectedAccount?.account_email || 'Account'} Now
+                  </a>
+                )}
+              </div>
+            ) : loadingItems ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="h-24 rounded-2xl bg-white border border-[#EBE6DB] animate-pulse" />
