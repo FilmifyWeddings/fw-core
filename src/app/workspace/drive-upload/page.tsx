@@ -4,14 +4,14 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft, Folder, FolderPlus, UploadCloud, Share2, Copy, Check,
-  Trash2, RefreshCw, ChevronRight, Grid, List, Eye, Download,
+  Trash2, RefreshCw, ChevronRight, ChevronLeft, LayoutGrid, List,
   Lock, ShieldCheck, ExternalLink, X, Pause, Play, RotateCcw,
   CheckCircle2, AlertCircle, Link2, Film, Image as ImageIcon,
-  Music, FileText, File as FileIcon, FolderOpen, Loader2, Search,
+  Music, FileText, File as FileIcon, FolderOpen, Loader2, Search, Eye,
 } from 'lucide-react';
 import { useBhamstra } from '@/lib/context/BhamstraContext';
 import { GoogleDriveLogo } from '@/components/storage/GoogleDriveLogo';
-import { openGoogleDriveFolderPicker } from '@/lib/gallery/googlePickerClient';
+import { openGoogleDriveFolderMultiPicker } from '@/lib/gallery/googlePickerClient';
 import {
   runResumableDriveUpload,
   formatBytesCompact,
@@ -35,6 +35,15 @@ interface DriveFolderItem {
   name: string;
   webViewLink?: string;
   modifiedTime?: string;
+  isPinned?: boolean;
+}
+
+interface FolderRealStats {
+  loading: boolean;
+  totalFolders?: number;
+  totalFiles?: number;
+  totalSizeFormatted?: string;
+  totalSizeBytes?: number;
 }
 
 interface DriveFileItem {
@@ -45,6 +54,7 @@ interface DriveFileItem {
   webViewLink?: string;
   previewUrl?: string;
   sizeBytes: number;
+  modifiedTime?: string;
   isImage?: boolean;
   isVideo?: boolean;
   isAudio?: boolean;
@@ -64,10 +74,10 @@ interface ShareLinkItem {
   created_at: string;
 }
 
-const PERM_OPTIONS: { id: SharePermission; label: string; desc: string; badge: string }[] = [
-  { id: 'upload', label: 'Upload Only (Recommended)', desc: 'Freelancer can view, create folders & upload. Cannot delete.', badge: 'bg-amber-50 text-amber-800 border-amber-200' },
-  { id: 'view', label: 'View Only', desc: 'Client/editor can only preview & download files.', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
-  { id: 'full', label: 'Full Access', desc: 'Can view, upload, create folders & delete files.', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+const PERM_OPTIONS: { id: SharePermission; label: string; desc: string }[] = [
+  { id: 'upload', label: 'Upload Only (Recommended)', desc: 'Freelancer can view, create folders & upload. Cannot delete.' },
+  { id: 'view', label: 'View Only', desc: 'Client/editor can only preview & download files.' },
+  { id: 'full', label: 'Full Access', desc: 'Can view, upload, create folders & delete files.' },
 ];
 
 export default function StudioDriveUploadHubPage() {
@@ -77,6 +87,7 @@ export default function StudioDriveUploadHubPage() {
   const [accounts, setAccounts] = useState<DriveAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [justConnectedEmail, setJustConnectedEmail] = useState<string | null>(null);
 
   const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; name: string }[]>([
     { id: 'root', name: 'My Drive' },
@@ -85,6 +96,7 @@ export default function StudioDriveUploadHubPage() {
   const [currentFolderName, setCurrentFolderName] = useState('My Drive');
   const [folders, setFolders] = useState<DriveFolderItem[]>([]);
   const [files, setFiles] = useState<DriveFileItem[]>([]);
+  const [folderStatsMap, setFolderStatsMap] = useState<Record<string, FolderRealStats>>({});
   const [loadingItems, setLoadingItems] = useState(false);
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -103,6 +115,9 @@ export default function StudioDriveUploadHubPage() {
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
 
+  // Preview Lightbox
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
+
   // Toast
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
@@ -110,15 +125,16 @@ export default function StudioDriveUploadHubPage() {
   const [tasks, setTasks] = useState<ResumableUploadTask[]>([]);
   const abortMapRef = useRef<Map<string, AbortController>>(new Map());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const statsRequestTokenRef = useRef(0);
 
   const showToast = useCallback((type: 'ok' | 'err', msg: string) => {
     setToast({ type, msg });
-    setTimeout(() => setToast((cur) => (cur?.msg === msg ? null : cur)), 3800);
+    setTimeout(() => setToast((cur) => (cur?.msg === msg ? null : cur)), 4200);
   }, []);
 
   const selectedAccount = accounts.find((a) => a.id === selectedAccountId) || null;
 
-  const loadAccounts = useCallback(async () => {
+  const loadAccounts = useCallback(async (preferEmail?: string | null) => {
     if (!effectiveWs) return;
     setLoadingAccounts(true);
     try {
@@ -126,6 +142,16 @@ export default function StudioDriveUploadHubPage() {
       const json = await res.json();
       const list: DriveAccount[] = json.accounts || [];
       setAccounts(list);
+      if (preferEmail) {
+        const match = list.find((a) => a.account_email.toLowerCase() === preferEmail.toLowerCase());
+        if (match) {
+          setSelectedAccountId(match.id);
+          setBreadcrumbs([{ id: 'root', name: 'My Drive' }]);
+          setCurrentFolderId('root');
+          setCurrentFolderName('My Drive');
+          return;
+        }
+      }
       if (list.length > 0 && !selectedAccountId) {
         setSelectedAccountId(list[0].id);
       }
@@ -147,30 +173,150 @@ export default function StudioDriveUploadHubPage() {
     }
   }, [effectiveWs]);
 
-  const loadFolderContents = useCallback(async (acctId: string, folderId: string, q?: string) => {
+  // Real-time subfolder count, file count & size loader (batched concurrency 4)
+  const fetchRealStatsForFolders = useCallback(async (acctId: string, folderList: DriveFolderItem[]) => {
+    if (!acctId || !folderList.length) return;
+    const reqToken = ++statsRequestTokenRef.current;
+
+    // Initialize loading flags only for folders without cached stats yet
+    setFolderStatsMap((prev) => {
+      const next = { ...prev };
+      for (const f of folderList) {
+        if (!next[f.id]) {
+          next[f.id] = { loading: true };
+        }
+      }
+      return next;
+    });
+
+    const queue = [...folderList];
+    const worker = async () => {
+      while (queue.length > 0) {
+        if (statsRequestTokenRef.current !== reqToken) return;
+        const folder = queue.shift();
+        if (!folder) return;
+        try {
+          const qs = new URLSearchParams({
+            account_id: acctId,
+            workspace_id: effectiveWs,
+            folder_id: folder.id,
+            check_folder_size: 'true',
+          });
+          const res = await fetch(`/api/storage/google/folders?${qs.toString()}`, { cache: 'no-store' });
+          const json = await res.json();
+          if (statsRequestTokenRef.current !== reqToken) return;
+          if (res.ok && json.success) {
+            setFolderStatsMap((prev) => ({
+              ...prev,
+              [folder.id]: {
+                loading: false,
+                totalFolders: Number(json.total_folders || 0),
+                totalFiles: Number(json.total_files || 0),
+                totalSizeBytes: Number(json.total_size_bytes || 0),
+                totalSizeFormatted: json.total_size_formatted || '0 MB',
+              },
+            }));
+          } else {
+            setFolderStatsMap((prev) => ({ ...prev, [folder.id]: { loading: false } }));
+          }
+        } catch {
+          if (statsRequestTokenRef.current !== reqToken) return;
+          setFolderStatsMap((prev) => ({ ...prev, [folder.id]: { loading: false } }));
+        }
+      }
+    };
+
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }, [effectiveWs]);
+
+  const loadFolderContents = useCallback(async (acctId: string, parentId: string, q?: string) => {
     if (!acctId) return;
     setLoadingItems(true);
     try {
       const qs = new URLSearchParams({
         account_id: acctId,
         workspace_id: effectiveWs,
-        folder_id: folderId,
+        parent_id: parentId,
       });
       if (q?.trim()) qs.set('search', q.trim());
-      const res = await fetch(`/api/storage/google/folders?${qs.toString()}`, { cache: 'no-store' });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
+
+      const [driveRes, pinnedRes] = await Promise.all([
+        fetch(`/api/storage/google/folders?${qs.toString()}`, { cache: 'no-store' }),
+        parentId === 'root' && !q?.trim()
+          ? fetch(`/api/storage/google/pinned-folders?workspace_id=${encodeURIComponent(effectiveWs)}&account_id=${encodeURIComponent(acctId)}`, { cache: 'no-store' })
+          : Promise.resolve(null),
+      ]);
+
+      const json = await driveRes.json();
+      if (!driveRes.ok || !json.success) {
         showToast('err', json.error || 'Could not load Drive folders');
         return;
       }
-      setFolders(json.folders || []);
-      setFiles(json.files || []);
+
+      let mergedFolders: DriveFolderItem[] = Array.isArray(json.folders) ? [...json.folders] : [];
+
+      if (pinnedRes && pinnedRes.ok) {
+        const pinnedJson = await pinnedRes.json().catch(() => ({ folders: [] }));
+        const pinnedList: { id: string; name: string }[] = Array.isArray(pinnedJson.folders) ? pinnedJson.folders : [];
+        const existingIds = new Set(mergedFolders.map((f) => f.id));
+        for (const pf of pinnedList) {
+          if (!pf?.id || existingIds.has(pf.id)) continue;
+          existingIds.add(pf.id);
+          mergedFolders.unshift({
+            id: pf.id,
+            name: pf.name,
+            webViewLink: `https://drive.google.com/drive/folders/${pf.id}`,
+            isPinned: true,
+          });
+        }
+      }
+
+      setFolders(mergedFolders);
+      setFiles(Array.isArray(json.files) ? json.files : []);
+
+      // Fetch real-time subfolder count, file count & size immediately for every folder
+      if (mergedFolders.length > 0) {
+        fetchRealStatsForFolders(acctId, mergedFolders);
+      }
     } catch (err: any) {
       showToast('err', err?.message || 'Error loading folder');
     } finally {
       setLoadingItems(false);
     }
-  }, [effectiveWs, showToast]);
+  }, [effectiveWs, showToast, fetchRealStatsForFolders]);
+
+  // Detect ?connected=true&email=... right after Google OAuth finishes
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const connected = sp.get('connected');
+    const email = sp.get('email');
+    const err = sp.get('error');
+
+    if (connected === 'true') {
+      const decodedEmail = email ? decodeURIComponent(email) : 'Google Drive';
+      setJustConnectedEmail(decodedEmail);
+      showToast('ok', `${decodedEmail} connected successfully!`);
+      if (effectiveWs) loadAccounts(decodedEmail);
+      // Clean URL query params so reload doesn't repeat the toast
+      const cleanUrl = window.location.pathname;
+      window.history.replaceState({}, '', cleanUrl);
+    } else if (err) {
+      showToast('err', `Drive connection issue: ${err}`);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.data?.type === 'GOOGLE_DRIVE_CONNECTED') {
+        const msgEmail = ev.data.email ? decodeURIComponent(ev.data.email) : 'Google Drive';
+        setJustConnectedEmail(msgEmail);
+        showToast('ok', `${msgEmail} connected successfully!`);
+        loadAccounts(msgEmail);
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [effectiveWs, loadAccounts, showToast]);
 
   useEffect(() => {
     loadAccounts();
@@ -183,25 +329,49 @@ export default function StudioDriveUploadHubPage() {
     }
   }, [selectedAccountId, currentFolderId, loadFolderContents]);
 
+  // Multi-select Google Picker — persists selected folders permanently inside My Drive
   const handleOpenPicker = async () => {
     if (!selectedAccountId) {
       showToast('err', 'Please connect a Google Drive account first');
       return;
     }
     try {
-      const picked = await openGoogleDriveFolderPicker(selectedAccountId);
-      if (picked) {
-        setBreadcrumbs([
-          { id: 'root', name: 'My Drive' },
-          { id: picked.id, name: picked.name },
-        ]);
-        setCurrentFolderId(picked.id);
-        setCurrentFolderName(picked.name);
-        setShareModalTarget({ id: picked.id, name: picked.name });
+      const pickedList = await openGoogleDriveFolderMultiPicker(selectedAccountId);
+      if (pickedList.length > 0) {
+        const saveRes = await fetch('/api/storage/google/pinned-folders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            workspace_id: effectiveWs,
+            account_id: selectedAccountId,
+            folders: pickedList,
+          }),
+        });
+        if (saveRes.ok) {
+          showToast('ok', `Added ${pickedList.length} folder${pickedList.length > 1 ? 's' : ''} to My Drive!`);
+        }
+        // Jump to root so user sees all added folders immediately (or open if just 1 folder)
+        if (currentFolderId !== 'root') {
+          setBreadcrumbs([{ id: 'root', name: 'My Drive' }]);
+          setCurrentFolderId('root');
+          setCurrentFolderName('My Drive');
+        } else {
+          loadFolderContents(selectedAccountId, 'root');
+        }
       }
     } catch (err: any) {
       showToast('err', err?.message || 'Google Picker failed');
     }
+  };
+
+  const handleUnpinFolder = async (folderId: string) => {
+    if (!selectedAccountId || !effectiveWs) return;
+    await fetch(
+      `/api/storage/google/pinned-folders?workspace_id=${encodeURIComponent(effectiveWs)}&account_id=${encodeURIComponent(selectedAccountId)}&folder_id=${encodeURIComponent(folderId)}`,
+      { method: 'DELETE' }
+    );
+    setFolders((prev) => prev.filter((f) => f.id !== folderId));
+    showToast('ok', 'Folder unpinned from My Drive view (still safe in Google Drive)');
   };
 
   const handleCreateFolder = async (e: React.FormEvent) => {
@@ -375,6 +545,20 @@ export default function StudioDriveUploadHubPage() {
     newTasks.forEach((t) => startOwnerUpload(t, currentFolderId));
   };
 
+  // Keyboard nav for preview lightbox
+  useEffect(() => {
+    if (previewIndex === null) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setPreviewIndex(null);
+      if (ev.key === 'ArrowRight') setPreviewIndex((i) => (i === null ? null : (i + 1) % files.length));
+      if (ev.key === 'ArrowLeft') setPreviewIndex((i) => (i === null ? null : (i - 1 + files.length) % files.length));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewIndex, files.length]);
+
+  const activePreviewFile = previewIndex !== null ? files[previewIndex] : null;
+
   const renderFileIcon = (mime: string, size = 'w-6 h-6') => {
     if (mime?.startsWith('image/')) return <ImageIcon className={`${size} text-amber-600`} />;
     if (mime?.startsWith('video/')) return <Film className={`${size} text-rose-500`} />;
@@ -383,10 +567,33 @@ export default function StudioDriveUploadHubPage() {
     return <FileIcon className={`${size} text-slate-400`} />;
   };
 
+  const renderFolderStatsLine = (folderId: string) => {
+    const st = folderStatsMap[folderId];
+    if (!st || st.loading) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+          <Loader2 className="w-2.5 h-2.5 animate-spin text-amber-500" />
+          Calculating...
+        </span>
+      );
+    }
+    if (st.totalFolders === undefined && st.totalFiles === undefined) {
+      return <span className="text-[10px] text-slate-400">Open folder</span>;
+    }
+    const fCount = st.totalFolders ?? 0;
+    const fileCount = st.totalFiles ?? 0;
+    return (
+      <span className="text-[10px] text-slate-500 font-medium truncate">
+        {fCount} {fCount === 1 ? 'folder' : 'folders'} • {fileCount} {fileCount === 1 ? 'file' : 'files'} • <strong className="text-slate-700">{st.totalSizeFormatted || '0 MB'}</strong>
+      </span>
+    );
+  };
+
   const navigateFolder = (f: DriveFolderItem) => {
     setBreadcrumbs((prev) => [...prev, { id: f.id, name: f.name }]);
     setCurrentFolderId(f.id);
     setCurrentFolderName(f.name);
+    setSearch('');
   };
 
   const navigateBreadcrumb = (idx: number) => {
@@ -395,6 +602,7 @@ export default function StudioDriveUploadHubPage() {
     setBreadcrumbs((prev) => prev.slice(0, idx + 1));
     setCurrentFolderId(target.id);
     setCurrentFolderName(target.name);
+    setSearch('');
   };
 
   return (
@@ -412,12 +620,13 @@ export default function StudioDriveUploadHubPage() {
 
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl shadow-lg text-xs font-bold border ${
+          className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-2xl shadow-lg text-xs font-bold border flex items-center gap-2 ${
             toast.type === 'ok'
               ? 'bg-emerald-600 text-white border-emerald-700'
               : 'bg-rose-600 text-white border-rose-700'
           }`}
         >
+          {toast.type === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
           {toast.msg}
         </div>
       )}
@@ -462,7 +671,7 @@ export default function StudioDriveUploadHubPage() {
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition cursor-pointer"
                 >
                   <FolderOpen className="w-4 h-4 text-amber-600" />
-                  Pick Folder
+                  Add Drive Folders
                 </button>
                 <button
                   type="button"
@@ -497,6 +706,25 @@ export default function StudioDriveUploadHubPage() {
       </div>
 
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 space-y-6">
+        {/* Instant Connected Tick Banner right on this page */}
+        {justConnectedEmail && (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-2xs">
+            <div className="flex items-center gap-2.5 text-xs text-emerald-900 font-bold">
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+              <span>
+                Google Drive connected: <strong>{justConnectedEmail}</strong> — Ready to browse, add folders & share upload links!
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setJustConnectedEmail(null)}
+              className="p-1 rounded-lg hover:bg-emerald-100 text-emerald-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
         {/* Account Selector */}
         {loadingAccounts ? (
           <div className="h-20 rounded-2xl bg-white border border-[#EBE6DB] animate-pulse" />
@@ -532,6 +760,7 @@ export default function StudioDriveUploadHubPage() {
                     setBreadcrumbs([{ id: 'root', name: 'My Drive' }]);
                     setCurrentFolderId('root');
                     setCurrentFolderName('My Drive');
+                    setSearch('');
                   }}
                   className={`flex items-center gap-3 px-4 py-2.5 rounded-2xl border transition cursor-pointer ${
                     active
@@ -541,7 +770,12 @@ export default function StudioDriveUploadHubPage() {
                 >
                   <GoogleDriveLogo className="w-5 h-5 shrink-0" />
                   <div className="text-left">
-                    <div className="text-xs font-bold text-slate-900">{acct.account_email}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">{acct.account_email}</span>
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-black">
+                        <Check className="w-2.5 h-2.5" /> Connected
+                      </span>
+                    </div>
                     <div className="text-[10px] text-slate-500">{usedGb} GB / {totalGb} GB</div>
                   </div>
                 </button>
@@ -689,6 +923,7 @@ export default function StudioDriveUploadHubPage() {
         {/* Drive Folder Explorer */}
         {selectedAccountId && (
           <section className="space-y-4">
+            {/* Toolbar: Breadcrumbs | Search + Reload + Folder Grid/List Switch */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <nav className="flex items-center gap-1 flex-wrap text-xs font-bold text-slate-600">
                 {breadcrumbs.map((bc, idx) => (
@@ -726,24 +961,33 @@ export default function StudioDriveUploadHubPage() {
                 <button
                   type="button"
                   onClick={() => loadFolderContents(selectedAccountId, currentFolderId, search)}
-                  className="p-2 rounded-xl bg-white border border-[#EBE6DB] text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="p-2 rounded-xl bg-white border border-[#EBE6DB] text-slate-600 hover:bg-amber-50 cursor-pointer transition"
+                  title="Reload folder & recalculate stats"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loadingItems ? 'animate-spin' : ''}`} />
                 </button>
-                <div className="inline-flex bg-white border border-[#EBE6DB] rounded-xl p-0.5">
+                <div className="inline-flex bg-white border border-[#EBE6DB] rounded-xl p-0.5 shadow-2xs">
                   <button
                     type="button"
                     onClick={() => setViewMode('grid')}
-                    className={`p-1.5 rounded-lg cursor-pointer ${viewMode === 'grid' ? 'bg-amber-100 text-amber-800' : 'text-slate-500'}`}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                      viewMode === 'grid' ? 'bg-amber-100 text-amber-800' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                    title="Folder / Grid View"
                   >
-                    <Grid className="w-3.5 h-3.5" />
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Grid</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('list')}
-                    className={`p-1.5 rounded-lg cursor-pointer ${viewMode === 'list' ? 'bg-amber-100 text-amber-800' : 'text-slate-500'}`}
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                      viewMode === 'list' ? 'bg-amber-100 text-amber-800' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                    title="List View"
                   >
                     <List className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">List</span>
                   </button>
                 </div>
               </div>
@@ -752,83 +996,148 @@ export default function StudioDriveUploadHubPage() {
             {loadingItems ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                 {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="h-20 rounded-2xl bg-white border border-[#EBE6DB] animate-pulse" />
+                  <div key={i} className="h-24 rounded-2xl bg-white border border-[#EBE6DB] animate-pulse" />
                 ))}
               </div>
             ) : folders.length === 0 && files.length === 0 ? (
               <div className="bg-white border-2 border-dashed border-[#E2DAC8] rounded-3xl p-10 text-center">
-                <Folder className="w-10 h-10 text-amber-400 mx-auto mb-2" />
-                <div className="text-sm font-black text-slate-900">No folders created here yet</div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Create a new folder or use <strong>Pick Folder</strong> to select an existing Google Drive folder and generate a freelancer upload link.
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto mb-3">
+                  <FolderOpen className="w-6 h-6 text-amber-600" />
+                </div>
+                <div className="text-sm font-black text-slate-900">
+                  {currentFolderId === 'root'
+                    ? 'Select Existing Folders from Google Drive'
+                    : 'This folder is empty'}
+                </div>
+                <p className="text-xs text-slate-500 mt-1.5 max-w-md mx-auto">
+                  {currentFolderId === 'root'
+                    ? 'For security (no Google "unsafe" warning), newly connected accounts only show folders you pick or create in StudioCore. Click below to pick one or multiple existing folders — they will stay saved in My Drive permanently!'
+                    : 'Upload files directly or create a subfolder inside here.'}
                 </p>
-                <div className="flex items-center justify-center gap-2 mt-4">
+                <div className="flex items-center justify-center gap-2 mt-4 flex-wrap">
+                  {currentFolderId === 'root' && (
+                    <button
+                      type="button"
+                      onClick={handleOpenPicker}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer shadow-sm"
+                    >
+                      <GoogleDriveLogo className="w-4 h-4 bg-white rounded-sm p-0.5" />
+                      Add Folders from Google Drive
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setShowNewFolder(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold cursor-pointer"
                   >
-                    <FolderPlus className="w-4 h-4" /> New Folder
+                    <FolderPlus className="w-4 h-4 text-amber-600" /> New Folder
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenPicker}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-[#EBE6DB] text-slate-800 text-xs font-bold cursor-pointer"
-                  >
-                    <FolderOpen className="w-4 h-4 text-amber-600" /> Pick Folder
-                  </button>
+                  {currentFolderId !== 'root' && (
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer"
+                    >
+                      <UploadCloud className="w-4 h-4" /> Upload Files
+                    </button>
+                  )}
                 </div>
               </div>
-            ) : (
+            ) : viewMode === 'grid' ? (
               <div className="space-y-6">
+                {/* Folders Grid with Real-time Stats */}
                 {folders.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                    {folders.map((folder) => (
-                      <div
-                        key={folder.id}
-                        className="group bg-white hover:bg-[#FFFDF8] border border-[#EBE6DB] hover:border-amber-300 rounded-2xl p-3.5 flex items-center gap-3 transition shadow-2xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => navigateFolder(folder)}
-                          className="flex items-center gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                  <div>
+                    <div className="flex items-center justify-between mb-2.5">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+                        Folders ({folders.length})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                      {folders.map((folder) => (
+                        <div
+                          key={folder.id}
+                          className="group bg-white hover:bg-[#FFFDF8] border border-[#EBE6DB] hover:border-amber-300 rounded-2xl p-3.5 flex flex-col gap-2.5 transition shadow-2xs"
                         >
-                          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center shrink-0">
-                            <Folder className="w-5 h-5 text-amber-600 fill-amber-100" />
+                          <div className="flex items-start gap-3">
+                            <button
+                              type="button"
+                              onClick={() => navigateFolder(folder)}
+                              className="flex items-start gap-3 flex-1 min-w-0 text-left cursor-pointer"
+                            >
+                              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center shrink-0">
+                                <Folder className="w-5 h-5 text-amber-600 fill-amber-100" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-bold text-slate-900 truncate" title={folder.name}>
+                                  {folder.name}
+                                </div>
+                                <div className="mt-1">{renderFolderStatsLine(folder.id)}</div>
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setShareModalTarget({ id: folder.id, name: folder.name })}
+                                className="p-2 rounded-xl bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200/80 transition cursor-pointer"
+                                title="Share Upload Link"
+                              >
+                                <Share2 className="w-3.5 h-3.5" />
+                              </button>
+                              {folder.isPinned && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUnpinFolder(folder.id)}
+                                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                  title="Unpin from view"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-900 truncate">{folder.name}</div>
-                            <div className="text-[10px] text-slate-400">Click to open</div>
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShareModalTarget({ id: folder.id, name: folder.name })}
-                          className="p-2 rounded-xl bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200/80 transition cursor-pointer shrink-0"
-                          title="Generate Upload / Share Link"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 
+                {/* Files Grid with Preview */}
                 {files.length > 0 && (
-                  viewMode === 'grid' ? (
+                  <div>
+                    <div className="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2.5">
+                      Files ({files.length})
+                    </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                      {files.map((file) => (
-                        <div key={file.id} className="bg-white border border-[#EBE6DB] rounded-2xl overflow-hidden shadow-2xs">
-                          <div className="aspect-[4/3] bg-[#F5F1E8] flex items-center justify-center overflow-hidden">
+                      {files.map((file, idx) => (
+                        <div
+                          key={file.id}
+                          className="group bg-white border border-[#EBE6DB] hover:border-amber-300 rounded-2xl overflow-hidden shadow-2xs transition flex flex-col"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setPreviewIndex(idx)}
+                            className="relative aspect-[4/3] bg-[#F5F1E8] flex items-center justify-center overflow-hidden cursor-pointer w-full"
+                          >
                             {file.thumbnailLink ? (
-                              <img src={file.thumbnailLink} alt={file.name} loading="lazy" className="w-full h-full object-cover" />
+                              <img src={file.thumbnailLink} alt={file.name} loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition duration-300" />
                             ) : (
                               renderFileIcon(file.mimeType)
                             )}
-                          </div>
+                            {file.isVideo && (
+                              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-slate-900/75 text-white text-[10px] font-bold flex items-center gap-1">
+                                <Film className="w-3 h-3" /> Video
+                              </span>
+                            )}
+                            <span className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/20 transition flex items-center justify-center">
+                              <span className="opacity-0 group-hover:opacity-100 transition bg-white/95 rounded-full p-2 shadow-sm">
+                                <Eye className="w-4 h-4 text-slate-800" />
+                              </span>
+                            </span>
+                          </button>
                           <div className="p-2.5 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <div className="text-[11px] font-bold text-slate-800 truncate">{file.name}</div>
+                              <div className="text-[11px] font-bold text-slate-800 truncate" title={file.name}>{file.name}</div>
                               <div className="text-[10px] text-slate-400">{formatBytesCompact(file.sizeBytes)}</div>
                             </div>
                             {file.webViewLink && (
@@ -840,23 +1149,112 @@ export default function StudioDriveUploadHubPage() {
                         </div>
                       ))}
                     </div>
-                  ) : (
-                    <div className="bg-white border border-[#EBE6DB] rounded-2xl divide-y divide-[#F0ECE2] overflow-hidden">
-                      {files.map((file) => (
-                        <div key={file.id} className="px-4 py-2.5 flex items-center gap-3">
-                          {renderFileIcon(file.mimeType, 'w-4 h-4')}
-                          <div className="flex-1 min-w-0 text-xs font-bold text-slate-900 truncate">{file.name}</div>
-                          <div className="text-[11px] text-slate-400">{formatBytesCompact(file.sizeBytes)}</div>
-                          {file.webViewLink && (
-                            <a href={file.webViewLink} target="_blank" rel="noreferrer" className="p-1.5 rounded-lg hover:bg-amber-50 text-slate-500">
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )
+                  </div>
                 )}
+              </div>
+            ) : (
+              /* Google Drive List View Table */
+              <div className="bg-white border border-[#EBE6DB] rounded-2xl overflow-hidden shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#FCFBF8] border-b border-[#F0ECE2] text-[10px] font-black uppercase tracking-wider text-slate-400">
+                        <th className="py-2.5 px-4">Name</th>
+                        <th className="py-2.5 px-3 hidden sm:table-cell">Subfolders</th>
+                        <th className="py-2.5 px-3 hidden sm:table-cell">Files</th>
+                        <th className="py-2.5 px-3">Size</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#F0ECE2]">
+                      {folders.map((folder) => {
+                        const st = folderStatsMap[folder.id];
+                        return (
+                          <tr key={folder.id} className="hover:bg-[#FCFBF8] transition">
+                            <td className="py-2.5 px-4">
+                              <button
+                                type="button"
+                                onClick={() => navigateFolder(folder)}
+                                className="flex items-center gap-2.5 text-left cursor-pointer group"
+                              >
+                                <Folder className="w-4 h-4 text-amber-600 fill-amber-100 shrink-0" />
+                                <span className="text-xs font-bold text-slate-900 group-hover:text-amber-700 truncate max-w-[260px]">
+                                  {folder.name}
+                                </span>
+                              </button>
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-slate-600 hidden sm:table-cell">
+                              {!st || st.loading ? <Loader2 className="w-3 h-3 animate-spin text-amber-500" /> : (st.totalFolders ?? '—')}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-slate-600 hidden sm:table-cell">
+                              {!st || st.loading ? <Loader2 className="w-3 h-3 animate-spin text-amber-500" /> : (st.totalFiles ?? '—')}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs font-semibold text-slate-700">
+                              {!st || st.loading ? <Loader2 className="w-3 h-3 animate-spin text-amber-500" /> : (st.totalSizeFormatted || '0 MB')}
+                            </td>
+                            <td className="py-2.5 px-4 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setShareModalTarget({ id: folder.id, name: folder.name })}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-600 text-amber-700 hover:text-white border border-amber-200/80 text-[10px] font-bold transition cursor-pointer"
+                                >
+                                  <Share2 className="w-3 h-3" /> Share
+                                </button>
+                                {folder.isPinned && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUnpinFolder(folder.id)}
+                                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                    title="Unpin"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {files.map((file, idx) => (
+                        <tr key={file.id} className="hover:bg-[#FCFBF8] transition">
+                          <td className="py-2.5 px-4">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewIndex(idx)}
+                              className="flex items-center gap-2.5 text-left cursor-pointer group"
+                            >
+                              {renderFileIcon(file.mimeType, 'w-4 h-4')}
+                              <span className="text-xs font-medium text-slate-800 group-hover:text-amber-700 truncate max-w-[260px]">
+                                {file.name}
+                              </span>
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-slate-400 hidden sm:table-cell">—</td>
+                          <td className="py-2.5 px-3 text-xs text-slate-400 hidden sm:table-cell">1</td>
+                          <td className="py-2.5 px-3 text-xs text-slate-600">{formatBytesCompact(file.sizeBytes)}</td>
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewIndex(idx)}
+                                className="p-1.5 rounded-lg hover:bg-amber-50 text-slate-500 hover:text-amber-700 cursor-pointer"
+                                title="Preview"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              {file.webViewLink && (
+                                <a href={file.webViewLink} target="_blank" rel="noreferrer" className="p-1.5 rounded-lg hover:bg-amber-50 text-slate-500">
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </section>
@@ -979,6 +1377,60 @@ export default function StudioDriveUploadHubPage() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* In-Page Preview Lightbox */}
+      {activePreviewFile && (
+        <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex flex-col">
+          <div className="flex items-center justify-between px-4 sm:px-6 py-3 text-white border-b border-white/10">
+            <div className="min-w-0">
+              <div className="text-sm font-bold truncate">{activePreviewFile.name}</div>
+              <div className="text-[11px] text-white/60">{formatBytesCompact(activePreviewFile.sizeBytes)}</div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {activePreviewFile.webViewLink && (
+                <a
+                  href={activePreviewFile.webViewLink}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Open in Drive
+                </a>
+              )}
+              <button type="button" onClick={() => setPreviewIndex(null)} className="p-2 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1 relative flex items-center justify-center p-4 overflow-hidden">
+            {files.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setPreviewIndex((i) => (i === null ? null : (i - 1 + files.length) % files.length))}
+                className="absolute left-3 sm:left-5 z-10 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
+            <iframe
+              src={activePreviewFile.previewUrl || `https://drive.google.com/file/d/${activePreviewFile.id}/preview`}
+              title={activePreviewFile.name}
+              allow="autoplay; fullscreen"
+              className="w-full max-w-5xl h-[80vh] rounded-2xl bg-black border border-white/10"
+            />
+            {files.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setPreviewIndex((i) => (i === null ? null : (i + 1) % files.length))}
+                className="absolute right-3 sm:right-5 z-10 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -112,3 +112,56 @@ export async function openGoogleDriveFolderPicker(accountId: string): Promise<Pi
     picker.setVisible(true);
   });
 }
+
+/**
+ * Multi-select variant of Google Drive Folder Picker so studio owners can
+ * grant StudioCore `drive.file` access to multiple existing folders at once.
+ */
+export async function openGoogleDriveFolderMultiPicker(accountId: string): Promise<PickedDriveFolder[]> {
+  const cfgRes = await fetch(`/api/storage/google/picker-config?account_id=${encodeURIComponent(accountId)}`);
+  const cfg = await cfgRes.json();
+
+  if (!cfgRes.ok || !cfg.success) {
+    throw new Error(cfg.error || 'Could not initialize Google Drive Picker.');
+  }
+
+  await loadGoogleApiScript();
+
+  const google = window.google;
+  if (!google?.picker) {
+    throw new Error('Google Picker is unavailable. Please disable ad blockers or try again.');
+  }
+
+  return new Promise<PickedDriveFolder[]>((resolve) => {
+    const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
+      .setIncludeFolders(true)
+      .setSelectFolderEnabled(true)
+      .setMimeTypes('application/vnd.google-apps.folder');
+
+    const builder = new google.picker.PickerBuilder()
+      .setOAuthToken(cfg.accessToken)
+      .setDeveloperKey(cfg.apiKey)
+      .addView(view)
+      .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+      .setTitle('Select Folders from Google Drive (Multi-select)')
+      .setCallback((data: any) => {
+        if (data.action === google.picker.Action.PICKED && Array.isArray(data.docs) && data.docs.length > 0) {
+          resolve(
+            data.docs.map((doc: any) => ({
+              id: doc.id,
+              name: doc.name || 'Selected Folder',
+            }))
+          );
+        } else if (data.action === google.picker.Action.CANCEL) {
+          resolve([]);
+        }
+      });
+
+    if (cfg.appId) {
+      builder.setAppId(String(cfg.appId));
+    }
+
+    const picker = builder.build();
+    picker.setVisible(true);
+  });
+}

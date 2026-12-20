@@ -279,15 +279,15 @@ export async function GET(req: NextRequest) {
 <html>
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="refresh" content="2;url=${targetRedirectUrl}" />
+  <meta http-equiv="refresh" content="1;url=${targetRedirectUrl}" />
   <title>Google Drive Connected</title>
 </head>
-<body style="font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #faf9f6; color: #1e293b;">
-  <div style="text-align: center; padding: 28px; background: white; border-radius: 20px; border: 1px solid #e2e8f0; box-shadow: 0 4px 16px rgba(0,0,0,0.06); max-width: 400px;">
-    <div style="font-size: 36px; margin-bottom: 12px;">🎉</div>
+<body style="font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #faf8f3; color: #1e293b;">
+  <div style="text-align: center; padding: 28px; background: white; border-radius: 20px; border: 1px solid #ebe6db; box-shadow: 0 4px 16px rgba(0,0,0,0.06); max-width: 400px;">
+    <div style="width: 48px; height: 48px; border-radius: 9999px; background: #ecfdf5; border: 1px solid #a7f3d0; display: flex; align-items: center; justify-content: center; margin: 0 auto 12px; color: #059669; font-size: 24px; font-weight: 900;">✓</div>
     <h2 style="font-size: 18px; margin: 0 0 8px; font-weight: 800; color: #0f172a;">Connected to Google Drive!</h2>
     <p style="font-size: 13px; color: #64748b; margin: 0 0 16px; font-weight: 600;">${email}</p>
-    <p style="font-size: 12px; color: #94a3b8; margin: 0;">Returning to Studio Storage Hub...</p>
+    <p style="font-size: 12px; color: #94a3b8; margin: 0;">Returning to StudioCore...</p>
   </div>
   <script>
     if (window.opener) {
