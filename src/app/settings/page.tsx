@@ -62,6 +62,7 @@ import {
 import CrewRolesSettings from '@/app/workspace/settings/components/CrewRolesSettings';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
 import PostProductionSettingsTab from '@/app/workspace/settings/components/PostProductionSettingsTab';
+import LoginActivitySettingsTab from '@/app/workspace/settings/components/LoginActivitySettingsTab';
 import StudioAiTrainingSettings from '@/app/workspace/settings/components/StudioAiTrainingSettings';
 import SubscriptionManagementCard from '@/components/billing/SubscriptionManagementCard';
 
@@ -139,7 +140,7 @@ const DRIVE_TYPES = [
   { id: 'OTHER', label: 'Other / Pen Drive', desc: 'Portable Transfer Media', badge: 'Media' },
 ];
 
-type SettingsTab = 'profile' | 'leads' | 'functions' | 'crew_roles' | 'team_partners' | 'post_production' | 'quotations' | 'storage' | 'finance' | 'billing';
+type SettingsTab = 'profile' | 'leads' | 'functions' | 'crew_roles' | 'team_partners' | 'post_production' | 'quotations' | 'storage' | 'finance' | 'billing' | 'login_activity';
 type QuoteSubTab = 'deliverables' | 'special_addons' | 'paid_addons' | 'default_functions' | 'payment_steps' | 'theme_terms' | 'ai_training';
 
 interface DropdownItem {
@@ -332,6 +333,12 @@ const SETTINGS_NAV_ITEMS: {
     title: 'Subscription & Cloud Plans',
     subtitle: 'Manage active plan, B2 storage quota, crew seats, and tax invoices.',
     icon: Sparkles,
+  },
+  {
+    id: 'login_activity',
+    title: 'Login Activity',
+    subtitle: 'View logged-in devices (Chrome, Android, iPhone) and log out remotely.',
+    icon: ShieldCheck,
   },
 ];
 
@@ -5267,6 +5274,16 @@ export default function SettingsPage() {
               <SubscriptionManagementCard
                 userId={userId || undefined}
                 workspaceId={effectiveWsId || undefined}
+              />
+            )}
+
+            {/* 5. LOGIN ACTIVITY & ACTIVE DEVICES */}
+            {activeTab === 'login_activity' && (
+              <LoginActivitySettingsTab
+                onShowToast={(msg) => {
+                  setSaveToast(msg);
+                  setTimeout(() => setSaveToast(null), 3000);
+                }}
               />
             )}
               </div>

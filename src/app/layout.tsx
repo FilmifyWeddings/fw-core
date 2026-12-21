@@ -4,6 +4,7 @@ import { SidebarLayout } from "@/components/sidebar-layout";
 import { Suspense } from "react";
 import { VersionGuard } from "@/components/VersionGuard";
 import { AuthRedirectGuard } from "@/components/AuthRedirectGuard";
+import { LoginSessionTracker } from "@/components/settings/LoginSessionTracker";
 import { WorkspaceProvider } from "@/lib/context/BhamstraContext";
 import { QueryProvider } from "@/providers/QueryProvider";
 import { WorkspaceDataProvider } from "@/context/WorkspaceDataContext";
@@ -257,6 +258,7 @@ export default function RootLayout({
           <RouteProgressBar />
         </Suspense>
         <AuthRedirectGuard />
+        <LoginSessionTracker />
         <QueryProvider>
         <WorkspaceProvider>
           <WorkspaceDataProvider>
