@@ -327,8 +327,9 @@ export default function ClientsPage() {
 
       // 1. Fetch authoritative workspace clients from enterprise API route (bypasses RLS for invited members)
       try {
-        const res = await fetch(`/api/workspace/clients?workspace_id=${encodeURIComponent(wsIdToFetch)}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        const res = await fetch(`/api/workspace/clients?workspace_id=${encodeURIComponent(wsIdToFetch)}&fresh=1`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          cache: 'no-store',
         });
         if (res.ok) {
           const json = await res.json();
@@ -2448,13 +2449,17 @@ export default function ClientsPage() {
                     ...oldExt,
                     project_manager_id: memberId || '',
                     project_manager_name: memberName || '',
+                    project_manager_email: memberId ? (oldExt.project_manager_email || '') : '',
+                    project_manager_phone: memberId ? (oldExt.project_manager_phone || '') : '',
                   };
                   const updatedNotes = serializeClientExtended(updatedExt);
                   return {
                     ...c,
-                    project_manager_id: memberId,
-                    project_manager_name: memberName,
-                    handled_by: memberName,
+                    project_manager_id: memberId || null,
+                    project_manager_name: memberName || null,
+                    project_manager_email: memberId ? c.project_manager_email : null,
+                    project_manager_phone: memberId ? c.project_manager_phone : null,
+                    handled_by: memberName || null,
                     notes: updatedNotes
                   };
                 }

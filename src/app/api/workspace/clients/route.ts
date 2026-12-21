@@ -157,12 +157,12 @@ export async function GET(req: NextRequest) {
       }
       const existing = existingKey ? memberMap.get(existingKey) : null;
       const resolvedAvatar = portalPic || m.avatar_url || existing?.avatar_url || '';
-      const resolvedPrimaryType = m.primary_type || existing?.primary_type || 'FREELANCER';
+      const resolvedPrimaryType = existing?.primary_type || m.primary_type || 'FREELANCER';
       const resolvedTypes =
-        Array.isArray(m.member_types) && m.member_types.length > 0
-          ? m.member_types
-          : Array.isArray(existing?.member_types) && existing.member_types.length > 0
-            ? existing.member_types
+        Array.isArray(existing?.member_types) && existing.member_types.length > 0
+          ? existing.member_types
+          : Array.isArray(m.member_types) && m.member_types.length > 0
+            ? m.member_types
             : [resolvedPrimaryType];
 
       memberMap.set(existingKey || m.id, {
@@ -240,7 +240,7 @@ export async function GET(req: NextRequest) {
       teamMembers: mappedTeamMembers,
     };
       },
-      { freshMs: 12_000, staleMs: 120_000, bypass }
+      { freshMs: 3_000, staleMs: 10_000, bypass }
     );
     return NextResponse.json(payload, {
       headers: { 'X-Cache': cacheStatus, 'Cache-Control': 'private, max-age=10, stale-while-revalidate=60' }

@@ -954,44 +954,104 @@ export default function StudioDriveUploadHubPage() {
                 </button>
               </div>
             </div>
-            <div className="divide-y divide-[#F0ECE2] max-h-56 overflow-y-auto">
-              {tasks.map((t) => {
-                const pct = t.totalBytes > 0 ? Math.min(100, Math.round((t.uploadedBytes / t.totalBytes) * 100)) : 100;
-                return (
-                  <div key={t.id} className="px-4 py-2.5 flex items-center gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex justify-between text-xs font-bold">
-                        <span className="truncate">{t.file.name}</span>
-                        <span>{pct}%</span>
+            <div className="divide-y divide-[#F0ECE2] max-h-64 overflow-y-auto">
+              {(() => {
+                // Group files belonging to the same folder (webkitRelativePath contains '/')
+                // into a single Folder operation row; loose files remain individual rows.
+                const folderGroups = new Map<string, ResumableUploadTask[]>();
+                const looseTasks: ResumableUploadTask[] = [];
+                tasks.forEach((t) => {
+                  const rel = String((t.file as any)?.webkitRelativePath || '').trim();
+                  if (rel && rel.includes('/')) {
+                    const topFolder = rel.split('/')[0].trim();
+                    if (topFolder) {
+                      const arr = folderGroups.get(topFolder) || [];
+                      arr.push(t);
+                      folderGroups.set(topFolder, arr);
+                      return;
+                    }
+                  }
+                  looseTasks.push(t);
+                });
+
+                const folderRows = Array.from(folderGroups.entries()).map(([folderName, items]) => {
+                  const totalBytes = items.reduce((s, x) => s + (x.totalBytes || 0), 0);
+                  const uploadedBytes = items.reduce((s, x) => s + (x.uploadedBytes || 0), 0);
+                  const doneCount = items.filter((x) => x.status === 'completed').length;
+                  const errCount = items.filter((x) => x.status === 'error').length;
+                  const activeSpeed = items.reduce((s, x) => s + (x.status === 'uploading' ? (x.speedBps || 0) : 0), 0);
+                  const isUploading = items.some((x) => x.status === 'uploading');
+                  const allDone = doneCount === items.length;
+                  const pct = totalBytes > 0 ? Math.min(100, Math.round((uploadedBytes / totalBytes) * 100)) : 100;
+
+                  return (
+                    <div key={`folder_op_${folderName}`} className="px-4 py-2.5 flex items-center gap-3 bg-[#FCFBF8]">
+                      <div className="w-8 h-8 rounded-xl bg-amber-100 border border-amber-200 flex items-center justify-center shrink-0">
+                        <Folder className="w-4 h-4 text-amber-700 fill-amber-200" />
                       </div>
-                      <div className="h-1.5 bg-[#F0ECE2] rounded-full overflow-hidden mt-1">
-                        <div
-                          className={`h-full rounded-full ${t.status === 'completed' ? 'bg-emerald-500' : t.status === 'error' ? 'bg-rose-500' : 'bg-amber-600'}`}
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex justify-between text-xs font-black text-slate-900">
+                          <span className="truncate">{folderName} ({doneCount}/{items.length} files)</span>
+                          <span>{pct}%</span>
+                        </div>
+                        <div className="h-1.5 bg-[#F0ECE2] rounded-full overflow-hidden mt-1">
+                          <div
+                            className={`h-full rounded-full ${allDone ? 'bg-emerald-500' : errCount > 0 && !isUploading ? 'bg-rose-500' : 'bg-amber-600'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Folder • {formatBytesCompact(uploadedBytes)} / {formatBytesCompact(totalBytes)}
+                          {isUploading && activeSpeed > 0 ? ` • ${formatSpeed(activeSpeed)} • ${formatEta(totalBytes - uploadedBytes, activeSpeed)}` : ''}
+                          {errCount > 0 ? ` • ${errCount} failed` : ''}
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-500 mt-0.5">
-                        {formatBytesCompact(t.uploadedBytes)} / {formatBytesCompact(t.totalBytes)}
-                        {t.status === 'uploading' && t.speedBps > 0 ? ` • ${formatSpeed(t.speedBps)} • ${formatEta(t.totalBytes - t.uploadedBytes, t.speedBps)}` : ''}
-                        {t.status === 'error' ? ` • ${t.error}` : ''}
-                      </div>
+                      {allDone && <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />}
+                      {errCount > 0 && !isUploading && <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />}
                     </div>
-                    {t.status === 'uploading' && (
-                      <button type="button" onClick={() => abortMapRef.current.get(t.id)?.abort()} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
-                        <Pause className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    {(t.status === 'paused' || t.status === 'error') && (
-                      <button type="button" onClick={() => startOwnerUpload(t, currentFolderId)} className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold cursor-pointer">
-                        {t.status === 'error' ? <RotateCcw className="w-3 h-3 inline mr-1" /> : <Play className="w-3 h-3 inline mr-1" />}
-                        Resume
-                      </button>
-                    )}
-                    {t.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-                    {t.status === 'error' && <AlertCircle className="w-4 h-4 text-rose-500" />}
-                  </div>
-                );
-              })}
+                  );
+                });
+
+                const fileRows = looseTasks.map((t) => {
+                  const pct = t.totalBytes > 0 ? Math.min(100, Math.round((t.uploadedBytes / t.totalBytes) * 100)) : 100;
+                  return (
+                    <div key={t.id} className="px-4 py-2.5 flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex justify-between text-xs font-bold">
+                          <span className="truncate">{t.file.name}</span>
+                          <span>{pct}%</span>
+                        </div>
+                        <div className="h-1.5 bg-[#F0ECE2] rounded-full overflow-hidden mt-1">
+                          <div
+                            className={`h-full rounded-full ${t.status === 'completed' ? 'bg-emerald-500' : t.status === 'error' ? 'bg-rose-500' : 'bg-amber-600'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          {formatBytesCompact(t.uploadedBytes)} / {formatBytesCompact(t.totalBytes)}
+                          {t.status === 'uploading' && t.speedBps > 0 ? ` • ${formatSpeed(t.speedBps)} • ${formatEta(t.totalBytes - t.uploadedBytes, t.speedBps)}` : ''}
+                          {t.status === 'error' ? ` • ${t.error}` : ''}
+                        </div>
+                      </div>
+                      {t.status === 'uploading' && (
+                        <button type="button" onClick={() => abortMapRef.current.get(t.id)?.abort()} className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                          <Pause className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {(t.status === 'paused' || t.status === 'error') && (
+                        <button type="button" onClick={() => startOwnerUpload(t, currentFolderId)} className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-bold cursor-pointer">
+                          {t.status === 'error' ? <RotateCcw className="w-3 h-3 inline mr-1" /> : <Play className="w-3 h-3 inline mr-1" />}
+                          Resume
+                        </button>
+                      )}
+                      {t.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                      {t.status === 'error' && <AlertCircle className="w-4 h-4 text-rose-500" />}
+                    </div>
+                  );
+                });
+
+                return [...folderRows, ...fileRows];
+              })()}
             </div>
           </div>
         )}

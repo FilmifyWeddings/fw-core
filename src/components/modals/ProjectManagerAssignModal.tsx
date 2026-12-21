@@ -198,28 +198,7 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
       const storedWs = typeof window !== 'undefined' ? localStorage.getItem('sc_active_workspace_id') : null;
       const workspaceId = client.workspace_id || storedWs || session?.user?.id;
 
-      // Call robust server endpoint using supabaseAdmin to guarantee persistence across all 4 modules
-      const jsonRes = await authFetchJson('/api/workspace/sync-card', {
-        method: 'POST',
-        body: JSON.stringify({
-          action: 'assign_pm',
-          clientId: client.id,
-          projectId: (client as any).project_id || client.id,
-          leadId: (client as any).lead_id,
-          clientName: client.name,
-          pmId: effectivePmId || null,
-          pmName: effectivePmName || null,
-          pmEmail: pmEmail || null,
-          pmPhone: pmPhone || null,
-          modules: targetModules,
-          workspaceId
-        })
-      });
-      if (!jsonRes.success) {
-        throw new Error(jsonRes.error || 'Failed to save Project Manager assignment');
-      }
-
-      // CRITICAL: Immediately update localStorage & sessionStorage cached clients so outside & inside cards update in 0ms!
+      // 1. Update localStorage & sessionStorage caches FIRST so any listener reads fresh state (0ms!)
       if (typeof window !== 'undefined') {
         try {
           const patchCachedList = (rawJson: string | null) => {
@@ -238,10 +217,11 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
               };
               const updatedClient = {
                 ...c,
-                project_manager_id: effectivePmId,
-                project_manager_name: effectivePmName,
-                project_manager_email: pmEmail,
-                project_manager_phone: pmPhone,
+                project_manager_id: effectivePmId || null,
+                project_manager_name: effectivePmName || null,
+                project_manager_email: pmEmail || null,
+                project_manager_phone: pmPhone || null,
+                handled_by: effectivePmName || null,
                 notes: serializeClientExtended(newExt),
               };
               try {
@@ -264,23 +244,44 @@ export const ProjectManagerAssignModal: React.FC<ProjectManagerAssignModalProps>
         } catch (_) {}
       }
 
-      // Dispatch global window events for instant sub-millisecond multi-tab sync
-      window.dispatchEvent(new CustomEvent('client_updated', { detail: { pmId: effectivePmId, pmName: effectivePmName } }));
-      window.dispatchEvent(new CustomEvent('workspace_client_updated', { detail: { clientId: client.id, pmId: effectivePmId, pmName: effectivePmName } }));
-      window.dispatchEvent(new CustomEvent('post_production_updated', { detail: { pmId: effectivePmId, pmName: effectivePmName } }));
-      window.dispatchEvent(new CustomEvent('team_events_updated', { detail: { pmId: effectivePmId, pmName: effectivePmName } }));
-
+      // 2. Apply optimistic UI state update + close modal IMMEDIATELY (0ms add/remove, no snap-back)
       onAssigned?.({
-        memberId: effectivePmId,
-        memberName: effectivePmName,
+        memberId: effectivePmId || null,
+        memberName: effectivePmName || null,
         modules: {
           clientDirectory: targetModules.clientDirectory,
           bookingsEvents: targetModules.bookingsEvents,
           postProduction: targetModules.postProduction
         }
       });
-
       onClose();
+
+      // 3. Persist server-side via supabaseAdmin AFTER optimistic UI update
+      const jsonRes = await authFetchJson('/api/workspace/sync-card', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'assign_pm',
+          clientId: client.id,
+          projectId: (client as any).project_id || client.id,
+          leadId: (client as any).lead_id,
+          clientName: client.name,
+          pmId: effectivePmId || null,
+          pmName: effectivePmName || null,
+          pmEmail: pmEmail || null,
+          pmPhone: pmPhone || null,
+          modules: targetModules,
+          workspaceId
+        })
+      });
+      if (!jsonRes.success) {
+        throw new Error(jsonRes.error || 'Failed to save Project Manager assignment');
+      }
+
+      // 4. Broadcast cross-tab events ONLY AFTER DB commit succeeds so no stale refetch overwrites UI!
+      window.dispatchEvent(new CustomEvent('client_updated', { detail: { clientId: client.id, pmId: effectivePmId || null, pmName: effectivePmName || null } }));
+      window.dispatchEvent(new CustomEvent('workspace_client_updated', { detail: { clientId: client.id, pmId: effectivePmId || null, pmName: effectivePmName || null } }));
+      window.dispatchEvent(new CustomEvent('post_production_updated', { detail: { clientId: client.id, pmId: effectivePmId || null, pmName: effectivePmName || null } }));
+      window.dispatchEvent(new CustomEvent('team_events_updated', { detail: { clientId: client.id, pmId: effectivePmId || null, pmName: effectivePmName || null } }));
     } catch (err: any) {
       console.error('[ProjectManagerAssignModal] Save error:', err);
       alert(`Failed to save Project Manager assignment: ${err.message || 'Unknown error'}`);

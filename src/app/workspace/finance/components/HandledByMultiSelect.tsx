@@ -107,24 +107,8 @@ export function extractFinanceMembers(
     const fAccessRaw = perms?.finance_access || m.finance_access;
     const fAccessStr = String(fAccessRaw || '').trim().toUpperCase();
 
-    // If explicitly negative or empty, reject (unless role === 'admin')
-    if (['NONE', 'HIDDEN', 'FALSE', 'NO_ACCESS', '0', 'NULL', 'UNDEFINED', ''].includes(fAccessStr)) {
-      if (role !== 'admin') return;
-    }
-
-    const hasFinance = [
-      'MANAGE', 'ALL_MANAGE', 'FULL_ACCESS',
-      'VIEW', 'VIEW_ONLY', 'ASSIGNED_ONLY',
-      'ASSIGNED_ONLY_VIEW', 'EDIT', 'TRUE'
-    ].includes(fAccessStr) ||
-      fAccessStr.includes('VIEW') ||
-      fAccessStr.includes('MANAGE') ||
-      fAccessStr.includes('ACCESS');
-
-    if (!hasFinance && role !== 'admin') {
-      return;
-    }
-
+    // Include ALL active workspace team members (In-House, Freelancers, and Vendors)
+    // so the Handled By dropdown always shows the full grouped team list.
     seen.add(cleanName.toLowerCase());
 
     const cleanPrimaryRole = (!isPlaceholderName(m.primary_role) ? m.primary_role : null) ||

@@ -108,22 +108,14 @@ export function isInHouseMember(m: any): boolean {
   if (primaryType === 'FREELANCER' || typesArr.includes('FREELANCER')) {
     return false;
   }
-  if (
-    primaryType === 'IN_HOUSE' || 
-    primaryType === 'INHOUSE' || 
-    primaryType === 'STAFF' || 
-    primaryType === 'ADMIN' || 
-    primaryType === 'OWNER'
-  ) {
+  // Strictly require explicit IN_HOUSE tag (or Studio Owner above) — never guess from role/payout frequency
+  if (primaryType === 'IN_HOUSE' || primaryType === 'INHOUSE' || primaryType === 'OWNER') {
     return true;
   }
-  if (typesArr.includes('IN_HOUSE') || typesArr.includes('INHOUSE') || typesArr.includes('STAFF')) {
+  if (typesArr.includes('IN_HOUSE') || typesArr.includes('INHOUSE')) {
     return true;
   }
   if (m.is_inhouse === true || m.is_in_house === true || m.isInHouse === true) {
-    return true;
-  }
-  if (m.payout_frequency === 'monthly' && primaryType !== 'FREELANCER') {
     return true;
   }
   return false;
