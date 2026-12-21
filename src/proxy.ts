@@ -405,6 +405,7 @@ export async function proxy(request: NextRequest) {
       pathname.startsWith('/g/') ||
       pathname.startsWith('/drive-upload') ||
       pathname.startsWith('/api/drive-upload') ||
+      pathname.startsWith('/api/drive-explorer') ||
       pathname.includes('.');
 
     // If visiting any public route (except /login which needs session resolution for auto-redirect), pass through!
@@ -809,6 +810,7 @@ export async function proxy(request: NextRequest) {
         pathname.startsWith('/api/fonts') ||
         pathname.startsWith('/api/gallery') ||
         pathname.startsWith('/api/drive-upload') ||
+      pathname.startsWith('/api/drive-explorer') ||
         pathname.startsWith('/api/moodboard') ||
         pathname.startsWith('/api/upload/moodboard') ||
         pathname.startsWith('/api/quotations/response') ||
