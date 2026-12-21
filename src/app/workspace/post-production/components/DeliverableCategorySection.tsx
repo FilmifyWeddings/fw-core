@@ -26,9 +26,12 @@ export interface DeliverableCommentItem {
   author_name: string;
   comment_text: string;
   created_at: string;
+  is_edited?: boolean;
   user_id?: string;
   reminder_at?: string;
   reminder_for?: string;
+  reminder_done?: boolean;
+  reminder_done_at?: string;
 }
 
 export interface PostProductionDeliverable {

@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase';
 
-export type StatusCategoryGroup = 'Photos' | 'Videos' | 'Albums';
+export type StatusCategoryGroup = 'Photos' | 'Videos' | 'Albums' | 'Printing';
 
 export interface PostProductionPresetItem {
   id?: string;
@@ -42,25 +42,30 @@ export function normalizePreset(preset: PostProductionPreset): { id?: string; ti
 
 export function normalizeStatusGroup(rawGroup?: string | null, statusName?: string | null): StatusCategoryGroup {
   const g = (rawGroup || '').trim().toLowerCase();
+  if (g === 'printing' || g === 'print' || g === 'lab') return 'Printing';
   if (g === 'videos' || g === 'video') return 'Videos';
-  if (g === 'albums' || g === 'album' || g === 'print') return 'Albums';
+  if (g === 'albums' || g === 'album') return 'Albums';
   if (g === 'photos' || g === 'photo') return 'Photos';
 
   const n = (statusName || '').toLowerCase();
-  if (/sheet|album|print|dispatch|bind|layout|proof/i.test(n)) return 'Albums';
+  if (/sent\s*for\s*print|printing|in\s*print|lab|printed|dispatch|bind/i.test(n)) return 'Printing';
+  if (/sheet|album|layout|proof/i.test(n)) return 'Albums';
   if (/footage|cut|sound|render|film|reel|sync/i.test(n)) return 'Videos';
   return 'Photos';
 }
 
 export function getOrderedStatusGroups(activeCategory?: string | null): StatusCategoryGroup[] {
   const c = (activeCategory || '').trim().toLowerCase();
+  if (c.includes('print') || c.includes('lab')) {
+    return ['Printing', 'Albums', 'Photos', 'Videos'];
+  }
   if (c.includes('video') || c.includes('film')) {
-    return ['Videos', 'Photos', 'Albums'];
+    return ['Videos', 'Photos', 'Albums', 'Printing'];
   }
-  if (c.includes('album') || c.includes('book') || c.includes('gift') || c.includes('print')) {
-    return ['Albums', 'Photos', 'Videos'];
+  if (c.includes('album') || c.includes('book') || c.includes('gift')) {
+    return ['Albums', 'Printing', 'Photos', 'Videos'];
   }
-  return ['Photos', 'Videos', 'Albums'];
+  return ['Photos', 'Videos', 'Albums', 'Printing'];
 }
 
 export const DEFAULT_POST_PRODUCTION_CATEGORIES: PostProductionCategorySetting[] = [
@@ -120,6 +125,14 @@ export const DEFAULT_POST_PRODUCTION_STATUSES: PostProductionStatusSetting[] = [
   { id: 'st_alb_print', name: 'Sent for Printing', color: '#6366f1', group: 'Albums' },
   { id: 'st_alb_dispatched', name: 'Dispatched', color: '#14b8a6', group: 'Albums' },
   { id: 'st_alb_done', name: 'Done', color: '#10b981', group: 'Albums' },
+  // Printing Statuses
+  { id: 'st_prt_pending', name: 'Pending Printing', color: '#f59e0b', group: 'Printing' },
+  { id: 'st_prt_sent', name: 'Sent to Lab', color: '#6366f1', group: 'Printing' },
+  { id: 'st_prt_progress', name: 'In Printing', color: '#0ea5e9', group: 'Printing' },
+  { id: 'st_prt_qc', name: 'Quality Check', color: '#a855f7', group: 'Printing' },
+  { id: 'st_prt_ready', name: 'Printed & Ready', color: '#14b8a6', group: 'Printing' },
+  { id: 'st_prt_dispatched', name: 'Dispatched', color: '#ec4899', group: 'Printing' },
+  { id: 'st_prt_done', name: 'Done', color: '#10b981', group: 'Printing' },
 ];
 
 export const DEFAULT_POST_PRODUCTION_SETTINGS: PostProductionSettingsData = {
@@ -146,13 +159,17 @@ export function ensureGroupedStatuses(rawStatuses?: PostProductionStatusSetting[
   // seed Videos & Albums groups non-destructively so all 3 category groups exist out of the box!
   const hasVideos = normalized.some((s) => s.group === 'Videos');
   const hasAlbums = normalized.some((s) => s.group === 'Albums');
+  const hasPrinting = normalized.some((s) => s.group === 'Printing');
 
-  const result = [...normalized];
+  const result: PostProductionStatusSetting[] = [...normalized];
   if (!hasVideos) {
     result.push(...DEFAULT_POST_PRODUCTION_STATUSES.filter((s) => s.group === 'Videos'));
   }
   if (!hasAlbums) {
     result.push(...DEFAULT_POST_PRODUCTION_STATUSES.filter((s) => s.group === 'Albums'));
+  }
+  if (!hasPrinting) {
+    result.push(...DEFAULT_POST_PRODUCTION_STATUSES.filter((s) => s.group === 'Printing'));
   }
   return result;
 }

@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   X, MessageSquare, Send, Link2, ExternalLink, 
-  Check, Copy, Trash2, Plus, Globe, Sparkles, Bell, Clock, Calendar, AlertCircle
+  Check, Copy, Trash2, Plus, Globe, Sparkles, Bell, Clock, Calendar, AlertCircle,
+  Pencil, CornerDownRight
 } from 'lucide-react';
 import { 
   PostProductionDeliverable, 
@@ -59,8 +60,12 @@ export default function DeliverableCommentDrawer({
   onUpdateDeliverable,
 }: DeliverableCommentDrawerProps) {
   const isReadOnly = propIsReadOnly !== undefined ? propIsReadOnly : isAllView;
-  // Revision Notes & Reminders only (Resource Links managed via Attach Project Review Link button)
+  // Notes & Comments + Reminders
   const [activeTab, setActiveTab] = useState<'comments' | 'links'>('comments');
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editCommentText, setEditCommentText] = useState('');
+  const [replyingToId, setReplyingToId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
 
   // Background audit logger for post-production comments and links
   const logAudit = async (actionType: string, title: string, details?: string) => {
@@ -289,6 +294,120 @@ export default function DeliverableCommentDrawer({
     logAudit('comment_deleted', `Deleted note from "${deliverable.title}"`, targetComment?.comment_text);
   };
 
+  const handleToggleCommentDone = async (commentId: string) => {
+    if (!deliverable) return;
+    const target = comments.find((c) => c.id === commentId);
+    if (!target) return;
+    const nextDone = !Boolean(target.reminder_done);
+    const nowIso = new Date().toISOString();
+
+    const updatedComments = comments.map((c) =>
+      c.id === commentId
+        ? { ...c, reminder_done: nextDone, reminder_done_at: nextDone ? nowIso : undefined }
+        : c
+    );
+    setComments(updatedComments);
+
+    if (onUpdateDeliverable) {
+      onUpdateDeliverable(deliverable.id, {
+        comments: updatedComments,
+        comments_count: updatedComments.length,
+      });
+    }
+
+    if (target.reminder_at) {
+      try {
+        await supabase
+          .from('post_production_reminders')
+          .update({ status: nextDone ? 'completed' : 'pending' })
+          .eq('deliverable_id', deliverable.id)
+          .eq('reminder_at', target.reminder_at);
+      } catch (_) {}
+    }
+
+    logAudit(
+      nextDone ? 'comment_completed' : 'comment_reopened',
+      `${nextDone ? 'Marked done' : 'Reopened'} note on "${deliverable.title}"`,
+      target.comment_text
+    );
+  };
+
+  const handleSaveEditComment = async (commentId: string) => {
+    if (!deliverable) return;
+    const clean = editCommentText.trim();
+    if (!clean) return;
+    const nowIso = new Date().toISOString();
+    const updatedComments = comments.map((c) =>
+      c.id === commentId
+        ? { ...c, comment_text: clean, created_at: nowIso, is_edited: true }
+        : c
+    );
+    setComments(updatedComments);
+    setEditingCommentId(null);
+    setEditCommentText('');
+
+    if (onUpdateDeliverable) {
+      onUpdateDeliverable(deliverable.id, {
+        comments: updatedComments,
+        comments_count: updatedComments.length,
+      });
+    }
+    try {
+      await supabase
+        .from('post_production_comments')
+        .update({ comment_text: clean, created_at: nowIso })
+        .eq('id', commentId);
+    } catch (_) {}
+    logAudit('comment_edited', `Edited note on "${deliverable.title}"`, clean);
+  };
+
+  const handleAddReply = async (parentComment: DeliverableCommentItem) => {
+    if (!deliverable) return;
+    const clean = replyText.trim();
+    if (!clean) return;
+
+    const { data: { session } } = await supabase.auth.getSession();
+    const userName = currentUser?.name || session?.user?.user_metadata?.full_name || session?.user?.email?.split('@')[0] || 'Team Member';
+    const userId = currentUser?.id || session?.user?.id;
+    const nowIso = new Date().toISOString();
+    const prefixedText = `↳ Reply to @${parentComment.author_name || 'Member'}: ${clean}`;
+
+    const replyItem: DeliverableCommentItem = {
+      id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      author_name: userName,
+      comment_text: prefixedText,
+      created_at: nowIso,
+      user_id: userId,
+    };
+
+    const parentIdx = comments.findIndex((c) => c.id === parentComment.id);
+    const updatedComments =
+      parentIdx >= 0
+        ? [...comments.slice(0, parentIdx + 1), replyItem, ...comments.slice(parentIdx + 1)]
+        : [...comments, replyItem];
+
+    setComments(updatedComments);
+    setReplyingToId(null);
+    setReplyText('');
+
+    if (onUpdateDeliverable) {
+      onUpdateDeliverable(deliverable.id, {
+        comments: updatedComments,
+        comments_count: updatedComments.length,
+      });
+    }
+    if (onCommentCountChange) {
+      onCommentCountChange(deliverable.id, updatedComments.length);
+    }
+    addDeliverableComment({
+      deliverableId: deliverable.id,
+      authorName: userName,
+      commentText: prefixedText,
+      userId,
+    }).catch(() => {});
+    logAudit('comment_replied', `Replied to note on "${deliverable.title}"`, prefixedText);
+  };
+
   // ─────────────────────────────────────────────────────────────
   // RESOURCE & DRIVE LINKS HANDLERS
   // ─────────────────────────────────────────────────────────────
@@ -420,27 +539,27 @@ export default function DeliverableCommentDrawer({
               </button>
             </div>
 
-            {/* Notes & Revisions Header Pill (Links managed separately from Attach Review Link dock) */}
+            {/* Notes & Comments Header Pill */}
             <div className="flex items-center gap-2 mt-3 px-3 py-1.5 bg-[#F4EFEA] dark:bg-stone-900/90 rounded-xl border border-[#E8E2D8] dark:border-stone-800">
               <MessageSquare className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span className="text-xs font-bold text-slate-900 dark:text-stone-100">Revision Notes</span>
+              <span className="text-xs font-bold text-slate-900 dark:text-stone-100">Notes &amp; Comments</span>
               <span className="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
                 {comments.length}
               </span>
             </div>
           </div>
 
-          {/* Tab Body (Revision Notes & Scheduled Reminders only) */}
+          {/* Tab Body (Notes, Comments & Scheduled Reminders) */}
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
             {true && (
               <div className="space-y-4">
                 <div>
                   <h4 className="text-xs font-black uppercase tracking-wider text-slate-800 dark:text-stone-200 flex items-center gap-1.5">
                     <MessageSquare className="w-3.5 h-3.5 text-amber-600" />
-                    Deliverable Revisions &amp; Reminders
+                    Deliverables Notes &amp; Reminders
                   </h4>
                   <p className="text-[11px] text-slate-400 dark:text-stone-400 mt-0.5">
-                    Logged client change requests, editor notes, and scheduled alert reminders.
+                    Add notes, comments, replies, and scheduled reminders for this deliverable.
                   </p>
                 </div>
 
@@ -451,48 +570,107 @@ export default function DeliverableCommentDrawer({
                       <MessageSquare className="w-5 h-5" />
                     </div>
                     <p className="text-xs font-bold text-slate-600 dark:text-stone-400">
-                      No revision notes or reminders yet
+                      No notes or comments yet
                     </p>
                     <p className="text-[11px] text-slate-400 dark:text-stone-500 max-w-xs mx-auto">
-                      Log client review comments, timestamped instructions, or schedule a reminder for your editor below.
+                      Add editor notes, client feedback, or schedule a reminder below.
                     </p>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {comments.map((cm) => (
+                    {comments.map((cm) => {
+                      const canEditOrDelete = canManage || (!isReadOnly && isAssignedView && (
+                        (currentUser?.id && cm.user_id === currentUser.id) ||
+                        (currentUser?.name && cm.author_name?.toLowerCase().trim() === currentUser.name.toLowerCase().trim())
+                      ));
+                      const isEditing = editingCommentId === cm.id;
+                      const isReplying = replyingToId === cm.id;
+                      const isReplyMsg = String(cm.comment_text || '').startsWith('↳ Reply to @');
+                      const isDone = Boolean(cm.reminder_done);
+
+                      return (
                       <div
                         key={cm.id}
-                        className="p-3 bg-white dark:bg-stone-900 rounded-xl border border-[#EAE5DA] dark:border-stone-800/80 shadow-2xs space-y-2 group"
+                        className={`p-3 rounded-xl border shadow-2xs space-y-2 group transition-colors ${
+                          isDone
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/25 border-emerald-300 dark:border-emerald-800/80'
+                            : 'bg-white dark:bg-stone-900 border-[#EAE5DA] dark:border-stone-800/80'
+                        } ${isReplyMsg ? 'ml-5 border-l-2 border-l-amber-400' : ''}`}
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div className="w-6 h-6 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 font-black text-[10px] flex items-center justify-center border border-amber-300/60">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => !isReadOnly && handleToggleCommentDone(cm.id)}
+                              disabled={isReadOnly}
+                              title={isDone ? 'Completed — click to reopen' : 'Mark as done'}
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-all ${
+                                isDone
+                                  ? 'bg-emerald-500 border-emerald-600 text-white shadow-2xs'
+                                  : 'bg-white dark:bg-stone-800 border-slate-300 dark:border-stone-600 text-transparent hover:border-emerald-500 hover:text-emerald-500'
+                              } ${isReadOnly ? 'cursor-default' : 'cursor-pointer'}`}
+                            >
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </button>
+                            <div className={`w-6 h-6 rounded-full font-black text-[10px] flex items-center justify-center border shrink-0 ${
+                              isDone
+                                ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border-emerald-300/70'
+                                : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border-amber-300/60'
+                            }`}>
                               {(cm.author_name || 'U').slice(0, 2).toUpperCase()}
                             </div>
-                            <div>
-                              <span className="text-xs font-black text-slate-900 dark:text-stone-100 block">
-                                {cm.author_name || 'Team Member'}
+                            <span className="text-xs font-black text-slate-900 dark:text-stone-100 truncate">
+                              {cm.author_name || 'Team Member'}
+                            </span>
+                            {isDone && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-300/70 dark:border-emerald-700 text-[9px] font-black uppercase tracking-wider shrink-0">
+                                Done
                               </span>
-                            </div>
+                            )}
                           </div>
 
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-slate-400 font-medium">
-                              {new Date(cm.created_at).toLocaleDateString('en-GB', {
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[10px] text-slate-400 font-medium whitespace-nowrap">
+                              {new Date(cm.created_at).toLocaleString('en-IN', {
                                 day: 'numeric',
                                 month: 'short',
-                                hour: '2-digit',
+                                hour: 'numeric',
                                 minute: '2-digit',
+                                hour12: true,
                               })}
+                              {(cm as any).is_edited ? ' (edited)' : ''}
                             </span>
-                            {(canManage || (!isReadOnly && isAssignedView && (
-                              (currentUser?.id && cm.user_id === currentUser.id) ||
-                              (currentUser?.name && cm.author_name?.toLowerCase().trim() === currentUser.name.toLowerCase().trim())
-                            ))) && (
+                            {!isReadOnly && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplyingToId(isReplying ? null : cm.id);
+                                  setReplyText('');
+                                }}
+                                className="text-slate-400 hover:text-amber-700 transition cursor-pointer p-0.5"
+                                title="Reply to note"
+                              >
+                                <CornerDownRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canEditOrDelete && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCommentId(cm.id);
+                                  setEditCommentText(cm.comment_text || '');
+                                }}
+                                className="text-slate-400 hover:text-amber-700 transition cursor-pointer p-0.5"
+                                title="Edit note"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            )}
+                            {canEditOrDelete && (
                               <button
                                 type="button"
                                 onClick={() => handleDeleteComment(cm.id)}
-                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-rose-600 transition cursor-pointer p-0.5"
+                                className="text-slate-400 hover:text-rose-600 transition cursor-pointer p-0.5"
                                 title="Delete note"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -501,32 +679,109 @@ export default function DeliverableCommentDrawer({
                           </div>
                         </div>
 
-                        {/* Comment Text */}
-                        <p className="text-xs text-slate-700 dark:text-stone-300 whitespace-pre-wrap pl-8 leading-relaxed">
-                          {cm.comment_text}
-                        </p>
+                        {/* Comment Text or Inline Edit Box */}
+                        {isEditing ? (
+                          <div className="pl-8 space-y-1.5">
+                            <textarea
+                              rows={2}
+                              autoFocus
+                              value={editCommentText}
+                              onChange={(e) => setEditCommentText(e.target.value)}
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-[#FAF8F4] border border-amber-300 text-xs text-slate-900 focus:outline-none focus:border-amber-500"
+                            />
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingCommentId(null);
+                                  setEditCommentText('');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-600 text-[10px] font-bold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEditComment(cm.id)}
+                                disabled={!editCommentText.trim()}
+                                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10px] font-black cursor-pointer"
+                              >
+                                Save Edit
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-700 dark:text-stone-300 whitespace-pre-wrap pl-8 leading-relaxed">
+                            {cm.comment_text}
+                          </p>
+                        )}
+
+                        {/* Inline Reply Input */}
+                        {isReplying && (
+                          <div className="pl-8 pt-1 flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={replyText}
+                              onChange={(e) => setReplyText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddReply(cm);
+                                }
+                                if (e.key === 'Escape') {
+                                  setReplyingToId(null);
+                                  setReplyText('');
+                                }
+                              }}
+                              placeholder={`Reply to ${cm.author_name || 'member'}...`}
+                              className="flex-1 px-2.5 py-1 rounded-lg bg-[#FAF8F4] border border-amber-300 text-xs text-slate-900 focus:outline-none focus:border-amber-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleAddReply(cm)}
+                              disabled={!replyText.trim()}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10px] font-black cursor-pointer"
+                            >
+                              Reply
+                            </button>
+                          </div>
+                        )}
 
                         {/* Scheduled Reminder Badge (if set) */}
                         {cm.reminder_at && (
-                          <div className="ml-8 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-800 text-[10px] font-black text-amber-900 dark:text-amber-200">
-                            <Bell className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <div className={`ml-8 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] font-black transition-colors ${
+                            isDone
+                              ? 'bg-emerald-100/80 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                              : 'bg-amber-50 dark:bg-amber-950/50 border-amber-300/80 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                          }`}>
+                            {isDone ? (
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0 stroke-[3]" />
+                            ) : (
+                              <Bell className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                            )}
                             <span>
-                              Reminder Scheduled: {new Date(cm.reminder_at).toLocaleString('en-GB', {
+                              {isDone ? 'Reminder Done: ' : 'Reminder Scheduled: '}
+                              {new Date(cm.reminder_at).toLocaleString('en-IN', {
                                 day: 'numeric',
                                 month: 'short',
-                                hour: '2-digit',
+                                hour: 'numeric',
                                 minute: '2-digit',
+                                hour12: true,
                               })}
                             </span>
                             {cm.reminder_for && (
-                              <span className="text-amber-700 dark:text-amber-400 font-bold ml-1">
+                              <span className={`font-bold ml-1 ${
+                                isDone ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
+                              }`}>
                                 • For: {cm.reminder_for}
                               </span>
                             )}
                           </div>
                         )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -817,7 +1072,7 @@ export default function DeliverableCommentDrawer({
               <form onSubmit={handleAddComment} className="flex items-end gap-1.5">
                 <textarea
                   rows={2}
-                  placeholder="Type a revision note or client feedback... (Press Enter to post)"
+                  placeholder="Type a note or comment... (Press Enter to post)"
                   value={newComment}
                   onChange={(e) => setNewComment(e.target.value)}
                   onKeyDown={(e) => {

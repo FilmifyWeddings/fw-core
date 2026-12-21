@@ -471,7 +471,7 @@ export default function SegmentContainer({
                   className="w-full py-2.5 px-4 rounded-xl bg-amber-50/80 hover:bg-amber-100 text-amber-900 border border-amber-300/60 dark:bg-amber-950/30 dark:border-amber-800/40 dark:text-amber-300 text-xs font-semibold transition-all shadow-2xs flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-                  <span>+ Add Category</span>
+                  <span>Add Category</span>
                 </button>
               )}
             </div>

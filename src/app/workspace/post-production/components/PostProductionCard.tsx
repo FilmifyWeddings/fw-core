@@ -1030,7 +1030,7 @@ export default function PostProductionCard({
             className="grid grid-cols-1 lg:grid-cols-[296px_minmax(0,1fr)] lg:items-start bg-gradient-to-b from-[#FDF9F0] via-[#FBF5E9] to-[#F7F0E2] dark:from-[#1E1B18] dark:to-[#181614] rounded-3xl"
           >
             {/* ── LEFT PANEL: STICKY WARM CHAMPAGNE PROJECT DOSSIER ── */}
-            <aside className="lg:sticky lg:top-4 lg:self-start border-b lg:border-b-0 lg:border-r border-[#EAE2D3] dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-5 rounded-t-3xl lg:rounded-tr-none lg:rounded-l-3xl">
+            <aside className="lg:sticky lg:top-[104px] lg:self-start border-b lg:border-b-0 lg:border-r border-[#EAE2D3] dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-5 rounded-t-3xl lg:rounded-tr-none lg:rounded-l-3xl">
               <div className="space-y-4">
                 {/* Top Status & Quick Action Bar: [History] [Delete] [Collapse] */}
                 <div className="flex items-center justify-between gap-2">

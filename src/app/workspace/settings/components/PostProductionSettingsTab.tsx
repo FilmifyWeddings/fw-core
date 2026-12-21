@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { 
-  Film, Plus, Trash2, Check, Sparkles, Camera, Video, BookOpen, 
+  Film, Plus, Trash2, Check, Sparkles, Camera, Video, BookOpen, Printer,
   Palette, Tag, AlertCircle, Save, RefreshCw, CheckCircle2, ChevronRight,
   Edit3, X
 } from 'lucide-react';
@@ -834,10 +834,10 @@ export default function PostProductionSettingsTab({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <label className="text-xs font-black text-amber-950 uppercase tracking-wider block">
-              2. Category-Grouped Workflow Statuses (Photos · Videos · Albums)
+              2. Category-Grouped Workflow Statuses (Photos · Videos · Albums · Printing)
             </label>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Customize unlimited workflow status stages for Photos, Videos, and Albums. Synced live with Post-Production cards in Supabase.
+              Customize unlimited workflow status stages for Photos, Videos, Albums, and Printing. Synced live with Post-Production cards in Supabase.
             </p>
           </div>
 
@@ -860,7 +860,7 @@ export default function PostProductionSettingsTab({
 
         {/* Status Category Group Filter Tabs */}
         <div className="flex items-center gap-2 flex-wrap">
-          {(['ALL', 'Photos', 'Videos', 'Albums'] as const).map((tab) => {
+          {(['ALL', 'Photos', 'Videos', 'Albums', 'Printing'] as const).map((tab) => {
             const isSelected = activeStatusGroupTab === tab;
             const count =
               tab === 'ALL'
@@ -883,6 +883,7 @@ export default function PostProductionSettingsTab({
                 {tab === 'Photos' && <Camera className="w-3.5 h-3.5 text-indigo-600" />}
                 {tab === 'Videos' && <Video className="w-3.5 h-3.5 text-rose-600" />}
                 {tab === 'Albums' && <BookOpen className="w-3.5 h-3.5 text-amber-700" />}
+                {tab === 'Printing' && <Printer className="w-3.5 h-3.5 text-purple-600" />}
                 <span>{tab === 'ALL' ? 'All Groups' : `${tab} Statuses`}</span>
                 <span className="px-1.5 py-0.2 rounded-full bg-white border border-amber-200/70 text-[10px] font-black text-amber-900">
                   {count}
@@ -906,8 +907,8 @@ export default function PostProductionSettingsTab({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['Photos', 'Videos', 'Albums'] as StatusCategoryGroup[]).map((grp) => {
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(['Photos', 'Videos', 'Albums', 'Printing'] as StatusCategoryGroup[]).map((grp) => {
                 const selectedGrp = activeStatusGroupTab !== 'ALL' ? activeStatusGroupTab : newStatusGroup;
                 return (
                   <button
@@ -926,6 +927,7 @@ export default function PostProductionSettingsTab({
                     {grp === 'Photos' && <Camera className="w-3.5 h-3.5 text-indigo-600" />}
                     {grp === 'Videos' && <Video className="w-3.5 h-3.5 text-rose-600" />}
                     {grp === 'Albums' && <BookOpen className="w-3.5 h-3.5 text-amber-700" />}
+                    {grp === 'Printing' && <Printer className="w-3.5 h-3.5 text-purple-600" />}
                     <span>{grp} Status</span>
                   </button>
                 );
@@ -981,7 +983,7 @@ export default function PostProductionSettingsTab({
 
         {/* Existing Statuses Grouped by Photos / Videos / Albums */}
         <div className="space-y-5">
-          {(['Photos', 'Videos', 'Albums'] as StatusCategoryGroup[])
+          {(['Photos', 'Videos', 'Albums', 'Printing'] as StatusCategoryGroup[])
             .filter((grp) => activeStatusGroupTab === 'ALL' || activeStatusGroupTab === grp)
             .map((grp) => {
               const groupList = settings.statuses.filter(
@@ -992,6 +994,8 @@ export default function PostProductionSettingsTab({
                   ? 'bg-[#F4F7FF] border-[#DCE6FA] text-indigo-950'
                   : grp === 'Videos'
                   ? 'bg-[#FFF5F7] border-[#FADCE1] text-rose-950'
+                  : grp === 'Printing'
+                  ? 'bg-[#F8F4FF] border-[#E4D8FC] text-purple-950'
                   : 'bg-[#FEF9EE] border-[#F5E2B8] text-amber-950';
 
               return (
@@ -1003,6 +1007,7 @@ export default function PostProductionSettingsTab({
                       {grp === 'Photos' && <Camera className="w-4 h-4 text-indigo-600" />}
                       {grp === 'Videos' && <Video className="w-4 h-4 text-rose-600" />}
                       {grp === 'Albums' && <BookOpen className="w-4 h-4 text-amber-700" />}
+                      {grp === 'Printing' && <Printer className="w-4 h-4 text-purple-600" />}
                       <span>{grp} Statuses</span>
                       <span className="px-2 py-0.5 rounded-full bg-white/90 text-[10px] font-extrabold border border-black/5">
                         {groupList.length}
@@ -1053,6 +1058,7 @@ export default function PostProductionSettingsTab({
                                 <option value="Photos">Photos Group</option>
                                 <option value="Videos">Videos Group</option>
                                 <option value="Albums">Albums Group</option>
+                                <option value="Printing">Printing Group</option>
                               </select>
                               <div className="flex items-center gap-1.5 justify-end">
                                 <button

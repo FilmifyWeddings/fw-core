@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Film, Filter, Search, RefreshCw, User, Layers, CheckCircle2, 
-  Clock, AlertTriangle, RotateCcw, Trash2, Lock, ShieldAlert, X, Calendar
+  Clock, AlertTriangle, RotateCcw, Trash2, Lock, ShieldAlert, X, Calendar, Bell
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useWorkspace } from '@/lib/context/BhamstraContext';
@@ -14,6 +14,7 @@ import PostProductionCard, { PostProductionProjectData } from './components/Post
 import PostProductionFilterModal, { PostProductionFilters } from './components/PostProductionFilterModal';
 import DeliverableCommentDrawer from './components/DeliverableCommentDrawer';
 import PostProductionOverdueModal, { OverdueDeliverableItem } from './components/PostProductionOverdueModal';
+import PostProductionRemindersModal, { PostProductionReminderItem } from './components/PostProductionRemindersModal';
 import { PostProductionDeliverable } from './components/DeliverableCategorySection';
 import {
   autoSyncClientDeliverables,
@@ -98,6 +99,7 @@ export default function PostProductionPage() {
 
   // Overdue Center Modal State
   const [isOverdueModalOpen, setIsOverdueModalOpen] = useState(false);
+  const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
 
   // Filter Drawer / Modal State
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
@@ -1877,6 +1879,93 @@ export default function PostProductionPage() {
     }).length;
   }, [filteredProjects]);
 
+  // All reminders aggregated from deliverable comments (Due + Upcoming)
+  const postProductionReminders = useMemo<PostProductionReminderItem[]>(() => {
+    const list: PostProductionReminderItem[] = [];
+    for (const p of projects) {
+      const isTrash = p.overall_status === 'trash' || (p as any).is_trash === true;
+      if (isTrash) continue;
+      for (const d of p.deliverables || []) {
+        for (const cm of d.comments || []) {
+          if (!cm.reminder_at) continue;
+          list.push({
+            projectId: p.id,
+            clientName: p.couple_names || p.client_name || 'Client',
+            deliverableId: d.id,
+            deliverableTitle: d.title || 'Deliverable',
+            commentId: cm.id,
+            text: cm.comment_text || '',
+            reminderAt: cm.reminder_at,
+            reminderFor: cm.reminder_for,
+            isDone: Boolean(cm.reminder_done),
+          });
+        }
+      }
+    }
+    return list;
+  }, [projects]);
+
+  const dueRemindersCount = useMemo(() => {
+    const nowTs = Date.now();
+    return postProductionReminders.filter((r) => !r.isDone && new Date(r.reminderAt).getTime() <= nowTs).length;
+  }, [postProductionReminders]);
+
+  const totalPendingRemindersCount = useMemo(() => {
+    return postProductionReminders.filter((r) => !r.isDone).length;
+  }, [postProductionReminders]);
+
+  const handleMarkReminderDone = (item: PostProductionReminderItem) => {
+    const targetProject = projects.find((p) => p.id === item.projectId);
+    if (!targetProject) return;
+    const nextDone = !item.isDone;
+    const nowIso = new Date().toISOString();
+    const updatedDeliverables = (targetProject.deliverables || []).map((d) => {
+      if (d.id !== item.deliverableId) return d;
+      return {
+        ...d,
+        comments: (d.comments || []).map((cm) =>
+          cm.id === item.commentId
+            ? { ...cm, reminder_done: nextDone, reminder_done_at: nextDone ? nowIso : undefined }
+            : cm
+        ),
+      };
+    });
+    handleUpdateProject(item.projectId, { deliverables: updatedDeliverables });
+  };
+
+  const handleSelectReminderItem = (item: PostProductionReminderItem) => {
+    const targetProject = projects.find((p) => p.id === item.projectId);
+    const targetDeliverable = targetProject?.deliverables?.find((d) => d.id === item.deliverableId);
+
+    setIsRemindersModalOpen(false);
+
+    if (targetProject) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const dayTs = parseEventDayStart(targetProject.event_date);
+      const isUpcoming = dayTs !== null && dayTs > today.getTime();
+      setPostProdTab(isUpcoming ? 'upcoming' : 'active');
+    }
+
+    setExpandedCards((prev) => new Set([...Array.from(prev), item.projectId]));
+    setHighlightedCardId(item.projectId);
+
+    setTimeout(() => {
+      const el = document.getElementById(`project-card-${item.projectId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      if (targetProject && targetDeliverable) {
+        setActiveDrawerProject(targetProject);
+        setActiveDrawerDeliverable(targetDeliverable);
+      }
+    }, 180);
+
+    setTimeout(() => {
+      setHighlightedCardId(null);
+    }, 3500);
+  };
+
   // Dynamic KPI Metrics (Recalculated on Active Filter Results)
   const totalStudioProjects = filteredProjects.length;
 
@@ -1932,6 +2021,8 @@ export default function PostProductionPage() {
             ? 'bg-indigo-50 text-indigo-800 border border-indigo-200'
             : grp === 'Videos'
             ? 'bg-rose-50 text-rose-800 border border-rose-200'
+            : grp === 'Printing'
+            ? 'bg-purple-50 text-purple-800 border border-purple-200'
             : 'bg-amber-50 text-amber-800 border border-amber-200',
       });
     }
@@ -2243,7 +2334,7 @@ export default function PostProductionPage() {
       <div className="w-full space-y-6">
 
         {/* ─────────────────────────────────────────────────────────────
-            HEADER & TOP CONTROLS (3D CREAM STUDIO SUITE)
+            HEADER & TOP CONTROLS
         ───────────────────────────────────────────────────────────── */}
         <div className="bg-[#FFFDF9] dark:bg-[#181614] rounded-2xl p-6 border border-[#EAE5DA] dark:border-stone-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
@@ -2251,38 +2342,13 @@ export default function PostProductionPage() {
               <Film className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-stone-100">
-                  Post-Production Studio
-                </h1>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                  Segmented Deliverables Engine
-                </span>
-              </div>
+              <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-stone-100">
+                Post-Production
+              </h1>
               <p className="text-xs text-slate-600 dark:text-stone-400 mt-0.5 font-medium">
-                Manage Pre-Wedding &amp; Wedding deliverables with decoupled quotation synchronization, 3D cream floating controls, and active PM filtering.
+                Manage all events, pre-wedding, wedding, and deliverables in one place.
               </p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {canManagePostProduction && (
-              <Link
-                href="/workspace/clients"
-                className="px-4 py-2 text-xs font-bold text-slate-700 dark:text-stone-300 bg-amber-50/60 dark:bg-stone-800 hover:bg-amber-100/80 border border-amber-200/80 dark:border-stone-700 rounded-xl transition flex items-center gap-2 shadow-2xs"
-              >
-                <User className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-                Client Directory
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={fetchPostProductionData}
-              className="p-2 text-slate-600 dark:text-stone-300 hover:text-slate-900 bg-amber-50/60 dark:bg-stone-800 hover:bg-amber-100/80 border border-amber-200/80 dark:border-stone-700 rounded-xl transition shadow-2xs cursor-pointer"
-              title="Refresh Data"
-            >
-              <RefreshCw className={`w-4 h-4 ${mounted && loading ? 'animate-spin' : ''}`} />
-            </button>
           </div>
         </div>
 
@@ -2365,9 +2431,10 @@ export default function PostProductionPage() {
         </div>
 
         {/* ─────────────────────────────────────────────────────────────
-            SEARCH & GLOBAL MULTI-FILTER TRIGGER + ACTIVE / TRASH TOGGLE
+            SEARCH & GLOBAL MULTI-FILTER TRIGGER + ACTIVE / TRASH TOGGLE (STICKY)
         ───────────────────────────────────────────────────────────── */}
-        <div className="bg-[#FFFDF9] dark:bg-[#181614] p-4 rounded-2xl border border-[#EAE5DA] dark:border-stone-800 shadow-xs flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 pt-2.5 pb-2 bg-[#FAF9F5]/95 dark:bg-[#121110]/95 backdrop-blur-md">
+          <div className="bg-[#FFFDF9] dark:bg-[#181614] p-4 rounded-2xl border border-[#EAE5DA] dark:border-stone-800 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto flex-1">
             <div className="relative w-full sm:w-80 md:w-96">
               <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -2442,7 +2509,28 @@ export default function PostProductionPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+          <div className="flex items-center gap-2.5 w-full md:w-auto justify-end">
+            <button
+              type="button"
+              onClick={() => setIsRemindersModalOpen(true)}
+              className={`px-3.5 py-2 text-xs font-bold rounded-xl border transition-all flex items-center gap-2 cursor-pointer shadow-2xs ${
+                dueRemindersCount > 0
+                  ? 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100'
+                  : 'bg-white dark:bg-stone-800 text-slate-700 dark:text-stone-200 border-[#EAE5DA] dark:border-stone-700 hover:border-amber-400'
+              }`}
+              title="Reminders & Upcoming Reminders"
+            >
+              <Bell className={`w-4 h-4 ${dueRemindersCount > 0 ? 'text-rose-600' : 'text-amber-600'}`} />
+              <span>Reminders</span>
+              {mounted && totalPendingRemindersCount > 0 && (
+                <span className={`min-w-5 h-5 px-1 rounded-full font-black text-[10px] flex items-center justify-center ${
+                  dueRemindersCount > 0 ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-900'
+                }`}>
+                  {dueRemindersCount > 0 ? dueRemindersCount : totalPendingRemindersCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setIsFilterModalOpen(true)}
@@ -2460,6 +2548,7 @@ export default function PostProductionPage() {
                 </span>
               )}
             </button>
+          </div>
           </div>
         </div>
 
@@ -2697,6 +2786,15 @@ export default function PostProductionPage() {
           onClose={() => setIsOverdueModalOpen(false)}
           overdueItems={overdueDeliverablesList}
           onSelectProject={handleSelectOverdueItem}
+        />
+
+        {/* Reminders Modal (Due / Past + Upcoming + Mark Done) */}
+        <PostProductionRemindersModal
+          isOpen={isRemindersModalOpen}
+          onClose={() => setIsRemindersModalOpen(false)}
+          reminders={postProductionReminders}
+          onMarkDone={handleMarkReminderDone}
+          onSelectReminder={handleSelectReminderItem}
         />
 
         {/* ─────────────────────────────────────────────────────────────

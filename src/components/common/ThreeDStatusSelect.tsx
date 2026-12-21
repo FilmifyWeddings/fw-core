@@ -14,6 +14,8 @@ import {
   Camera,
   Video,
   BookOpen,
+  Printer,
+  Search,
 } from 'lucide-react';
 import {
   PostProductionStatusSetting,
@@ -50,7 +52,7 @@ const STATUS_PALETTE = [
   '#64748b', // Slate
 ];
 
-const STATUS_GROUPS: StatusCategoryGroup[] = ['Photos', 'Videos', 'Albums'];
+const STATUS_GROUPS: StatusCategoryGroup[] = ['Photos', 'Videos', 'Albums', 'Printing'];
 
 export default function ThreeDStatusSelect({
   currentStatus,
@@ -70,6 +72,7 @@ export default function ThreeDStatusSelect({
   );
 
   // Add new status state
+  const [statusSearch, setStatusSearch] = useState('');
   const [isAddingNew, setIsAddingNew] = useState(false);
   const [newStatusName, setNewStatusName] = useState('');
   const [newStatusColor, setNewStatusColor] = useState(STATUS_PALETTE[0]);
@@ -327,6 +330,13 @@ export default function ThreeDStatusSelect({
         label: 'Videos Statuses',
       };
     }
+    if (grp === 'Printing') {
+      return {
+        icon: <Printer className="w-3 h-3 text-purple-600" />,
+        bg: 'bg-purple-50/90 text-purple-900 border-purple-200/80',
+        label: 'Printing Statuses',
+      };
+    }
     return {
       icon: <BookOpen className="w-3 h-3 text-amber-700" />,
       bg: 'bg-amber-50/90 text-amber-900 border-amber-200/80',
@@ -371,6 +381,29 @@ export default function ThreeDStatusSelect({
             </button>
           </div>
 
+          {/* Search Bar */}
+          <div className="px-2 pt-2 pb-1 bg-[#FFFDF9] border-b border-amber-100/70">
+            <div className="relative flex items-center">
+              <Search className="w-3 h-3 text-stone-400 absolute left-2.5 pointer-events-none" />
+              <input
+                type="text"
+                value={statusSearch}
+                onChange={(e) => setStatusSearch(e.target.value)}
+                placeholder="Search status..."
+                className="w-full pl-7 pr-6 py-1 rounded-lg bg-[#FAF8F4] border border-amber-200/80 text-[11px] font-medium text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-amber-400"
+              />
+              {statusSearch && (
+                <button
+                  type="button"
+                  onClick={() => setStatusSearch('')}
+                  className="absolute right-1.5 text-stone-400 hover:text-stone-600 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Grouped Statuses List */}
           <div className="p-1.5 max-h-60 overflow-y-auto space-y-1.5">
             {/* None / Unset Option */}
@@ -389,9 +422,13 @@ export default function ThreeDStatusSelect({
             </button>
 
             {orderedGroups.map((groupName, gIdx) => {
+              const q = statusSearch.trim().toLowerCase();
               const groupStatuses = allStatuses.filter(
-                (st) => normalizeStatusGroup(st.group, st.name) === groupName
+                (st) =>
+                  normalizeStatusGroup(st.group, st.name) === groupName &&
+                  (!q || st.name.toLowerCase().includes(q) || groupName.toLowerCase().includes(q))
               );
+              if (q && groupStatuses.length === 0) return null;
               const meta = getGroupBadgeMeta(groupName);
 
               return (

@@ -106,7 +106,8 @@ export default function AssignCommercialsModal({
         }
       }
 
-      setNotes(deliverable.notes || '');
+      // Always start Assignment Notes & Specifications empty when opening the modal
+      setNotes('');
     }
   }, [isOpen, deliverable, teamMembers, isPrinter]);
 
@@ -114,8 +115,11 @@ export default function AssignCommercialsModal({
 
   const agreedNum = Math.max(0, Number(agreedAmount) || 0);
   const paidNum = Math.max(0, Number(paidAmount) || 0);
-  const balanceNum = Math.max(0, agreedNum - paidNum);
-  const isFullPaid = agreedNum > 0 && balanceNum === 0;
+  const rawBalance = agreedNum - paidNum;
+  const balanceNum = Math.max(0, rawBalance);
+  const overpaidNum = rawBalance < 0 ? Math.abs(rawBalance) : 0;
+  const isFullPaid = agreedNum > 0 && rawBalance === 0;
+  const isOverpaid = overpaidNum > 0;
 
   const handleFullPaidShortcut = () => {
     setPaidAmount(String(agreedNum));
@@ -249,17 +253,23 @@ export default function AssignCommercialsModal({
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1">
                   <IndianRupee className="w-3 h-3 text-amber-700" />
-                  <span>Commercial Fee &amp; Payment Ledger</span>
+                  <span>Fee &amp; Payment</span>
                 </span>
 
                 <button
                   type="button"
                   onClick={handleFullPaidShortcut}
-                  className="px-2.5 py-0.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-800 text-[10px] font-black flex items-center gap-1 transition cursor-pointer shadow-2xs"
+                  className={`px-2.5 py-0.5 rounded-lg border text-[10px] font-black flex items-center gap-1 transition cursor-pointer shadow-2xs ${
+                    isOverpaid
+                      ? 'bg-sky-100 hover:bg-sky-200 border-sky-300 text-sky-800'
+                      : isFullPaid
+                      ? 'bg-emerald-100 hover:bg-emerald-200 border-emerald-300 text-emerald-800'
+                      : 'bg-amber-100 hover:bg-amber-200 border-amber-300 text-amber-900'
+                  }`}
                   title="Mark full agreed amount as paid"
                 >
-                  <Zap className="w-2.5 h-2.5 fill-emerald-600" />
-                  <span>⚡ Full Paid</span>
+                  <Zap className="w-2.5 h-2.5 fill-current" />
+                  <span>{isOverpaid ? 'Overpaid' : isFullPaid ? 'Full Paid' : 'Mark Full Paid'}</span>
                 </button>
               </div>
 
@@ -296,10 +306,18 @@ export default function AssignCommercialsModal({
               </div>
 
               {/* Calculated Balance Banner */}
-              <div className="p-2.5 rounded-xl bg-white border border-amber-200 flex items-center justify-between shadow-2xs">
-                <span className="text-[11px] font-extrabold text-stone-600">Pending Due Balance:</span>
-                <span className={`text-sm font-mono font-black ${balanceNum > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                  ₹{balanceNum.toLocaleString('en-IN')} {isFullPaid ? '✓ (Settled)' : ''}
+              <div className={`p-2.5 rounded-xl bg-white border flex items-center justify-between shadow-2xs ${
+                isOverpaid ? 'border-sky-300' : balanceNum > 0 ? 'border-rose-200' : 'border-emerald-200'
+              }`}>
+                <span className="text-[11px] font-extrabold text-stone-600">
+                  {isOverpaid ? 'Overpaid / Extra Paid:' : 'Pending Due Balance:'}
+                </span>
+                <span className={`text-sm font-mono font-black ${
+                  isOverpaid ? 'text-sky-700' : balanceNum > 0 ? 'text-rose-700' : 'text-emerald-700'
+                }`}>
+                  {isOverpaid
+                    ? `+₹${overpaidNum.toLocaleString('en-IN')} (Excess)`
+                    : `₹${balanceNum.toLocaleString('en-IN')}${isFullPaid ? ' ✓ (Settled)' : ''}`}
                 </span>
               </div>
             </div>
