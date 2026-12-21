@@ -389,6 +389,34 @@ export default function PrivacyPolicyPage() {
             </div>
           </section>
 
+          {/* Google API Services & Limited Use Disclosure */}
+          <section className="space-y-3 p-6 rounded-2xl bg-white dark:bg-zinc-900/40 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+            <div className="flex items-center gap-2.5 text-zinc-900 dark:text-white font-bold text-base">
+              <span className="flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-xs">G</span>
+              <h2>Google Drive API &amp; Limited Use Disclosure</h2>
+            </div>
+            <p>
+              Studio Core (including the StudioCore Web App and the <strong>StudioCore Drive Explorer</strong> desktop application) connects to Google Drive solely when explicitly authorized by the user via Google OAuth 2.0 to browse existing wedding/production folders, upload client deliverables and raw media directly to the user&apos;s own Google Drive, download files to the user&apos;s local storage, create shareable upload links, and organize folder structures.
+            </p>
+            <p>
+              Studio Core&apos;s use and transfer to any other app of information received from Google APIs will adhere to the{' '}
+              <a
+                href="https://developers.google.com/terms/api-services-user-data-policy#additional_requirements_for_specific_api_scopes"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-amber-700 dark:text-amber-400 font-semibold hover:underline"
+              >
+                Google API Services User Data Policy
+              </a>
+              , including the <strong>Limited Use requirements</strong>.
+            </p>
+            <ul className="list-disc list-outside ml-5 space-y-1.5">
+              <li>We <strong>do not</strong> sell, rent, or transfer Google Drive user data to third parties or data brokers.</li>
+              <li>We <strong>do not</strong> use Google Drive data for serving advertisements, profiling, or training generalized AI/ML models.</li>
+              <li>OAuth tokens are stored securely and used exclusively to perform actions explicitly initiated by the authenticated workspace owner. Users may revoke access at any time from their Google Account security settings (<a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className="text-amber-700 dark:text-amber-400 hover:underline">myaccount.google.com/permissions</a>).</li>
+            </ul>
+          </section>
+
         </div>
 
         {/* Footer Navigation */}
