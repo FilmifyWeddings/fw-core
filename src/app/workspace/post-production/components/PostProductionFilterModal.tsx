@@ -109,6 +109,31 @@ export default function PostProductionFilterModal({
 }: PostProductionFilterModalProps) {
   const [delivSearch, setDelivSearch] = React.useState('');
   const [delivOpen, setDelivOpen] = React.useState(false);
+  const delivDropdownRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!delivOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (delivDropdownRef.current && !delivDropdownRef.current.contains(e.target as Node)) {
+        setDelivOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDelivOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [delivOpen]);
+
+  React.useEffect(() => {
+    if (!isOpen) setDelivOpen(false);
+  }, [isOpen]);
 
   const currentYear = new Date().getFullYear();
   const yearChoices = [
@@ -170,12 +195,22 @@ export default function PostProductionFilterModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+          onClick={() => {
+            if (delivOpen) {
+              setDelivOpen(false);
+            } else {
+              onClose();
+            }
+          }}
+        >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.15 }}
+            onClick={(e) => e.stopPropagation()}
             className="bg-[#FFFDF9] dark:bg-[#1A1816] rounded-3xl border border-[#EAE5DA] dark:border-stone-800 shadow-2xl max-w-xl w-full p-5 sm:p-6 space-y-4 text-slate-900 dark:text-stone-100 relative max-h-[90vh] overflow-y-auto"
           >
             {/* Modal Header */}
@@ -235,7 +270,7 @@ export default function PostProductionFilterModal({
                   />
                 </div>
 
-                <div className="space-y-1.5 relative">
+                <div className="space-y-1.5 relative" ref={delivDropdownRef}>
                   <label className="text-[11px] font-extrabold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5">
                       <Film className="w-3.5 h-3.5 text-indigo-600" />

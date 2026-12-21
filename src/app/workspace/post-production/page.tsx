@@ -89,7 +89,7 @@ export default function PostProductionPage() {
   const [eventTypes, setEventTypes] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(() => memCachedPostProdProjects.length === 0);
   const [mounted, setMounted] = useState(false);
-  const [postProdTab, setPostProdTab] = useState<'active' | 'trash'>('active');
+  const [postProdTab, setPostProdTab] = useState<'active' | 'upcoming' | 'trash'>('active');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Expanded & highlighted cards
@@ -1543,13 +1543,9 @@ export default function PostProductionPage() {
     window.dispatchEvent(new CustomEvent('client_updated'));
   };
 
-  // Trashed & Active Projects Counts
+  // Trashed Projects Count (Active & Upcoming counts computed after parseEventDayStart below)
   const trashedProjectsCount = useMemo(() => {
     return projects.filter(p => p.overall_status === 'trash' || (p as any).is_trash === true).length;
-  }, [projects]);
-
-  const activeProjectsCount = useMemo(() => {
-    return projects.filter(p => p.overall_status !== 'trash' && !(p as any).is_trash).length;
   }, [projects]);
 
   // Overdue Deliverables & Delayed Calculation
@@ -1658,16 +1654,44 @@ export default function PostProductionPage() {
     return parsed.getTime();
   };
 
+  // Segregated Active (<= today) vs Upcoming (> today) counts using exact event date
+  const { activeProjectsCount, upcomingProjectsCount } = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const todayTs = today.getTime();
+    let activeCount = 0;
+    let upcomingCount = 0;
+    for (const p of projects) {
+      const isTrash = p.overall_status === 'trash' || (p as any).is_trash === true;
+      if (isTrash) continue;
+      const dayTs = parseEventDayStart(p.event_date);
+      if (dayTs !== null && dayTs > todayTs) {
+        upcomingCount++;
+      } else {
+        activeCount++;
+      }
+    }
+    return { activeProjectsCount: activeCount, upcomingProjectsCount: upcomingCount };
+  }, [projects]);
+
   // Filtered & Chronologically Sorted Projects based on Search & Global Filter Modal
   const filteredProjects = useMemo(() => {
+    const todayRef = new Date();
+    todayRef.setHours(0, 0, 0, 0);
+    const todayTsRef = todayRef.getTime();
+
     const matched = projects.filter(p => {
-      // 0. Active vs Trash Tab
+      // 0. Active (<= today) vs Upcoming (> today) vs Trash Tab
       const isTrash = p.overall_status === 'trash' || (p as any).is_trash === true;
       if (isAssignedOnly && isTrash) return false;
       if (postProdTab === 'trash') {
         if (!isTrash) return false;
       } else {
         if (isTrash) return false;
+        const projDayTs = parseEventDayStart(p.event_date);
+        const isUpcoming = projDayTs !== null && projDayTs > todayTsRef;
+        if (postProdTab === 'upcoming' && !isUpcoming) return false;
+        if (postProdTab === 'active' && isUpcoming) return false;
       }
 
       // 1. Text Search
@@ -1739,6 +1763,24 @@ export default function PostProductionPage() {
         if (dayA === null) return 1;
         if (dayB === null) return -1;
         if (dayA !== dayB) return dayA - dayB;
+        return nameCompare;
+      }
+
+      if (postProdTab === 'upcoming') {
+        // Soonest upcoming event date first
+        if (dayA === null && dayB === null) return nameCompare;
+        if (dayA === null) return 1;
+        if (dayB === null) return -1;
+        if (dayA !== dayB) return dayA - dayB;
+        return nameCompare;
+      }
+
+      if (postProdTab === 'active') {
+        // Most recent active/past event date first, undated at the bottom
+        if (dayA === null && dayB === null) return nameCompare;
+        if (dayA === null) return 1;
+        if (dayB === null) return -1;
+        if (dayA !== dayB) return dayB - dayA;
         return nameCompare;
       }
 
@@ -2338,50 +2380,66 @@ export default function PostProductionPage() {
               />
             </div>
 
-            {/* Active vs Trash Segmented Switcher (Strictly hidden for assigned-only users) */}
-            {!isAssignedOnly && (
-              <div className="flex items-center bg-[#F4EFE6] dark:bg-stone-900/90 p-1 rounded-xl border border-[#E2D9CC] dark:border-stone-800 shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)] self-stretch sm:self-auto">
+            {/* Active (<= today) vs Upcoming (> today) vs Trash Segmented Switcher */}
+            <div className="flex items-center bg-[#F4EFE6] dark:bg-stone-900/90 p-1 rounded-xl border border-[#E2D9CC] dark:border-stone-800 shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)] self-stretch sm:self-auto flex-wrap gap-0.5">
+              <button
+                type="button"
+                onClick={() => setPostProdTab('active')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+                  postProdTab === 'active'
+                    ? 'bg-white dark:bg-stone-800 text-slate-900 dark:text-stone-100 shadow-xs border border-[#DDD5C7] dark:border-stone-700'
+                    : 'text-slate-600 dark:text-stone-400 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 text-amber-600" />
+                <span>Active Projects</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  postProdTab === 'active' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-slate-200/60 dark:bg-stone-800 text-slate-600 dark:text-stone-400'
+                }`}>
+                  {mounted ? activeProjectsCount : 0}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPostProdTab('upcoming')}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
+                  postProdTab === 'upcoming'
+                    ? 'bg-white dark:bg-stone-800 text-indigo-900 dark:text-indigo-200 shadow-xs border border-indigo-300 dark:border-indigo-700'
+                    : 'text-slate-600 dark:text-stone-400 hover:text-indigo-700'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Upcoming Projects</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  postProdTab === 'upcoming' ? 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300' : 'bg-slate-200/60 dark:bg-stone-800 text-slate-600 dark:text-stone-400'
+                }`}>
+                  {mounted ? upcomingProjectsCount : 0}
+                </span>
+              </button>
+
+              {!isAssignedOnly && canManagePostProduction && (
                 <button
                   type="button"
-                  onClick={() => setPostProdTab('active')}
+                  onClick={() => setPostProdTab('trash')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-                    postProdTab === 'active'
-                      ? 'bg-white dark:bg-stone-800 text-slate-900 dark:text-stone-100 shadow-xs border border-[#DDD5C7] dark:border-stone-700'
-                      : 'text-slate-600 dark:text-stone-400 hover:text-slate-900'
+                    postProdTab === 'trash'
+                      ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shadow-xs border border-rose-300 dark:border-rose-800'
+                      : 'text-slate-600 dark:text-stone-400 hover:text-rose-600'
                   }`}
                 >
-                  <Layers className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Active Projects</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    postProdTab === 'active' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-slate-200/60 dark:bg-stone-800 text-slate-600 dark:text-stone-400'
-                  }`}>
-                    {mounted ? activeProjectsCount : 0}
-                  </span>
+                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                  <span>Trash</span>
+                  {mounted && trashedProjectsCount > 0 && (
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      postProdTab === 'trash' ? 'bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-200' : 'bg-rose-100 text-rose-700'
+                    }`}>
+                      {trashedProjectsCount}
+                    </span>
+                  )}
                 </button>
-
-                {canManagePostProduction && (
-                  <button
-                    type="button"
-                    onClick={() => setPostProdTab('trash')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-2 cursor-pointer ${
-                      postProdTab === 'trash'
-                        ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 shadow-xs border border-rose-300 dark:border-rose-800'
-                        : 'text-slate-600 dark:text-stone-400 hover:text-rose-600'
-                    }`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                    <span>Trash</span>
-                    {mounted && trashedProjectsCount > 0 && (
-                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-                        postProdTab === 'trash' ? 'bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-200' : 'bg-rose-100 text-rose-700'
-                      }`}>
-                        {trashedProjectsCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-3 w-full md:w-auto justify-end">
@@ -2545,12 +2603,18 @@ export default function PostProductionPage() {
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-stone-100">
-                {postProdTab === 'trash' ? 'Trash is Empty' : 'No Post-Production Projects Match Filters'}
+                {postProdTab === 'trash'
+                  ? 'Trash is Empty'
+                  : postProdTab === 'upcoming'
+                  ? 'No Upcoming Projects Found'
+                  : 'No Active Post-Production Projects Match Filters'}
               </h3>
               <p className="text-xs text-slate-600 dark:text-stone-400 max-w-md mx-auto mt-1">
                 {postProdTab === 'trash'
                   ? 'No deleted post-production projects found in trash. Deleted cards can be restored anytime from here.'
-                  : 'Try adjusting your search criteria or filter settings, or add a new client from the Client Directory.'}
+                  : postProdTab === 'upcoming'
+                  ? 'Projects with event dates after today will automatically appear here in chronological order.'
+                  : 'Try adjusting your search criteria or filter settings, or check the Upcoming Projects tab for future shoots.'}
               </p>
             </div>
             {activeFilterCount > 0 && postProdTab !== 'trash' && (

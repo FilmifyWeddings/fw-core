@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useBhamstra } from '@/lib/context/BhamstraContext';
 import { GoogleDriveLogo } from '@/components/storage/GoogleDriveLogo';
+import AirExplorerDualPane from '@/components/storage/AirExplorerDualPane';
 import { openGoogleDriveFolderMultiPicker } from '@/lib/gallery/googlePickerClient';
 import {
   runResumableDriveUpload,
@@ -103,6 +104,8 @@ export default function StudioDriveUploadHubPage() {
   const [driveError, setDriveError] = useState<{ message: string; needsReconnect: boolean } | null>(null);
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [explorerMode, setExplorerMode] = useState<'dual' | 'single'>('dual');
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
 
   // Share Links
   const [shareLinks, setShareLinks] = useState<ShareLinkItem[]>([]);
@@ -556,6 +559,98 @@ export default function StudioDriveUploadHubPage() {
     runParallelQueue(newTasks, concurrency, (t) => startOwnerUpload(t, targetFolder));
   };
 
+  const handleUploadFromDualPane = useCallback(
+    (rawFiles: File[], targetAccountId: string, targetFolderId: string) => {
+      if (!rawFiles || rawFiles.length === 0 || !targetAccountId) return;
+      const newTasks: ResumableUploadTask[] = rawFiles.map((file) => ({
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        status: 'queued',
+        uploadedBytes: 0,
+        totalBytes: file.size,
+        speedBps: 0,
+      }));
+      setTasks((prev) => [...newTasks, ...prev]);
+      runParallelQueue(newTasks, concurrency, async (task) => {
+        const controller = new AbortController();
+        abortMapRef.current.set(task.id, controller);
+        updateTask(task.id, { status: 'uploading', error: undefined });
+        try {
+          await runResumableDriveUpload({
+            file: task.file,
+            signal: controller.signal,
+            initSession: async (f) => {
+              const res = await fetch('/api/storage/google/folder-actions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  action: 'init_upload',
+                  account_id: targetAccountId,
+                  parent_id: targetFolderId || 'root',
+                  file_name: f.name,
+                  mime_type: f.type || 'application/octet-stream',
+                  file_size: f.size,
+                }),
+              });
+              const json = await res.json().catch(() => ({}));
+              if (!res.ok || !json.sessionUrl) {
+                throw new Error(json.error || 'Could not start resumable upload');
+              }
+              return { sessionUrl: json.sessionUrl };
+            },
+            onProgress: ({ uploadedBytes, speedBps }) => {
+              updateTask(task.id, { uploadedBytes, speedBps });
+            },
+          });
+          updateTask(task.id, { status: 'completed', uploadedBytes: task.totalBytes, speedBps: 0 });
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            updateTask(task.id, { status: 'paused', speedBps: 0 });
+          } else {
+            updateTask(task.id, { status: 'error', speedBps: 0, error: err?.message || 'Upload failed' });
+          }
+        } finally {
+          abortMapRef.current.delete(task.id);
+        }
+      });
+    },
+    [concurrency, updateTask]
+  );
+
+  const handleDisconnectAccount = useCallback(
+    async (acct: DriveAccount) => {
+      if (!confirm(`Disconnect Google Drive account (${acct.account_email})?`)) return;
+      setDisconnectingId(acct.id);
+      try {
+        const res = await fetch(
+          `/api/storage/google/accounts?id=${encodeURIComponent(acct.id)}&workspace_id=${encodeURIComponent(effectiveWs)}`,
+          { method: 'DELETE' }
+        );
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) {
+          showToast('err', json.error || 'Failed to disconnect account');
+          return;
+        }
+        setAccounts((prev) => {
+          const remaining = prev.filter((a) => a.id !== acct.id);
+          if (selectedAccountId === acct.id) {
+            setSelectedAccountId(remaining[0]?.id || '');
+            setBreadcrumbs([{ id: 'root', name: 'My Drive' }]);
+            setCurrentFolderId('root');
+            setCurrentFolderName('My Drive');
+          }
+          return remaining;
+        });
+        showToast('ok', `Disconnected ${acct.account_email}`);
+      } catch (err: any) {
+        showToast('err', err?.message || 'Failed to disconnect account');
+      } finally {
+        setDisconnectingId(null);
+      }
+    },
+    [effectiveWs, selectedAccountId, showToast]
+  );
+
   // Keyboard nav for preview lightbox
   useEffect(() => {
     if (previewIndex === null) return;
@@ -667,6 +762,26 @@ export default function StudioDriveUploadHubPage() {
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            <div className="inline-flex bg-white border border-[#EBE6DB] rounded-xl p-0.5 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setExplorerMode('dual')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                  explorerMode === 'dual' ? 'bg-amber-100 text-amber-900' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Dual Explorer
+              </button>
+              <button
+                type="button"
+                onClick={() => setExplorerMode('single')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                  explorerMode === 'single' ? 'bg-amber-100 text-amber-900' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Single View
+              </button>
+            </div>
             <a
               href={`/api/storage/google/auth?workspace_id=${encodeURIComponent(effectiveWs)}&return_url=${encodeURIComponent('/workspace/drive-upload')}`}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-amber-50 border border-[#EBE6DB] text-slate-800 text-xs font-bold transition shadow-2xs whitespace-nowrap"
@@ -766,9 +881,8 @@ export default function StudioDriveUploadHubPage() {
                 ? `${usedNum.toFixed(1)} GB / ${totalNum.toFixed(0)} GB`
                 : `${usedNum.toFixed(1)} GB used`;
               return (
-                <button
+                <div
                   key={acct.id}
-                  type="button"
                   onClick={() => {
                     setSelectedAccountId(acct.id);
                     setBreadcrumbs([{ id: 'root', name: 'My Drive' }]);
@@ -776,7 +890,7 @@ export default function StudioDriveUploadHubPage() {
                     setCurrentFolderName('My Drive');
                     setSearch('');
                   }}
-                  className={`flex items-center gap-3 px-4 py-2.5 rounded-2xl border transition cursor-pointer ${
+                  className={`flex items-center gap-3 px-4 py-2.5 rounded-2xl border transition cursor-pointer group ${
                     active
                       ? 'bg-white border-amber-400 shadow-sm ring-2 ring-amber-100'
                       : 'bg-white/70 border-[#EBE6DB] hover:bg-white'
@@ -792,7 +906,23 @@ export default function StudioDriveUploadHubPage() {
                     </div>
                     <div className="text-[10px] text-slate-500">{quotaLabel}</div>
                   </div>
-                </button>
+                  <button
+                    type="button"
+                    disabled={disconnectingId === acct.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDisconnectAccount(acct);
+                    }}
+                    title={`Disconnect ${acct.account_email}`}
+                    className="ml-1 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {disconnectingId === acct.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -948,8 +1078,19 @@ export default function StudioDriveUploadHubPage() {
           </section>
         )}
 
-        {/* Drive Folder Explorer */}
-        {selectedAccountId && (
+        {/* Dual-Pane Air Explorer Mode (Left: This PC / Drive, Right: Google Drive / Share Link) */}
+        {explorerMode === 'dual' && (
+          <AirExplorerDualPane
+            accounts={accounts}
+            workspaceId={effectiveWs}
+            defaultRightAccountId={selectedAccountId}
+            onUploadLocalFiles={handleUploadFromDualPane}
+            onToast={showToast}
+          />
+        )}
+
+        {/* Drive Folder Explorer (Single View) */}
+        {explorerMode === 'single' && selectedAccountId && (
           <section className="space-y-4">
             {/* Toolbar: Breadcrumbs | Search + Reload + Folder Grid/List Switch */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">

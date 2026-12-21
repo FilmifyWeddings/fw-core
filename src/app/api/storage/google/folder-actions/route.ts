@@ -106,6 +106,42 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, sessionUrl, fileName: cleanName });
     }
 
+    if (action === 'copy_file') {
+      const sourceFileId = String(body?.file_id || '').trim();
+      const targetName = String(file_name || '').trim();
+      if (!sourceFileId) {
+        return NextResponse.json({ success: false, error: 'file_id is required to copy' }, { status: 400 });
+      }
+
+      const metadata: Record<string, any> = {};
+      if (targetName) metadata.name = targetName;
+      if (parent_id && parent_id !== 'root') {
+        metadata.parents = [parent_id];
+      }
+
+      const copyRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(sourceFileId)}/copy?supportsAllDrives=true&fields=id,name,mimeType,size,modifiedTime,webViewLink`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(metadata),
+        }
+      );
+
+      const copyData = await copyRes.json().catch(() => ({}));
+      if (!copyRes.ok) {
+        return NextResponse.json(
+          { success: false, error: copyData?.error?.message || `Failed to copy file (${copyRes.status})` },
+          { status: copyRes.status }
+        );
+      }
+
+      return NextResponse.json({ success: true, file: copyData });
+    }
+
     return NextResponse.json({ success: false, error: 'Unsupported action' }, { status: 400 });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err?.message || 'Drive action failed' }, { status: 500 });
