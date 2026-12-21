@@ -140,6 +140,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => ({}));
     const deviceId = String(body?.device_id || '').trim().slice(0, 128);
     const workspaceId = isUuid(body?.workspace_id) ? body.workspace_id : null;
+    const isNewLogin = body?.is_new_login === true;
     if (!deviceId) {
       return NextResponse.json({ success: false, error: 'device_id is required' }, { status: 400 });
     }
@@ -164,7 +165,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: selErr.message }, { status: 500 });
     }
 
-    if (existing?.is_revoked) {
+    // Only kick out active heartbeats — a genuine fresh login is always allowed to re-register!
+    if (existing?.is_revoked && !isNewLogin) {
       return NextResponse.json({
         success: true,
         revoked: true,
@@ -185,6 +187,9 @@ export async function POST(req: NextRequest) {
           location: meta.location,
           user_agent: ua.slice(0, 500),
           last_active_at: now,
+          ...(isNewLogin && existing.is_revoked
+            ? { is_revoked: false, revoked_at: null, created_at: now }
+            : {}),
         })
         .eq('id', existing.id);
     } else {

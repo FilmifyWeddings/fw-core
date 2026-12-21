@@ -23,11 +23,19 @@ export function getOrCreateDeviceId(): string {
   }
 }
 
+export function resetDeviceId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    localStorage.removeItem(DEVICE_STORAGE_KEY);
+  } catch {}
+  return getOrCreateDeviceId();
+}
+
 export function LoginSessionTracker() {
   useEffect(() => {
     let cancelled = false;
 
-    const sendHeartbeat = async () => {
+    const sendHeartbeat = async (isNewLogin = false) => {
       if (cancelled) return;
       try {
         const {
@@ -35,7 +43,8 @@ export function LoginSessionTracker() {
         } = await supabase.auth.getSession();
         if (!session?.access_token || !session?.user?.id) return;
 
-        const deviceId = getOrCreateDeviceId();
+        // Fresh login always gets a new device_id so a previously logged-out browser can log back in cleanly
+        const deviceId = isNewLogin ? resetDeviceId() : getOrCreateDeviceId();
         if (!deviceId) return;
 
         const workspaceId =
@@ -54,13 +63,17 @@ export function LoginSessionTracker() {
           body: JSON.stringify({
             device_id: deviceId,
             workspace_id: workspaceId,
+            is_new_login: isNewLogin,
           }),
         });
 
         if (!res.ok) return;
         const json = await res.json().catch(() => null);
-        if (json?.revoked === true) {
+        if (json?.revoked === true && !isNewLogin) {
           // Remotely logged out from Studio Settings -> Login Activity
+          try {
+            localStorage.removeItem(DEVICE_STORAGE_KEY);
+          } catch {}
           await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
           if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
             window.location.href = '/login?reason=session_revoked';
@@ -71,14 +84,14 @@ export function LoginSessionTracker() {
       }
     };
 
-    sendHeartbeat();
-    const timer = window.setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
-    const onFocus = () => sendHeartbeat();
+    sendHeartbeat(false);
+    const timer = window.setInterval(() => sendHeartbeat(false), HEARTBEAT_INTERVAL_MS);
+    const onFocus = () => sendHeartbeat(false);
     window.addEventListener('focus', onFocus);
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_IN') {
-        sendHeartbeat();
+        sendHeartbeat(true);
       }
     });
 
