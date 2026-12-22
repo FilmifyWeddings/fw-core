@@ -221,9 +221,31 @@ export function getGoogleApiKey(): string {
   ).trim();
 }
 
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/gi, "'");
+}
+
+function isSupportedImageFile(mimeType?: string | null, name?: string | null): boolean {
+  const mime = (mimeType || '').toLowerCase();
+  const fileName = (name || '').toLowerCase();
+  if (/raw|arw|cr2|cr3|nef|dng|raf|orf|rw2/i.test(mime)) return false;
+  if (mime.startsWith('image/')) return true;
+  if (mime === 'application/octet-stream' || !mime) {
+    return /\.(jpe?g|png|webp|heic|heif|avif|bmp|gif|jfif|tiff?)$/i.test(fileName);
+  }
+  return false;
+}
+
 /**
  * Fallback parser for public "Anyone with the link" Google Drive folders when neither OAuth token
- * nor GOOGLE_DRIVE_API_KEY is available: parses Google's lightweight embeddedfolderview HTML.
+ * nor GOOGLE_DRIVE_API_KEY is available (or when an OAuth token has restricted drive.file scope
+ * and Drive v3 returns an empty list for a public folder).
  */
 async function scrapePublicEmbeddedFolder(folderId: string): Promise<{
   folderName: string;
@@ -234,7 +256,9 @@ async function scrapePublicEmbeddedFolder(folderId: string): Promise<{
   const res = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     },
+    redirect: 'follow',
   });
   if (!res.ok) {
     throw new Error('Folder is private or link is invalid. Set folder access to "Anyone with the link".');
@@ -242,70 +266,81 @@ async function scrapePublicEmbeddedFolder(folderId: string): Promise<{
   const html = await res.text();
 
   const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
-  const folderName = titleMatch?.[1]?.replace(/\s*-\s*Google Drive$/i, '').trim() || 'Shared Drive Folder';
+  const folderName = decodeHtmlEntities(
+    titleMatch?.[1]?.replace(/\s*-\s*Google Drive$/i, '').trim() || 'Shared Drive Folder'
+  );
 
   const images: DriveImageFile[] = [];
   const subfolders: DriveSubfolderInfo[] = [];
   const seenIds = new Set<string>();
 
-  // Match entry blocks in embeddedfolderview: /file/d/<ID>/ or /drive/folders/<ID>
-  const entryRegex = /href="https:\/\/drive\.google\.com\/(file\/d\/|drive\/folders\/)([a-zA-Z0-9_-]{10,})[^"]*"[^>]*>[\s\S]*?<div class="flip-entry-title">([^<]+)<\/div>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = entryRegex.exec(html)) !== null) {
-    const kind = match[1];
-    const id = match[2];
-    const rawTitle = match[3].trim();
-    if (!id || seenIds.has(id)) continue;
+  const pushEntry = (kind: string, id: string, rawTitle: string) => {
+    if (!id || seenIds.has(id)) return;
     seenIds.add(id);
-
-    if (kind.includes('folders')) {
-      subfolders.push({ id, name: rawTitle });
-    } else if (/\.(jpe?g|png|webp|heic|bmp|gif)$/i.test(rawTitle) || !rawTitle.includes('.')) {
+    const title = decodeHtmlEntities(rawTitle.trim());
+    if (kind.includes('folder')) {
+      subfolders.push({ id, name: title });
+    } else if (
+      /\.(jpe?g|png|webp|heic|heif|avif|bmp|gif|jfif|tiff?)$/i.test(title) ||
+      !title.includes('.')
+    ) {
       images.push({
         id,
-        name: sanitizeDriveFilename(rawTitle, id),
+        name: sanitizeDriveFilename(title, id),
         mimeType: 'image/jpeg',
         sizeBytes: 0,
       });
+    }
+  };
+
+  // Pattern 1: Standard embeddedfolderview href + flip-entry-title
+  const entryRegex =
+    /href=["']https:\/\/drive\.google\.com\/(file\/d\/|drive\/folders\/|open\?id=)([a-zA-Z0-9_-]{10,})[^"']*["'][^>]*>[\s\S]*?<div[^>]*class=["'][^"']*flip-entry-title[^"']*["'][^>]*>([^<]+)<\/div>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = entryRegex.exec(html)) !== null) {
+    const kindRaw = match[1];
+    const id = match[2];
+    const rawTitle = match[3];
+    // For open?id= links, infer folder if the block mentions flip-entry-folder / folder icon
+    const snippet = html.slice(Math.max(0, match.index - 200), match.index + match[0].length + 200);
+    const isFolder = kindRaw.includes('folders') || /folder/i.test(snippet.slice(0, 120));
+    pushEntry(isFolder ? 'folder' : 'file', id, rawTitle);
+  }
+
+  // Pattern 2: Fallback entry-<ID> containers if Google changed href layout
+  if (images.length === 0 && subfolders.length === 0) {
+    const blockRegex =
+      /id=["']entry-([a-zA-Z0-9_-]{10,})["'][\s\S]{0,1200}?class=["'][^"']*flip-entry-title[^"']*["'][^>]*>([^<]+)<\/div>/gi;
+    while ((match = blockRegex.exec(html)) !== null) {
+      const id = match[1];
+      const rawTitle = match[2];
+      const snippet = html.slice(match.index, match.index + Math.min(400, match[0].length));
+      const isFolder = /drive\/folders\/|mime-type-folder|folder\.png|folder\.svg/i.test(snippet);
+      pushEntry(isFolder ? 'folder' : 'file', id, rawTitle);
     }
   }
 
   return { folderName, images, subfolders };
 }
 
-/**
- * Lists all image files (and direct subfolders) inside a Google Drive folder using:
- *   Tier 1: OAuth Bearer token (fastest, 1000 files/page, exact width/height metadata)
- *   Tier 2: GOOGLE_DRIVE_API_KEY (1000 files/page for public folders)
- *   Tier 3: Zero-key embeddedfolderview HTML parser for public shared links
- */
-async function listSingleFolderContents(params: {
+async function queryDriveV3Folder(params: {
   folderId: string;
   accessToken?: string | null;
   apiKey?: string;
   subfolderLabel?: string | null;
+  strictMimeFilter?: boolean;
 }): Promise<{
+  ok: boolean;
   folderName: string;
   images: DriveImageFile[];
   subfolders: DriveSubfolderInfo[];
 }> {
-  const { folderId, accessToken, apiKey, subfolderLabel = null } = params;
-
-  if (!accessToken && !apiKey) {
-    const scraped = await scrapePublicEmbeddedFolder(folderId);
-    return {
-      folderName: scraped.folderName,
-      images: scraped.images.map((img) => ({ ...img, subfolderName: subfolderLabel })),
-      subfolders: scraped.subfolders,
-    };
-  }
-
+  const { folderId, accessToken, apiKey, subfolderLabel = null, strictMimeFilter = true } = params;
   const authHeaders: Record<string, string> = accessToken
     ? { Authorization: `Bearer ${accessToken}` }
     : {};
   const keyParam = !accessToken && apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
 
-  // 1. Fetch folder title in parallel with first page of items
   let folderName = subfolderLabel || 'Google Drive Folder';
   const metaPromise = fetch(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}?fields=id,name&supportsAllDrives=true${keyParam}`,
@@ -316,47 +351,65 @@ async function listSingleFolderContents(params: {
 
   const images: DriveImageFile[] = [];
   const subfolders: DriveSubfolderInfo[] = [];
+  const seenImg = new Set<string>();
+  const seenSub = new Set<string>();
   let pageToken: string | null = null;
   let pages = 0;
 
-  const q = `'${folderId}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType contains 'image/')`;
+  const q = strictMimeFilter
+    ? `'${folderId}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or mimeType = 'application/vnd.google-apps.shortcut' or mimeType contains 'image/')`
+    : `'${folderId}' in parents and trashed = false`;
 
   do {
     let listUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(
       q
-    )}&fields=nextPageToken,files(id,name,mimeType,size,thumbnailLink,imageMediaMetadata(width,height))&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true${keyParam}`;
+    )}&fields=nextPageToken,files(id,name,mimeType,size,thumbnailLink,imageMediaMetadata(width,height),shortcutDetails(targetId,targetMimeType))&orderBy=name&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true${keyParam}`;
     if (pageToken) {
       listUrl += `&pageToken=${encodeURIComponent(pageToken)}`;
     }
 
     const res = await fetch(listUrl, { headers: authHeaders });
     if (!res.ok) {
-      // If OAuth token belongs to a different user and Drive v3 denied public fallback, try zero-key public scrape
-      if (pages === 0) {
-        const scraped = await scrapePublicEmbeddedFolder(folderId);
-        return {
-          folderName: scraped.folderName,
-          images: scraped.images.map((img) => ({ ...img, subfolderName: subfolderLabel })),
-          subfolders: scraped.subfolders,
-        };
-      }
-      break;
+      return { ok: false, folderName, images, subfolders };
     }
 
     const data = await res.json();
     for (const f of data.files || []) {
       if (f.mimeType === 'application/vnd.google-apps.folder') {
-        subfolders.push({ id: f.id, name: f.name });
-      } else if (typeof f.mimeType === 'string' && f.mimeType.startsWith('image/')) {
-        // Skip RAW files if Drive labels them image/x-sony-arw etc. (keep web-viewable photos)
-        if (/raw|arw|cr2|cr3|nef|dng|raf|orf|rw2/i.test(f.mimeType)) continue;
+        if (!seenSub.has(f.id)) {
+          seenSub.add(f.id);
+          subfolders.push({ id: f.id, name: f.name });
+        }
+      } else if (f.mimeType === 'application/vnd.google-apps.shortcut' && f.shortcutDetails?.targetId) {
+        const tId = f.shortcutDetails.targetId;
+        const tMime = f.shortcutDetails.targetMimeType || '';
+        if (tMime === 'application/vnd.google-apps.folder') {
+          if (!seenSub.has(tId)) {
+            seenSub.add(tId);
+            subfolders.push({ id: tId, name: f.name });
+          }
+        } else if (isSupportedImageFile(tMime, f.name) && !seenImg.has(tId)) {
+          seenImg.add(tId);
+          images.push({
+            id: tId,
+            name: f.name,
+            mimeType: tMime || 'image/jpeg',
+            sizeBytes: Number(f.size) || 0,
+            width: f.imageMediaMetadata?.width || undefined,
+            height: f.imageMediaMetadata?.height || undefined,
+            thumbnailLink: f.thumbnailLink || undefined,
+            subfolderName: subfolderLabel,
+          });
+        }
+      } else if (isSupportedImageFile(f.mimeType, f.name) && !seenImg.has(f.id)) {
+        seenImg.add(f.id);
         if (f.thumbnailLink) {
           thumbLinkCache.set(f.id, { url: f.thumbnailLink, ts: Date.now() });
         }
         images.push({
           id: f.id,
           name: f.name,
-          mimeType: f.mimeType,
+          mimeType: f.mimeType || 'image/jpeg',
           sizeBytes: Number(f.size) || 0,
           width: f.imageMediaMetadata?.width || undefined,
           height: f.imageMediaMetadata?.height || undefined,
@@ -373,7 +426,97 @@ async function listSingleFolderContents(params: {
   const meta = await metaPromise;
   if (meta?.name) folderName = meta.name;
 
-  return { folderName, images, subfolders };
+  return { ok: true, folderName, images, subfolders };
+}
+
+/**
+ * Lists all image files (and direct subfolders) inside a Google Drive folder using:
+ *   Tier 1: OAuth Bearer token (fastest, 1000 files/page, exact width/height metadata)
+ *   Tier 1b: OAuth without strict mimeType filter (catches octet-stream photos/shortcuts)
+ *   Tier 2: GOOGLE_DRIVE_API_KEY (for public folders when OAuth is missing or drive.file-scoped!)
+ *   Tier 3: Zero-key embeddedfolderview HTML parser for public shared links
+ */
+async function listSingleFolderContents(params: {
+  folderId: string;
+  accessToken?: string | null;
+  apiKey?: string;
+  subfolderLabel?: string | null;
+}): Promise<{
+  folderName: string;
+  images: DriveImageFile[];
+  subfolders: DriveSubfolderInfo[];
+}> {
+  const { folderId, accessToken, apiKey, subfolderLabel = null } = params;
+  let bestFolderName = subfolderLabel || 'Google Drive Folder';
+
+  // Tier 1: OAuth Bearer token
+  if (accessToken) {
+    const r1 = await queryDriveV3Folder({
+      folderId,
+      accessToken,
+      subfolderLabel,
+      strictMimeFilter: true,
+    });
+    if (r1.folderName && r1.folderName !== 'Google Drive Folder') bestFolderName = r1.folderName;
+    if (r1.ok && (r1.images.length > 0 || r1.subfolders.length > 0)) {
+      return { folderName: r1.folderName, images: r1.images, subfolders: r1.subfolders };
+    }
+    // Tier 1b: Retry OAuth without mimeType filter (catches octet-stream / unusual image MIME types)
+    if (r1.ok) {
+      const r1b = await queryDriveV3Folder({
+        folderId,
+        accessToken,
+        subfolderLabel,
+        strictMimeFilter: false,
+      });
+      if (r1b.folderName && r1b.folderName !== 'Google Drive Folder') bestFolderName = r1b.folderName;
+      if (r1b.ok && (r1b.images.length > 0 || r1b.subfolders.length > 0)) {
+        return { folderName: r1b.folderName, images: r1b.images, subfolders: r1b.subfolders };
+      }
+    }
+  }
+
+  // Tier 2: Public API key (crucial when OAuth token uses drive.file scope and returns 200 [])
+  if (apiKey) {
+    const r2 = await queryDriveV3Folder({
+      folderId,
+      accessToken: null,
+      apiKey,
+      subfolderLabel,
+      strictMimeFilter: true,
+    });
+    if (r2.folderName && r2.folderName !== 'Google Drive Folder') bestFolderName = r2.folderName;
+    if (r2.ok && (r2.images.length > 0 || r2.subfolders.length > 0)) {
+      return { folderName: r2.folderName, images: r2.images, subfolders: r2.subfolders };
+    }
+    if (r2.ok) {
+      const r2b = await queryDriveV3Folder({
+        folderId,
+        accessToken: null,
+        apiKey,
+        subfolderLabel,
+        strictMimeFilter: false,
+      });
+      if (r2b.folderName && r2b.folderName !== 'Google Drive Folder') bestFolderName = r2b.folderName;
+      if (r2b.ok && (r2b.images.length > 0 || r2b.subfolders.length > 0)) {
+        return { folderName: r2b.folderName, images: r2b.images, subfolders: r2b.subfolders };
+      }
+    }
+  }
+
+  // Tier 3: Zero-key public embeddedfolderview HTML fallback (always runs when API tiers return empty/fail!)
+  try {
+    const scraped = await scrapePublicEmbeddedFolder(folderId);
+    return {
+      folderName: scraped.folderName !== 'Shared Drive Folder' ? scraped.folderName : bestFolderName,
+      images: scraped.images.map((img) => ({ ...img, subfolderName: subfolderLabel })),
+      subfolders: scraped.subfolders,
+    };
+  } catch (err) {
+    // If both API and public scrape failed, only return empty if API succeeded with 0 files
+    if (!accessToken && !apiKey) throw err;
+    return { folderName: bestFolderName, images: [], subfolders: [] };
+  }
 }
 
 /**
