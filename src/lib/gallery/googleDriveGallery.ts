@@ -231,15 +231,26 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&#x27;/gi, "'");
 }
 
+const RAW_OR_NON_JPG_EXT_REGEX =
+  /\.(cr3|cr2|crw|arw|sr2|srf|nef|nrw|dng|raf|orf|rw2|rwl|pef|raw|3fr|iiq|erf|mef|kdc|dcr|srw|gpr|xmp|psd|psb|tiff?|mp4|mov|mxf|avi|mkv|mts|m2ts|wmv|webm|3gp|m4v|mpg|mpeg|pdf|zip|rar|7z)$/i;
+
+const JPG_EXT_REGEX = /\.(jpe?g|jfif)$/i;
+
 function isSupportedImageFile(mimeType?: string | null, name?: string | null): boolean {
-  const mime = (mimeType || '').toLowerCase();
-  const fileName = (name || '').toLowerCase();
-  if (/raw|arw|cr2|cr3|nef|dng|raf|orf|rw2/i.test(mime)) return false;
-  if (mime.startsWith('image/')) return true;
-  if (mime === 'application/octet-stream' || !mime) {
-    return /\.(jpe?g|png|webp|heic|heif|avif|bmp|gif|jfif|tiff?)$/i.test(fileName);
+  const mime = (mimeType || '').toLowerCase().trim();
+  const fileName = (name || '').toLowerCase().trim();
+
+  // 1. Always reject RAW, video, archive, PDF & non-JPG extensions first (even if Drive mislabels MIME!)
+  if (fileName && RAW_OR_NON_JPG_EXT_REGEX.test(fileName)) return false;
+  if (/raw|arw|cr2|cr3|crw|nef|nrw|dng|raf|orf|rw2|pef|sr2|srf|tiff|video|audio|pdf|photoshop/i.test(mime)) {
+    return false;
   }
-  return false;
+
+  // 2. Strictly allow only JPEG / JPG photos
+  if (fileName) {
+    return JPG_EXT_REGEX.test(fileName);
+  }
+  return mime === 'image/jpeg' || mime === 'image/jpg' || mime === 'image/pjpeg';
 }
 
 /**
@@ -280,10 +291,7 @@ async function scrapePublicEmbeddedFolder(folderId: string): Promise<{
     const title = decodeHtmlEntities(rawTitle.trim());
     if (kind.includes('folder')) {
       subfolders.push({ id, name: title });
-    } else if (
-      /\.(jpe?g|png|webp|heic|heif|avif|bmp|gif|jfif|tiff?)$/i.test(title) ||
-      !title.includes('.')
-    ) {
+    } else if (JPG_EXT_REGEX.test(title) && !RAW_OR_NON_JPG_EXT_REGEX.test(title)) {
       images.push({
         id,
         name: sanitizeDriveFilename(title, id),
