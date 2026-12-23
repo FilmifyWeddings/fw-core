@@ -357,41 +357,10 @@ export function UploadSettingsModal({
       setDriveSuccessMsg(
         data.importedCount > 0
           ? data.faceAiQueued > 0
-            ? `Imported ${data.importedCount} photos from "${data.folderName}" in ${secs}s. Face AI is indexing all ${data.faceAiQueued} photos...`
+            ? `Imported ${data.importedCount} photos from "${data.folderName}" in ${secs}s. Face AI is scanning in the backend — you can safely close or refresh this tab!`
             : `Imported ${data.importedCount} photos from "${data.folderName}" in ${secs}s (Face AI is OFF — zero GPU used).`
           : data.message || 'All photos from this folder are already synced.'
       );
-
-      // Drive the reliable resumable Face AI batch loop in the background ONLY when Face AI is ON
-      if (data.faceAiQueued > 0 && galleryId) {
-        (async () => {
-          try {
-            let offset = 0;
-            const limit = 32;
-            let hasMore = true;
-            let safetyLoops = 0;
-            while (hasMore && safetyLoops < 250) {
-              safetyLoops++;
-              const idxRes = await fetch(
-                `/api/gallery/reindex?gallery_id=${encodeURIComponent(galleryId)}&offset=${offset}&limit=${limit}`,
-                { method: 'POST' }
-              );
-              if (!idxRes.ok) break;
-              const idxJson = await idxRes.json();
-              if (!idxJson.success || idxJson.skipped) break;
-              hasMore = Boolean(idxJson.hasMore);
-              offset = idxJson.nextOffset ?? offset + limit;
-            }
-            // Re-match all pre-registered guests once complete
-            await fetch(
-              `/api/gallery/reindex?gallery_id=${encodeURIComponent(galleryId)}&rematch_guests=true&match_only=true`,
-              { method: 'POST' }
-            );
-          } catch (aiErr) {
-            console.warn('[UploadSettingsModal] Background Face AI batch loop warning:', aiErr);
-          }
-        })();
-      }
 
       if (onDriveImportSuccess) {
         onDriveImportSuccess({

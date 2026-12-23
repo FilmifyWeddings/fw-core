@@ -24,6 +24,7 @@ import {
   Share2,
   Eye,
   RefreshCw,
+  Loader2,
   Plus,
   X,
   Copy,
@@ -364,6 +365,56 @@ function AlbumStudioContent() {
   const [lightboxPhotosList, setLightboxPhotosList] = useState<any[] | null>(null);
   const [isReindexing, setIsReindexing] = useState(false);
   const [reindexProgress, setReindexProgress] = useState<string>('');
+  const [bgFaceJob, setBgFaceJob] = useState<{
+    status: 'idle' | 'queued' | 'running' | 'completed' | 'error';
+    totalPhotos: number;
+    scannedPhotos: number;
+    remainingPhotos: number;
+    totalFacesFound: number;
+    percent: number;
+    queuePosition?: number;
+    lastError?: string | null;
+  } | null>(null);
+  const [dismissedBgFaceJob, setDismissedBgFaceJob] = useState(false);
+
+  const pollBgFaceIndexStatus = useCallback(async () => {
+    if (!gallery?.id) return null;
+    try {
+      const res = await fetch(`/api/gallery/face-index-status?gallery_id=${encodeURIComponent(gallery.id)}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.success && data.job) {
+        setBgFaceJob(data.job);
+        if (data.job.status === 'running' || data.job.status === 'queued') {
+          setDismissedBgFaceJob(false);
+        }
+        return data.job;
+      }
+    } catch (_) {}
+    return null;
+  }, [gallery?.id]);
+
+  useEffect(() => {
+    if (!gallery?.id) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = async () => {
+      const job = await pollBgFaceIndexStatus();
+      if (!active) return;
+      if (job?.status === 'running' || job?.status === 'queued') {
+        timer = setTimeout(tick, 4000);
+      }
+    };
+    tick();
+
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [gallery?.id, pollBgFaceIndexStatus]);
 
   // Face AI State
   const [isFaceAiEnabledState, setIsFaceAiEnabledState] = useState<boolean>(true);
@@ -4034,6 +4085,10 @@ function AlbumStudioContent() {
         onStartUpload={handleStartUpload}
         onDriveImportSuccess={() => {
           loadData();
+          setDismissedBgFaceJob(false);
+          setTimeout(() => {
+            pollBgFaceIndexStatus();
+          }, 500);
         }}
         isDesktopEngineActive={isDesktopEngineActive}
         duplicateFiles={duplicateFiles}
@@ -5305,6 +5360,74 @@ function AlbumStudioContent() {
               </span>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Persistent Backend Face AI Background Scan Banner */}
+      {bgFaceJob && !dismissedBgFaceJob && (bgFaceJob.status === 'queued' || bgFaceJob.status === 'running' || (bgFaceJob.status === 'completed' && bgFaceJob.totalPhotos > 0) || bgFaceJob.status === 'error') && (
+        <div className="fixed bottom-5 right-5 z-50 w-[330px] max-w-[calc(100vw-2rem)] bg-[#FFFDF9] border border-[#EAE5DA] rounded-2xl shadow-[0_18px_48px_-12px_rgba(24,21,18,0.28)] p-4 space-y-2.5 animate-in slide-in-from-bottom-4 duration-200">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {bgFaceJob.status === 'running' || bgFaceJob.status === 'queued' ? (
+                <Loader2 className="w-4 h-4 text-amber-600 animate-spin shrink-0" />
+              ) : bgFaceJob.status === 'completed' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
+              <span className="text-xs font-black text-zinc-900 truncate">
+                {bgFaceJob.status === 'queued'
+                  ? `Face AI Queued (#${bgFaceJob.queuePosition || 1} in line)`
+                  : bgFaceJob.status === 'running'
+                  ? 'Face AI Scanning (Backend)'
+                  : bgFaceJob.status === 'completed'
+                  ? 'Face AI Scan Complete'
+                  : 'Face AI Scan Paused'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedBgFaceJob(true)}
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+              title="Hide banner"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="w-full h-2 bg-zinc-100 rounded-full overflow-hidden">
+            <div
+              className={`h-full transition-all duration-300 ${
+                bgFaceJob.status === 'completed'
+                  ? 'bg-emerald-500'
+                  : bgFaceJob.status === 'error'
+                  ? 'bg-rose-500'
+                  : bgFaceJob.status === 'queued'
+                  ? 'bg-amber-300 animate-pulse'
+                  : 'bg-amber-500'
+              }`}
+              style={{ width: `${bgFaceJob.status === 'queued' ? 15 : Math.min(100, Math.max(2, bgFaceJob.percent || 0))}%` }}
+            />
+          </div>
+
+          <div className="flex items-center justify-between text-[11px] font-bold text-zinc-600">
+            <span>
+              {bgFaceJob.status === 'queued'
+                ? 'Waiting for next free GPU slot...'
+                : `${bgFaceJob.scannedPhotos.toLocaleString()} / ${bgFaceJob.totalPhotos.toLocaleString()} photos`}
+            </span>
+            <span className="text-amber-800">{bgFaceJob.status === 'queued' ? 'Queued' : `${bgFaceJob.percent}%`}</span>
+          </div>
+
+          <p className="text-[10px] text-zinc-500 font-medium leading-snug">
+            {bgFaceJob.status === 'queued'
+              ? 'Other galleries are currently scanning. Yours will start automatically — safe to close or refresh this tab.'
+              : bgFaceJob.status === 'running'
+              ? `Found ${bgFaceJob.totalFacesFound.toLocaleString()} faces so far. Safe to close or refresh this tab — scanning continues on server.`
+              : bgFaceJob.status === 'completed'
+              ? `All photos indexed. Guests can now register their selfie for instant matching.`
+              : bgFaceJob.lastError || 'Click Re-index to resume from where it stopped.'}
+          </p>
         </div>
       )}
 

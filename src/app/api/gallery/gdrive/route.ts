@@ -11,6 +11,7 @@ import {
   matchGalleryFacesFast,
   upsertGalleryFacesInCache,
 } from '@/lib/gallery/faceMatchEngine';
+import { startBackgroundFaceIndex } from '@/lib/gallery/faceIndexWorker';
 
 export const dynamic = 'force-dynamic';
 
@@ -315,12 +316,14 @@ export async function POST(req: NextRequest) {
         .eq('id', galleryId);
     }
 
-    // 7. Reliable Resumable Face AI Indexing
-    //    NOTE: Never rely on a post-response fire-and-forget IIFE on serverless/Node hosting because
-    //    the container freezes right after HTTP 200 (which stopped indexing after ~30 photos on 3,938-photo galleries!).
-    //    Instead, return `faceAiQueued` + `faceAiEnabled` so the client drives the complete resumable
-    //    `/api/gallery/reindex?gallery_id=...&only_unindexed=true&limit=32` batch loop until 100% finished!
+    // 7. Start Persistent Backend Face AI Indexing Worker (NO browser tab required!)
+    //    Runs on the Node.js VPS server, skips already-scanned photos (zero duplicate scans when
+    //    importing Haldi / Mehendi / Sangeet / Wedding separately), and persists progress to disk.
     const totalImportedBytes = newDriveImages.reduce((sum, img) => sum + (Number(img.sizeBytes) || 0), 0);
+    let faceIndexJob = null;
+    if (isFaceAiEnabled && insertedAll.length > 0) {
+      faceIndexJob = startBackgroundFaceIndex(galleryId);
+    }
 
     return NextResponse.json({
       success: true,
@@ -331,6 +334,7 @@ export async function POST(req: NextRequest) {
       albumsCreated: colNameMap.size,
       faceAiEnabled: isFaceAiEnabled,
       faceAiQueued: isFaceAiEnabled ? insertedAll.length : 0,
+      faceIndexJob,
       elapsedMs: Date.now() - t0,
     });
   } catch (err: any) {
