@@ -14,6 +14,7 @@ import {
 import { startBackgroundFaceIndex } from '@/lib/gallery/faceIndexWorker';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 const isValidUuid = (val: any): boolean =>
   Boolean(val && typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim()));

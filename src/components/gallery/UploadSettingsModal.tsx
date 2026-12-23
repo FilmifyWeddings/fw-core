@@ -104,6 +104,28 @@ function GoogleDriveLogo({ className = 'w-5 h-5' }: { className?: string }) {
   );
 }
 
+async function readApiJsonSafely(res: Response, fallbackMsg: string): Promise<any> {
+  const contentType = res.headers.get('content-type') || '';
+  const text = await res.text();
+  if (!contentType.includes('application/json')) {
+    const trimmed = text.trim();
+    if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html') || res.status >= 500) {
+      throw new Error(
+        res.status === 502 || res.status === 503
+          ? 'Server is updating right now. Please wait 1–2 minutes and try again.'
+          : res.status === 504 || res.status === 524
+          ? 'Folder scan timed out (too many subfolders). Try importing one sub-event folder at a time.'
+          : `${fallbackMsg} (HTTP ${res.status})`
+      );
+    }
+  }
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`${fallbackMsg} (HTTP ${res.status})`);
+  }
+}
+
 export function UploadSettingsModal({
   isOpen,
   onClose,
@@ -202,7 +224,7 @@ export function UploadSettingsModal({
       if (search.trim()) params.set('search', search.trim());
 
       const res = await fetch(`/api/storage/google/folders?${params.toString()}`);
-      const data = await res.json();
+      const data = await readApiJsonSafely(res, 'Unable to load Google Drive folders');
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Unable to load Google Drive folders');
       }
@@ -295,7 +317,10 @@ export function UploadSettingsModal({
       if (selectedAccountId) params.set('account_id', selectedAccountId);
 
       const res = await fetch(`/api/gallery/gdrive?${params.toString()}`);
-      const data = await res.json();
+      const data = await readApiJsonSafely(
+        res,
+        'Could not read folder. Ensure folder sharing is set to "Anyone with the link".'
+      );
       if (!res.ok || !data.success) {
         throw new Error(
           data.error || 'Could not read folder. Ensure folder sharing is set to "Anyone with the link".'
@@ -348,7 +373,7 @@ export function UploadSettingsModal({
         }),
       });
 
-      const data = await res.json();
+      const data = await readApiJsonSafely(res, 'Failed to import photos from Google Drive');
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to import photos from Google Drive');
       }
