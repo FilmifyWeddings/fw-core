@@ -7,6 +7,7 @@ import {
   normalizeVector,
 } from '@/lib/faceAI';
 import { isGDriveKey, parseGDriveKey } from '@/lib/gallery/googleDriveGallery';
+import { getGalleryPresignedDownloadUrl } from '@/lib/storage/galleryB2Client';
 import {
   DEFAULT_FACE_MATCH_THRESHOLD,
   matchGalleryFacesFast,
@@ -331,28 +332,43 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
       return;
     }
 
-    // 2. Choose Ultra-Fast Direct Cloud-to-Cloud Parallel Path for Public Google Drive photos (0% VPS bytes!)
-    //    or Authenticated VPS Streamer Path for OAuth-private Drive / Backblaze B2 photos.
+    // 2. Ultra-Fast Direct Cloud-to-Cloud Parallel Path (0% VPS image bytes!)
+    //    - Public Google Drive photos: direct `lh3.googleusercontent.com/d/<fileId>=w800`
+    //    - Backblaze B2 photos: short-lived 15-min presigned GET URL (`getGalleryPresignedDownloadUrl`)
+    //    - Private OAuth Drive photos: authenticated VPS streamer fallback
     const firstKey = pendingPhotos[0]?.preview_key || pendingPhotos[0]?.thumbnail_key || '';
     const firstParsed = isGDriveKey(firstKey) ? parseGDriveKey(firstKey) : null;
-    const isPublicGDriveHead = Boolean(firstParsed && firstParsed.accountRef === 'public');
+    const isPrivateOAuthDriveHead = Boolean(firstParsed && firstParsed.accountRef !== 'public');
 
     let chunk: GalleryPhotoRef[] = [];
     let handledDirectParallel = false;
 
-    if (isPublicGDriveHead) {
+    if (!isPrivateOAuthDriveHead && firstKey) {
       const candidateChunk = pendingPhotos.slice(0, MODAL_PARALLEL_TURN_SIZE);
-      const urlItems: Array<{ id: string; url: string }> = [];
-      for (const p of candidateChunk) {
-        const k = p.preview_key || p.thumbnail_key || '';
-        const parsed = isGDriveKey(k) ? parseGDriveKey(k) : null;
-        if (parsed && parsed.accountRef === 'public') {
-          urlItems.push({
-            id: p.id,
-            url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(parsed.fileId)}=w800`,
-          });
-        }
-      }
+      const urlResults = await Promise.all(
+        candidateChunk.map(async (p) => {
+          const k = p.preview_key || p.thumbnail_key || '';
+          if (!k) return null;
+          if (isGDriveKey(k)) {
+            const parsed = parseGDriveKey(k);
+            if (parsed && parsed.accountRef === 'public') {
+              return {
+                id: p.id,
+                url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(parsed.fileId)}=w800`,
+              };
+            }
+            return null;
+          }
+          // Backblaze B2 key -> generate lightweight 15-min presigned URL (0 bytes through VPS!)
+          try {
+            const signedUrl = await getGalleryPresignedDownloadUrl(k, 900);
+            return signedUrl ? { id: p.id, url: signedUrl } : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      const urlItems = urlResults.filter((x): x is { id: string; url: string } => Boolean(x));
 
       if (urlItems.length > 0) {
         const directRes = await extractFacesBatchFromUrls(urlItems, 32);
