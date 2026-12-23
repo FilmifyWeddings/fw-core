@@ -59,6 +59,7 @@ class BatchExtractItem(BaseModel):
     id: str
     image_url: Optional[str] = None
     image_base64: Optional[str] = None
+    auth_header: Optional[str] = None
 
 class BatchExtractRequest(BaseModel):
     items: List[BatchExtractItem]
@@ -68,7 +69,7 @@ class UrlBatchExtractRequest(BaseModel):
     chunk_size: Optional[int] = 32
 
 def decode_image_item(item: BatchExtractItem):
-    """Helper to decode image bytes (base64 or direct URL) into numpy array concurrently."""
+    """Helper to decode image bytes (base64 or direct URL with optional Bearer auth) into numpy array concurrently."""
     try:
         global cv2
         if cv2 is None:
@@ -81,6 +82,8 @@ def decode_image_item(item: BatchExtractItem):
             return item.id, img
         elif item.image_url:
             req_headers = {"User-Agent": "Mozilla/5.0 StudioCore-AI/1.0"}
+            if item.auth_header:
+                req_headers["Authorization"] = item.auth_header
             request = urllib.request.Request(item.image_url, headers=req_headers)
             resp = urllib.request.urlopen(request, timeout=15)
             ct = resp.headers.get("Content-Type", "")
@@ -289,7 +292,12 @@ class StudioCoreFaceService:
 
                 csize = max(8, min(req.chunk_size or 32, 64))
                 raw_items = [
-                    {"id": it.id, "image_url": it.image_url, "image_base64": it.image_base64}
+                    {
+                        "id": it.id,
+                        "image_url": it.image_url,
+                        "image_base64": it.image_base64,
+                        "auth_header": it.auth_header,
+                    }
                     for it in req.items
                 ]
                 chunks = [raw_items[i : i + csize] for i in range(0, len(raw_items), csize)]

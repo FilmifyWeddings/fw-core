@@ -194,7 +194,7 @@ export async function extractFacesBatchFromS3Keys(
  * Returns `{ resultMap, ok }` so callers can gracefully fall back to base64 if needed.
  */
 export async function extractFacesBatchFromUrls(
-  items: Array<{ id: string; url: string }>,
+  items: Array<{ id: string; url: string; authHeader?: string }>,
   chunkSize = 32
 ): Promise<{ resultMap: Map<string, DetectedFace[]>; ok: boolean }> {
   const resultMap = new Map<string, DetectedFace[]>();
@@ -208,7 +208,11 @@ export async function extractFacesBatchFromUrls(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        items: items.map((it) => ({ id: it.id, image_url: it.url })),
+        items: items.map((it) => ({
+          id: it.id,
+          image_url: it.url,
+          ...(it.authHeader ? { auth_header: it.authHeader } : {}),
+        })),
         chunk_size: chunkSize,
       }),
       signal: controller.signal,

@@ -6,7 +6,11 @@ import {
   extractFacesBatchFromUrls,
   normalizeVector,
 } from '@/lib/faceAI';
-import { isGDriveKey, parseGDriveKey } from '@/lib/gallery/googleDriveGallery';
+import {
+  isGDriveKey,
+  parseGDriveKey,
+  resolveDriveAccessToken,
+} from '@/lib/gallery/googleDriveGallery';
 import { getGalleryPresignedDownloadUrl } from '@/lib/storage/galleryB2Client';
 import {
   DEFAULT_FACE_MATCH_THRESHOLD,
@@ -37,7 +41,7 @@ const CACHE_DIR = path.join(process.cwd(), '.face_cache');
 const BATCH_SIZE = 16;
 const CONCURRENT_BATCHES = 2; // 32 photos per fallback VPS batch
 const CHUNK_SIZE = BATCH_SIZE * CONCURRENT_BATCHES;
-const MODAL_PARALLEL_TURN_SIZE = 160; // 160 URLs = 5 parallel L4 GPU chunks per fair turn (0% VPS image bytes!)
+const MODAL_PARALLEL_TURN_SIZE = 320; // 320 URLs = 10 parallel L4 GPU chunks per fair turn (0% VPS image bytes!)
 const MAX_BATCH_RETRIES = 3;
 const MAX_CONCURRENT_SLOTS = 4; // Safe with w800 (~50-80MB RAM total) — fast parallel Round-Robin throughput!
 const INTER_BATCH_YIELD_MS = 120; // Keeps Node.js event loop snappy for live website traffic
@@ -353,30 +357,53 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
       return;
     }
 
-    // 2. Ultra-Fast Direct Cloud-to-Cloud Parallel Path (0% VPS image bytes!)
+    // 2. Ultra-Fast Direct Cloud-to-Cloud Parallel Path for ALL sources (0% VPS image bytes!)
     //    - Public Google Drive photos: direct `lh3.googleusercontent.com/d/<fileId>=w800`
+    //    - Private OAuth Google Drive photos: `lh3.googleusercontent.com/d/<fileId>=w800` + short-lived Bearer token
     //    - Backblaze B2 photos: short-lived 15-min presigned GET URL (`getGalleryPresignedDownloadUrl`)
-    //    - Private OAuth Drive photos: authenticated VPS streamer fallback
+    //    Fans out across up to 10-20 parallel NVIDIA L4 GPUs (~10x faster, same GPU bill!).
     const firstKey = pendingPhotos[0]?.preview_key || pendingPhotos[0]?.thumbnail_key || '';
-    const firstParsed = isGDriveKey(firstKey) ? parseGDriveKey(firstKey) : null;
-    const isPrivateOAuthDriveHead = Boolean(firstParsed && firstParsed.accountRef !== 'public');
-
     let chunk: GalleryPhotoRef[] = [];
     let handledDirectParallel = false;
 
-    if (!isPrivateOAuthDriveHead && firstKey) {
+    if (firstKey) {
       const candidateChunk = pendingPhotos.slice(0, MODAL_PARALLEL_TURN_SIZE);
+
+      // Resolve OAuth token once per unique Drive account in this turn
+      const accountTokenMap = new Map<string, string | null>();
+      const uniqueAcctRefs = Array.from(
+        new Set(
+          candidateChunk
+            .map((p) => {
+              const k = p.preview_key || p.thumbnail_key || '';
+              if (!isGDriveKey(k)) return null;
+              const parsed = parseGDriveKey(k);
+              return parsed && parsed.accountRef !== 'public' ? parsed.accountRef : null;
+            })
+            .filter((x): x is string => Boolean(x))
+        )
+      );
+      await Promise.all(
+        uniqueAcctRefs.map(async (acctRef) => {
+          const tok = await resolveDriveAccessToken(acctRef, false);
+          accountTokenMap.set(acctRef, tok);
+        })
+      );
+
       const urlResults = await Promise.all(
         candidateChunk.map(async (p) => {
           const k = p.preview_key || p.thumbnail_key || '';
           if (!k) return null;
           if (isGDriveKey(k)) {
             const parsed = parseGDriveKey(k);
-            if (parsed && parsed.accountRef === 'public') {
-              return {
-                id: p.id,
-                url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(parsed.fileId)}=w800`,
-              };
+            if (!parsed) return null;
+            const url = `https://lh3.googleusercontent.com/d/${encodeURIComponent(parsed.fileId)}=w800`;
+            if (parsed.accountRef === 'public') {
+              return { id: p.id, url };
+            }
+            const tok = accountTokenMap.get(parsed.accountRef);
+            if (tok) {
+              return { id: p.id, url, authHeader: `Bearer ${tok}` };
             }
             return null;
           }
@@ -389,7 +416,9 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
           }
         })
       );
-      const urlItems = urlResults.filter((x): x is { id: string; url: string } => Boolean(x));
+      const urlItems = urlResults.filter(
+        (x): x is { id: string; url: string; authHeader?: string } => Boolean(x)
+      );
 
       if (urlItems.length > 0) {
         const directRes = await extractFacesBatchFromUrls(urlItems, 32);
