@@ -183,11 +183,20 @@ export async function POST(req: NextRequest) {
       let matchedPhotos: any[] = [];
       if (mergedMatches.length > 0) {
         try {
-          const { data: pData } = await supabaseAdmin
-            .from('gallery_photos')
-            .select('id, gallery_id, preview_key, thumbnail_key, original_key, width, height, created_at, is_selected')
-            .in('id', mergedMatches);
-          matchedPhotos = (pData || []).map((p: any) => ({
+          const chunks: string[][] = [];
+          for (let i = 0; i < mergedMatches.length; i += 200) {
+            chunks.push(mergedMatches.slice(i, i + 200));
+          }
+          const chunkResults = await Promise.all(
+            chunks.map((slice) =>
+              supabaseAdmin
+                .from('gallery_photos')
+                .select('id, gallery_id, collection_id, preview_key, thumbnail_key, original_key, width, height, created_at, is_selected')
+                .in('id', slice)
+            )
+          );
+          const allRows = chunkResults.flatMap((r) => r.data || []);
+          matchedPhotos = allRows.map((p: any) => ({
             ...p,
             preview_url: `/api/gallery/image?key=${encodeURIComponent(p.preview_key)}`,
             thumbnail_url: `/api/gallery/image?key=${encodeURIComponent(p.thumbnail_key || p.preview_key)}`,
@@ -283,15 +292,24 @@ export async function POST(req: NextRequest) {
     let matchedPhotos: any[] = [];
     if (matchedPhotoIds.length > 0) {
       try {
-        const { data: pData } = await supabaseAdmin
-          .from('gallery_photos')
-          .select('id, gallery_id, preview_key, thumbnail_key, original_key, width, height, created_at, is_selected')
-          .in('id', matchedPhotoIds);
-        matchedPhotos = (pData || []).map((p: any) => ({
-            ...p,
-            preview_url: `/api/gallery/image?key=${encodeURIComponent(p.preview_key)}`,
-            thumbnail_url: `/api/gallery/image?key=${encodeURIComponent(p.thumbnail_key || p.preview_key)}`,
-          }));
+        const chunks: string[][] = [];
+        for (let i = 0; i < matchedPhotoIds.length; i += 200) {
+          chunks.push(matchedPhotoIds.slice(i, i + 200));
+        }
+        const chunkResults = await Promise.all(
+          chunks.map((slice) =>
+            supabaseAdmin
+              .from('gallery_photos')
+              .select('id, gallery_id, collection_id, preview_key, thumbnail_key, original_key, width, height, created_at, is_selected')
+              .in('id', slice)
+          )
+        );
+        const allRows = chunkResults.flatMap((r) => r.data || []);
+        matchedPhotos = allRows.map((p: any) => ({
+          ...p,
+          preview_url: `/api/gallery/image?key=${encodeURIComponent(p.preview_key)}`,
+          thumbnail_url: `/api/gallery/image?key=${encodeURIComponent(p.thumbnail_key || p.preview_key)}`,
+        }));
       } catch (pErr) {
         console.warn('[GuestRegister] Failed to fetch matched photo rows:', pErr);
       }

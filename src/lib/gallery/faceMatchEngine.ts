@@ -16,7 +16,7 @@ interface CachedGalleryFaces {
 
 const CACHE_DIR = path.join(process.cwd(), '.face_cache');
 const RECORD_STRIDE = 36 + 512 * 4; // 36-byte UUID string + 2048-byte Float32[512] = 2084 bytes
-const MEM_TTL_MS = 180_000;
+const MEM_TTL_MS = 1_800_000; // 30-min hot RAM TTL so guest selfies match in ~15-40ms without re-reading disk!
 
 const globalCache: Map<string, CachedGalleryFaces> =
   (globalThis as any).__galleryFaceVectorCache || new Map<string, CachedGalleryFaces>();
