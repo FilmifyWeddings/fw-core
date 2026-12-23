@@ -133,29 +133,30 @@ function saveJobStatus(state: FaceIndexJobState): void {
 }
 
 export function getFaceIndexJobStatus(galleryId: string): FaceIndexJobState {
+  // Always check disk snapshot too because PM2 cluster mode runs 2 separate Node.js workers!
   const mem = globalJobs.get(galleryId);
-  if (mem) {
-    const qIdx = globalRRQueue.findIndex((q) => q.galleryId === galleryId);
-    if (qIdx >= 0 && !globalActiveGalleryIds.has(galleryId)) {
-      return { ...mem, queuePosition: qIdx + 1 };
-    }
-    return mem;
-  }
-
+  let disk: FaceIndexJobState | null = null;
   try {
     const file = getJobStatusPath(galleryId);
     if (fs.existsSync(file)) {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as FaceIndexJobState;
-      if (
-        (parsed.status === 'running' || parsed.status === 'queued') &&
-        !globalActiveGalleryIds.has(galleryId) &&
-        !globalRRQueue.some((q) => q.galleryId === galleryId)
-      ) {
-        return { ...parsed, status: 'idle', queuePosition: undefined };
-      }
-      return parsed;
+      disk = JSON.parse(fs.readFileSync(file, 'utf8')) as FaceIndexJobState;
     }
   } catch (_) {}
+
+  let best: FaceIndexJobState | null = null;
+  if (mem && disk) {
+    best = new Date(disk.updatedAt).getTime() > new Date(mem.updatedAt).getTime() ? disk : mem;
+  } else {
+    best = disk || mem || null;
+  }
+
+  if (best) {
+    const qIdx = globalRRQueue.findIndex((q) => q.galleryId === galleryId);
+    if (qIdx >= 0 && !globalActiveGalleryIds.has(galleryId)) {
+      return { ...best, queuePosition: qIdx + 1 };
+    }
+    return best;
+  }
 
   return {
     galleryId,
@@ -308,6 +309,26 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
 
     const totalPhotos = entry.allPhotos.length;
     const pendingPhotos = entry.allPhotos.filter((p) => !entry.scannedSet.has(p.id));
+    const alreadyDoneCount = Math.max(0, totalPhotos - pendingPhotos.length);
+
+    // Persist totalPhotos IMMEDIATELY before calling Modal GPU so the UI never shows "0 / 0 photos"!
+    if (pendingPhotos.length > 0) {
+      saveJobStatus({
+        galleryId,
+        status: 'running',
+        totalPhotos,
+        scannedPhotos: alreadyDoneCount,
+        remainingPhotos: pendingPhotos.length,
+        newlyScannedInRun: entry.newlyScannedInRun,
+        totalFacesFound: entry.totalFacesFound,
+        percent: totalPhotos > 0 ? Math.round((alreadyDoneCount / totalPhotos) * 100) : 0,
+        startedAt: entry.startedAt,
+        updatedAt: new Date().toISOString(),
+        finishedAt: null,
+        lastError: null,
+        needsRescan: false,
+      });
+    }
 
     if (pendingPhotos.length === 0) {
       saveScannedPhotoIds(galleryId, entry.scannedSet);

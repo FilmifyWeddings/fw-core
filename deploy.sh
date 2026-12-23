@@ -138,8 +138,8 @@ fi
 echo "Restarting PM2 apps via ecosystem.config.js..."
 cd /var/www/fw-core || exit 1
 pm2 delete fw-core 2>/dev/null || true
-# Note: Do NOT pass --update-env with --only on PM2 v7 (causes stale 200M max_memory_restart inheritance from webhook-listener!)
-pm2 start ecosystem.config.js --only fw-core
+# Explicitly enforce --max-memory-restart 1200M to prevent PM2 v7 stale 200M restart loops!
+pm2 start ecosystem.config.js --only fw-core --max-memory-restart 1200M
 pm2 restart ecosystem.config.js --only "baileys-worker" 2>/dev/null || pm2 start ecosystem.config.js --only "baileys-worker" 2>/dev/null || true
 pm2 save
 
