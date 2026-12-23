@@ -31,6 +31,17 @@ export async function register() {
     (globalThis as any).__baileysReconnectInitialized = true;
 
     console.log('[instrumentation] Node.js runtime detected. Initializing...');
+
+    // Auto-resume any unfinished Face AI background scans after deploy/restart (run on primary cluster worker only)
+    const isPrimaryInstance = !process.env.NODE_APP_INSTANCE || process.env.NODE_APP_INSTANCE === '0';
+    if (isPrimaryInstance) {
+      setTimeout(() => {
+        import('@/lib/gallery/faceIndexWorker')
+          .then(({ autoResumePendingFaceIndexJobs }) => autoResumePendingFaceIndexJobs())
+          .catch((err) => console.warn('[instrumentation] Face AI auto-resume notice:', err));
+      }, 15000);
+    }
+
     if (process.env.DISABLE_WHATSAPP_WORKER === 'true') {
       console.log('[instrumentation] Baileys Auto-Reconnect and Poller disabled via environment variable.');
       return;

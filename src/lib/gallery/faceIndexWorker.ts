@@ -700,3 +700,36 @@ export function startBackgroundFaceIndex(
 
   return getFaceIndexJobStatus(galleryId);
 }
+
+/**
+ * Automatically resumes any unfinished Face AI jobs found in `.face_cache/*.job.json`
+ * after a server restart or deployment — zero manual clicks ever required!
+ */
+export function autoResumePendingFaceIndexJobs(): number {
+  let resumed = 0;
+  try {
+    ensureCacheDir();
+    const files = fs.readdirSync(CACHE_DIR);
+    for (const file of files) {
+      if (!file.endsWith('.job.json')) continue;
+      try {
+        const raw = fs.readFileSync(path.join(CACHE_DIR, file), 'utf8');
+        const state = JSON.parse(raw) as FaceIndexJobState;
+        if (
+          state?.galleryId &&
+          (state.status === 'running' || state.status === 'queued') &&
+          (state.remainingPhotos > 0 || state.totalPhotos === 0)
+        ) {
+          startBackgroundFaceIndex(state.galleryId);
+          resumed++;
+        }
+      } catch (_) {}
+    }
+    if (resumed > 0) {
+      console.log(`[FaceIndexWorker] Auto-resumed ${resumed} pending Face AI scan job(s) after boot.`);
+    }
+  } catch (err) {
+    console.warn('[FaceIndexWorker] Auto-resume scan error:', err);
+  }
+  return resumed;
+}
