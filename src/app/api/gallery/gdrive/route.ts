@@ -229,20 +229,25 @@ export async function POST(req: NextRequest) {
         )
       );
 
-      for (const subName of uniqueSubNames) {
-        const key = subName.toLowerCase();
-        if (!colNameMap.has(key)) {
-          const { data: newCol } = await supabaseAdmin
-            .from('gallery_collections')
-            .insert({
-              gallery_id: galleryId,
-              name: subName,
-              slug: `${slugifyAlbum(subName)}-${Math.random().toString(36).slice(2, 6)}`,
-            })
-            .select('id')
-            .maybeSingle();
-          if (newCol?.id) {
-            colNameMap.set(key, newCol.id);
+      const missingNames = uniqueSubNames.filter((subName) => !colNameMap.has(subName.toLowerCase()));
+      if (missingNames.length > 0) {
+        const createdCols = await Promise.all(
+          missingNames.map(async (subName) => {
+            const { data: newCol } = await supabaseAdmin
+              .from('gallery_collections')
+              .insert({
+                gallery_id: galleryId,
+                name: subName,
+                slug: `${slugifyAlbum(subName)}-${Math.random().toString(36).slice(2, 6)}`,
+              })
+              .select('id, name')
+              .maybeSingle();
+            return newCol;
+          })
+        );
+        for (const col of createdCols) {
+          if (col?.id && col?.name) {
+            colNameMap.set(col.name.trim().toLowerCase(), col.id);
           }
         }
       }

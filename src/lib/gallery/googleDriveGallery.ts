@@ -527,9 +527,39 @@ async function listSingleFolderContents(params: {
   }
 }
 
+// Skip scanning non-JPG technical folders completely (massive speedup!)
+const SKIP_SCAN_FOLDER_REGEX =
+  /^(raw|raws|cr3|cr2|arw|nef|dng|raf|orf|rw2|video|videos|footage|b[\s_-]?roll|audio|music|songs?|sfx|proxy|proxies|cache|lut|luts|project|projects|prproj|xml|backup|trash|bin|temp)$/i;
+
+// Generic nested folder names that should inherit their PARENT event name (e.g. Haldi/JPG -> "Haldi", Mehendi/JPG -> "Mehendi")
+const GENERIC_SUBFOLDER_REGEX =
+  /^(jpe?gs?|jfif|photos?|images?|pics?|pictures?|files?|data|export(s|ed)?|output|final|edited|edits?|selected|selection|all[\s_-]*photos?|high[\s_-]*res|low[\s_-]*res|web|print(s|ing)?|originals?|dcim|cam(era)?[\s_-]*\d+|card[\s_-]*\d+|slot[\s_-]*\d+)$/i;
+
+function shouldSkipSubfolder(name: string): boolean {
+  const clean = (name || '').trim();
+  if (!clean) return false;
+  if (SKIP_SCAN_FOLDER_REGEX.test(clean)) return true;
+  // Also skip patterns like "RAW Files", "Haldi RAW", "Wedding Videos", "Cam 1 Video"
+  if (/\b(raws?|cr3|cr2|arw|nef|dng|videos?|footage|proxies)\b/i.test(clean) && !/\b(jpe?g|edited|photo)/i.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
+function resolveAlbumLabelForSubfolder(childName: string, parentLabel: string | null): string {
+  const cleanChild = (childName || '').trim();
+  if (!cleanChild) return parentLabel || 'Photos';
+  if (parentLabel && GENERIC_SUBFOLDER_REGEX.test(cleanChild)) {
+    return parentLabel;
+  }
+  return cleanChild;
+}
+
 /**
- * Scans a Google Drive folder (and up to 3 levels of nested event subfolders like Edited -> Haldi/Wedding/Reception)
- * in parallel for ultra-fast, complete Gallery import with automatic 401 token refresh retry.
+ * Scans a Google Drive folder (and nested event subfolders like Haldi/JPG, Mehendi/JPG, Wedding/JPG)
+ * in parallel:
+ *   - Automatically SKIPS RAW / CR3 / ARW / Video folders for blazing-fast import!
+ *   - Automatically maps technical subfolders (`Haldi/JPG`, `Mehendi/JPG`) back to their real event album name (`Haldi`, `Mehendi`).
  */
 export async function scanDriveFolderForGallery(params: {
   folderId: string;
@@ -570,16 +600,19 @@ export async function scanDriveFolderForGallery(params: {
   const seenImageIds = new Set<string>(allImages.map((img) => img.id));
 
   if (includeSubfolders && rootResult.subfolders.length > 0) {
-    const MAX_DEPTH = 3;
-    const MAX_FOLDERS = 60;
+    const MAX_DEPTH = 4;
+    const MAX_FOLDERS = 80;
     const visitedFolderIds = new Set<string>([folderId]);
-    let frontier: Array<{ id: string; name: string; depth: number }> = rootResult.subfolders.map((sub) => ({
-      id: sub.id,
-      name: sub.name,
-      depth: 1,
-    }));
+    let frontier: Array<{ id: string; name: string; albumLabel: string; depth: number }> = rootResult.subfolders
+      .filter((sub) => !shouldSkipSubfolder(sub.name))
+      .map((sub) => ({
+        id: sub.id,
+        name: sub.name,
+        albumLabel: resolveAlbumLabelForSubfolder(sub.name, null),
+        depth: 1,
+      }));
 
-    const CONCURRENCY = 6;
+    const CONCURRENCY = 12;
     while (frontier.length > 0 && visitedFolderIds.size < MAX_FOLDERS) {
       const slice = frontier.splice(0, CONCURRENCY);
       const batchToScan = slice.filter((s) => {
@@ -595,7 +628,7 @@ export async function scanDriveFolderForGallery(params: {
             folderId: sub.id,
             accessToken,
             apiKey,
-            subfolderLabel: sub.name,
+            subfolderLabel: sub.albumLabel,
           }).catch(() => ({ folderName: sub.name, images: [], subfolders: [] }))
         )
       );
@@ -611,10 +644,12 @@ export async function scanDriveFolderForGallery(params: {
         }
         if (parentSub.depth < MAX_DEPTH && sr.subfolders.length > 0) {
           for (const nested of sr.subfolders) {
+            if (shouldSkipSubfolder(nested.name)) continue;
             if (!visitedFolderIds.has(nested.id) && visitedFolderIds.size + frontier.length < MAX_FOLDERS) {
               frontier.push({
                 id: nested.id,
                 name: nested.name,
+                albumLabel: resolveAlbumLabelForSubfolder(nested.name, parentSub.albumLabel),
                 depth: parentSub.depth + 1,
               });
             }
