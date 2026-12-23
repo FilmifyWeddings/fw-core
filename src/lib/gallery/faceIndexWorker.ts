@@ -32,8 +32,8 @@ const BATCH_SIZE = 16;
 const CONCURRENT_BATCHES = 2; // 32 photos processed per fair turn
 const CHUNK_SIZE = BATCH_SIZE * CONCURRENT_BATCHES;
 const MAX_BATCH_RETRIES = 3;
-const MAX_CONCURRENT_SLOTS = 2; // Keeps VPS RAM/CPU flat (~40-60MB) even with 50+ photographers!
-const INTER_BATCH_YIELD_MS = 150; // Keeps Node.js event loop snappy for live website traffic
+const MAX_CONCURRENT_SLOTS = 4; // Safe with w800 (~50-80MB RAM total) — 2x faster parallel throughput!
+const INTER_BATCH_YIELD_MS = 120; // Keeps Node.js event loop snappy for live website traffic
 
 const globalJobs: Map<string, FaceIndexJobState> =
   (globalThis as any).__studioCoreFaceIndexJobs || new Map<string, FaceIndexJobState>();

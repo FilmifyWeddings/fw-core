@@ -648,7 +648,7 @@ export async function fetchGDriveImageBuffer(
 
   const isDownload = Boolean(options?.isDownload) || parsed.variant === 'original';
   const targetWidth = options?.forFaceAi
-    ? 1280
+    ? 800 // 2x-2.5x faster download & lower RAM; InsightFace internally detects at 640x640
     : parsed.variant === 'thumb'
     ? 540
     : 1800;

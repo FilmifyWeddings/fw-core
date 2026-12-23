@@ -1157,10 +1157,16 @@ function AlbumStudioContent() {
       if (!data.success) {
         throw new Error(data.error || 'Failed to update Face AI');
       }
-      // When Face AI is switched ON, immediately scan ALL existing R2 & Google Drive photos
-      // in deterministic resumable GPU batches and auto re-match all registered guests!
+      // When Face AI is switched ON, immediately start the persistent backend Round-Robin Face AI worker
+      // (works identically for both Backblaze B2 & Google Drive photos, safe to close/refresh tab!)
       if (nextVal) {
-        await handleReindexFaces(true);
+        await fetch('/api/gallery/face-index-status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ galleryId: gallery.id }),
+        });
+        setDismissedBgFaceJob(false);
+        await pollBgFaceIndexStatus();
       } else {
         loadData();
       }
