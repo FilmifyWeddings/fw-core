@@ -1344,7 +1344,7 @@ function AlbumStudioContent() {
     const colPhotosCount = photos.filter((p) => p.collection_id === collectionToEdit.id).length;
     const confirmMsg =
       colPhotosCount > 0
-        ? `⚠️ WARNING: This collection contains ${colPhotosCount} photo(s).\n\nDeleting this collection will permanently DELETE all ${colPhotosCount} photos and PURGE them from cloud storage so you are not charged for storage.\n\nAre you sure you want to proceed? This cannot be undone.`
+        ? `Delete "${collectionToEdit.name}"?\n\nThis collection contains ${colPhotosCount.toLocaleString()} photo(s). Deleting it will remove this album and its photos from this gallery.\n\nNote: If these photos were linked from Google Drive, your original Google Drive files will remain completely safe and untouched.\n\nDo you want to continue?`
         : `Are you sure you want to delete collection "${collectionToEdit.name}"?`;
 
     if (!confirm(confirmMsg)) return;
