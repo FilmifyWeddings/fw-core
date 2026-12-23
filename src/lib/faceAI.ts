@@ -8,6 +8,7 @@ export interface DetectedFace {
 
 const MODAL_FACE_ENDPOINT = 'https://sushantnawale700--studiocore-face-service-studiocoreface-909b81.us-east.modal.run/api/ai/extract-faces';
 const MODAL_FACE_BATCH_ENDPOINT = 'https://sushantnawale700--studiocore-face-service-studiocoreface-909b81.us-east.modal.run/api/ai/extract-faces-batch';
+const MODAL_FACE_PARALLEL_URL_ENDPOINT = 'https://sushantnawale700--studiocore-face-service-studiocoreface-909b81.us-east.modal.run/api/ai/scan-urls-parallel';
 
 const WORKER_ENDPOINTS = [
   process.env.FACE_WORKER_URL,
@@ -184,6 +185,59 @@ export async function extractFacesBatchFromS3Keys(
   );
 
   return resultMap;
+}
+
+/**
+ * Direct Cloud-to-Cloud Auto-Scaling Parallel Face Scanner (0% VPS image bandwidth!):
+ * Sends lightweight image URLs straight to Modal's `/api/ai/scan-urls-parallel` endpoint,
+ * which fans out across up to 20 parallel NVIDIA L4 GPUs via `.map()`.
+ * Returns `{ resultMap, ok }` so callers can gracefully fall back to base64 if needed.
+ */
+export async function extractFacesBatchFromUrls(
+  items: Array<{ id: string; url: string }>,
+  chunkSize = 32
+): Promise<{ resultMap: Map<string, DetectedFace[]>; ok: boolean }> {
+  const resultMap = new Map<string, DetectedFace[]>();
+  if (!items || items.length === 0) return { resultMap, ok: true };
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 180000); // 3 min for large parallel GPU fan-out
+
+    const res = await fetch(MODAL_FACE_PARALLEL_URL_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: items.map((it) => ({ id: it.id, image_url: it.url })),
+        chunk_size: chunkSize,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+
+    if (!res.ok) {
+      return { resultMap, ok: false };
+    }
+
+    const json = await res.json();
+    if (json.status === 'success' && Array.isArray(json.results)) {
+      for (const r of json.results) {
+        if (r.id && Array.isArray(r.faces)) {
+          const detected = r.faces.map((f: any) => ({
+            box: f.box || { x: 0, y: 0, w: 100, h: 100 },
+            embedding: normalizeVector(f.embedding),
+            confidence: f.confidence || 0.95,
+          }));
+          resultMap.set(r.id, detected);
+        }
+      }
+      return { resultMap, ok: true };
+    }
+    return { resultMap, ok: false };
+  } catch (err: any) {
+    console.warn('[FaceAI] Direct parallel URL scan failed, caller will fall back:', err.message);
+    return { resultMap, ok: false };
+  }
 }
 
 /**

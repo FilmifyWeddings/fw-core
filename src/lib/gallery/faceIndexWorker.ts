@@ -1,7 +1,12 @@
 import fs from 'fs';
 import path from 'path';
 import { supabaseAdmin } from '@/lib/supabase';
-import { extractFacesBatchFromS3Keys, normalizeVector } from '@/lib/faceAI';
+import {
+  extractFacesBatchFromS3Keys,
+  extractFacesBatchFromUrls,
+  normalizeVector,
+} from '@/lib/faceAI';
+import { isGDriveKey, parseGDriveKey } from '@/lib/gallery/googleDriveGallery';
 import {
   DEFAULT_FACE_MATCH_THRESHOLD,
   matchGalleryFacesFast,
@@ -29,10 +34,11 @@ export interface FaceIndexJobState {
 
 const CACHE_DIR = path.join(process.cwd(), '.face_cache');
 const BATCH_SIZE = 16;
-const CONCURRENT_BATCHES = 2; // 32 photos processed per fair turn
+const CONCURRENT_BATCHES = 2; // 32 photos per fallback VPS batch
 const CHUNK_SIZE = BATCH_SIZE * CONCURRENT_BATCHES;
+const MODAL_PARALLEL_TURN_SIZE = 160; // 160 URLs = 5 parallel L4 GPU chunks per fair turn (0% VPS image bytes!)
 const MAX_BATCH_RETRIES = 3;
-const MAX_CONCURRENT_SLOTS = 4; // Safe with w800 (~50-80MB RAM total) — 2x faster parallel throughput!
+const MAX_CONCURRENT_SLOTS = 4; // Safe with w800 (~50-80MB RAM total) — fast parallel Round-Robin throughput!
 const INTER_BATCH_YIELD_MS = 120; // Keeps Node.js event loop snappy for live website traffic
 
 const globalJobs: Map<string, FaceIndexJobState> =
@@ -325,87 +331,172 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
       return;
     }
 
-    // 2. Process 1 fair chunk (32 photos = 2 concurrent L4 GPU batches of 16)
-    const chunk = pendingPhotos.slice(0, CHUNK_SIZE);
-    const subBatches: GalleryPhotoRef[][] = [];
-    for (let b = 0; b < chunk.length; b += BATCH_SIZE) {
-      subBatches.push(chunk.slice(b, b + BATCH_SIZE));
+    // 2. Choose Ultra-Fast Direct Cloud-to-Cloud Parallel Path for Public Google Drive photos (0% VPS bytes!)
+    //    or Authenticated VPS Streamer Path for OAuth-private Drive / Backblaze B2 photos.
+    const firstKey = pendingPhotos[0]?.preview_key || pendingPhotos[0]?.thumbnail_key || '';
+    const firstParsed = isGDriveKey(firstKey) ? parseGDriveKey(firstKey) : null;
+    const isPublicGDriveHead = Boolean(firstParsed && firstParsed.accountRef === 'public');
+
+    let chunk: GalleryPhotoRef[] = [];
+    let handledDirectParallel = false;
+
+    if (isPublicGDriveHead) {
+      const candidateChunk = pendingPhotos.slice(0, MODAL_PARALLEL_TURN_SIZE);
+      const urlItems: Array<{ id: string; url: string }> = [];
+      for (const p of candidateChunk) {
+        const k = p.preview_key || p.thumbnail_key || '';
+        const parsed = isGDriveKey(k) ? parseGDriveKey(k) : null;
+        if (parsed && parsed.accountRef === 'public') {
+          urlItems.push({
+            id: p.id,
+            url: `https://lh3.googleusercontent.com/d/${encodeURIComponent(parsed.fileId)}=w800`,
+          });
+        }
+      }
+
+      if (urlItems.length > 0) {
+        const directRes = await extractFacesBatchFromUrls(urlItems, 32);
+        if (directRes.ok) {
+          handledDirectParallel = true;
+          chunk = candidateChunk.filter((p) => directRes.resultMap.has(p.id));
+          if (chunk.length > 0) {
+            const allFaceRecords: any[] = [];
+            const updatePromises: Promise<any>[] = [];
+
+            for (const p of chunk) {
+              const faces = directRes.resultMap.get(p.id) || [];
+              entry.scannedSet.add(p.id);
+              entry.newlyScannedInRun++;
+
+              if (faces.length > 0) {
+                entry.totalFacesFound += faces.length;
+                for (const f of faces) {
+                  allFaceRecords.push({
+                    photo_id: p.id,
+                    gallery_id: p.gallery_id,
+                    bounding_box: f.box,
+                    embedding: f.embedding,
+                  });
+                }
+                updatePromises.push(
+                  Promise.resolve(
+                    supabaseAdmin
+                      .from('gallery_photos')
+                      .update({ face_count: faces.length })
+                      .eq('id', p.id)
+                  )
+                );
+              } else {
+                updatePromises.push(
+                  Promise.resolve(
+                    supabaseAdmin
+                      .from('gallery_photos')
+                      .update({ face_count: 0 })
+                      .eq('id', p.id)
+                  )
+                );
+              }
+            }
+
+            const photoIds = chunk.map((p) => p.id);
+            await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
+            if (allFaceRecords.length > 0) {
+              await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+            }
+            upsertGalleryFacesInCache(
+              galleryId,
+              photoIds,
+              allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+            );
+            await Promise.all(updatePromises);
+          }
+        }
+      }
     }
 
-    await Promise.all(
-      subBatches.map(async (sub) => {
-        const batchItems = sub.map((p) => ({
-          id: p.id,
-          key: p.preview_key || p.thumbnail_key || '',
-        }));
+    // Fallback / Authenticated Path (OAuth-private Drive, Backblaze B2, or if direct URL fan-out failed)
+    if (!handledDirectParallel) {
+      chunk = pendingPhotos.slice(0, CHUNK_SIZE);
+      const subBatches: GalleryPhotoRef[][] = [];
+      for (let b = 0; b < chunk.length; b += BATCH_SIZE) {
+        subBatches.push(chunk.slice(b, b + BATCH_SIZE));
+      }
 
-        let resultMap = new Map<string, any[]>();
-        for (let attempt = 1; attempt <= MAX_BATCH_RETRIES; attempt++) {
-          try {
-            resultMap = await extractFacesBatchFromS3Keys(batchItems);
-            break;
-          } catch (err) {
-            console.warn(
-              `[FaceIndexWorker] Batch attempt ${attempt}/${MAX_BATCH_RETRIES} failed for ${galleryId}:`,
-              err
-            );
-            if (attempt < MAX_BATCH_RETRIES) {
-              await new Promise((r) => setTimeout(r, 1500 * attempt));
+      await Promise.all(
+        subBatches.map(async (sub) => {
+          const batchItems = sub.map((p) => ({
+            id: p.id,
+            key: p.preview_key || p.thumbnail_key || '',
+          }));
+
+          let resultMap = new Map<string, any[]>();
+          for (let attempt = 1; attempt <= MAX_BATCH_RETRIES; attempt++) {
+            try {
+              resultMap = await extractFacesBatchFromS3Keys(batchItems);
+              break;
+            } catch (err) {
+              console.warn(
+                `[FaceIndexWorker] Batch attempt ${attempt}/${MAX_BATCH_RETRIES} failed for ${galleryId}:`,
+                err
+              );
+              if (attempt < MAX_BATCH_RETRIES) {
+                await new Promise((r) => setTimeout(r, 1500 * attempt));
+              }
             }
           }
-        }
 
-        const allFaceRecords: any[] = [];
-        const updatePromises: Promise<any>[] = [];
+          const allFaceRecords: any[] = [];
+          const updatePromises: Promise<any>[] = [];
 
-        for (const p of sub) {
-          const faces = resultMap.get(p.id) || [];
-          entry.scannedSet.add(p.id);
-          entry.newlyScannedInRun++;
+          for (const p of sub) {
+            const faces = resultMap.get(p.id) || [];
+            entry.scannedSet.add(p.id);
+            entry.newlyScannedInRun++;
 
-          if (faces.length > 0) {
-            entry.totalFacesFound += faces.length;
-            for (const f of faces) {
-              allFaceRecords.push({
-                photo_id: p.id,
-                gallery_id: p.gallery_id,
-                bounding_box: f.box,
-                embedding: f.embedding,
-              });
+            if (faces.length > 0) {
+              entry.totalFacesFound += faces.length;
+              for (const f of faces) {
+                allFaceRecords.push({
+                  photo_id: p.id,
+                  gallery_id: p.gallery_id,
+                  bounding_box: f.box,
+                  embedding: f.embedding,
+                });
+              }
+              updatePromises.push(
+                Promise.resolve(
+                  supabaseAdmin
+                    .from('gallery_photos')
+                    .update({ face_count: faces.length })
+                    .eq('id', p.id)
+                )
+              );
+            } else {
+              updatePromises.push(
+                Promise.resolve(
+                  supabaseAdmin
+                    .from('gallery_photos')
+                    .update({ face_count: 0 })
+                    .eq('id', p.id)
+                )
+              );
             }
-            updatePromises.push(
-              Promise.resolve(
-                supabaseAdmin
-                  .from('gallery_photos')
-                  .update({ face_count: faces.length })
-                  .eq('id', p.id)
-              )
-            );
-          } else {
-            updatePromises.push(
-              Promise.resolve(
-                supabaseAdmin
-                  .from('gallery_photos')
-                  .update({ face_count: 0 })
-                  .eq('id', p.id)
-              )
-            );
           }
-        }
 
-        const photoIds = sub.map((p) => p.id);
-        await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
-        if (allFaceRecords.length > 0) {
-          await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
-        }
-        upsertGalleryFacesInCache(
-          galleryId,
-          photoIds,
-          allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
-        );
-        await Promise.all(updatePromises);
-      })
-    );
+          const photoIds = sub.map((p) => p.id);
+          await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
+          if (allFaceRecords.length > 0) {
+            await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+          }
+          upsertGalleryFacesInCache(
+            galleryId,
+            photoIds,
+            allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+          );
+          await Promise.all(updatePromises);
+        })
+      );
+    }
 
     // 3. Persist scanned IDs immediately after each turn
     saveScannedPhotoIds(galleryId, entry.scannedSet);
