@@ -191,7 +191,7 @@ export function UploadSettingsModal({
     setDriveError(null);
 
     fetch(`/api/storage/google/accounts?workspace_id=${encodeURIComponent(workspaceId)}`)
-      .then((r) => r.json())
+      .then((r) => readApiJsonSafely(r, 'Unable to load Google Drive accounts'))
       .then((d) => {
         if (cancelled) return;
         const list: DriveAccount[] = d?.accounts || [];
@@ -219,6 +219,7 @@ export function UploadSettingsModal({
       const params = new URLSearchParams({
         account_id: acctId,
         parent_id: parentId,
+        include_stats: 'false',
       });
       if (workspaceId) params.set('workspace_id', workspaceId);
       if (search.trim()) params.set('search', search.trim());

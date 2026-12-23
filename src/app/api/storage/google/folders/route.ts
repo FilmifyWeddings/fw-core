@@ -226,6 +226,7 @@ export async function GET(req: NextRequest) {
     }
 
     const fetchAll = searchParams.get('fetch_all') === 'true';
+    const skipStats = searchParams.get('include_stats') === 'false' || searchParams.get('fast') === 'true';
     const requestedPageSize = Number(searchParams.get('page_size')) || (fetchAll ? 1000 : 100);
 
     let allItems: any[] = [];
@@ -311,31 +312,54 @@ export async function GET(req: NextRequest) {
       } catch (_) {}
     }
 
-    // 3. Compute Real Stats For Each Subfolder Automatically in Parallel
-    const enrichedFolders = await Promise.all(
-      folders.map(async (folder: any) => {
-        try {
-          const stats = await getFolderRealStats(accessToken, folder.id, `${accountId}_${folder.id}`);
-          return {
-            ...folder,
-            filesCount: stats.totalImages > 0 ? stats.totalImages : stats.totalFiles,
-            totalFilesCount: stats.totalFiles,
-            photosCount: stats.totalImages,
-            foldersCount: stats.totalFolders,
-            sizeBytes: stats.totalSizeBytes,
-            formattedSize: stats.totalSizeFormatted,
-          };
-        } catch (_) {
-          return {
-            ...folder,
-            filesCount: 0,
-            foldersCount: 0,
-            sizeBytes: 0,
-            formattedSize: '0 MB',
-          };
-        }
-      })
-    );
+    // 3. Compute Real Stats For Each Subfolder (skipped when fast/include_stats=false to prevent 524 timeouts!)
+    const statsDeadline = Date.now() + 5000; // Hard 5s budget so Cloudflare never returns HTML 524
+    const enrichedFolders = skipStats
+      ? folders.map((folder: any) => ({
+          ...folder,
+          filesCount: 0,
+          foldersCount: 0,
+          sizeBytes: 0,
+          formattedSize: '',
+        }))
+      : await Promise.all(
+          folders.map(async (folder: any, idx: number) => {
+            if (idx >= 12 || Date.now() > statsDeadline) {
+              return {
+                ...folder,
+                filesCount: 0,
+                foldersCount: 0,
+                sizeBytes: 0,
+                formattedSize: '—',
+              };
+            }
+            try {
+              const stats = await getFolderRealStats(
+                accessToken,
+                folder.id,
+                `${accountId}_${folder.id}`,
+                { maxDepth: 2, maxFolders: 15 }
+              );
+              return {
+                ...folder,
+                filesCount: stats.totalImages > 0 ? stats.totalImages : stats.totalFiles,
+                totalFilesCount: stats.totalFiles,
+                photosCount: stats.totalImages,
+                foldersCount: stats.totalFolders,
+                sizeBytes: stats.totalSizeBytes,
+                formattedSize: stats.totalSizeFormatted,
+              };
+            } catch (_) {
+              return {
+                ...folder,
+                filesCount: 0,
+                foldersCount: 0,
+                sizeBytes: 0,
+                formattedSize: '0 MB',
+              };
+            }
+          })
+        );
 
     // 4. Compute Real Total Counts and Total Size Upfront for current directory
     let totalFilesCount = files.length;
@@ -343,10 +367,13 @@ export async function GET(req: NextRequest) {
     let totalSizeBytes = files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0);
     let totalSizeFormatted = formatBytes(totalSizeBytes);
 
-    if (!isGlobalSearch) {
+    if (!isGlobalSearch && !skipStats && Date.now() < statsDeadline) {
       // If there are more than 100 items (nextPageToken exists), calculate full stats for folder
       if (nextPageToken || pageToken) {
-        const stats = await getFolderRealStats(accessToken, parentId, `${accountId}_${parentId}`);
+        const stats = await getFolderRealStats(accessToken, parentId, `${accountId}_${parentId}`, {
+          maxDepth: 2,
+          maxFolders: 15,
+        });
         totalFilesCount = stats.totalFiles;
         totalFoldersCount = stats.totalFolders;
         totalSizeBytes = stats.totalSizeBytes;
