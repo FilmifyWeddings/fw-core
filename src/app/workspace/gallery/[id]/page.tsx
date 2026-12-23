@@ -1352,7 +1352,20 @@ function AlbumStudioContent() {
     setIsDeletingCollection(true);
     try {
       const res = await fetch(`/api/gallery/collections?id=${collectionToEdit.id}`, { method: 'DELETE' });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json: any = {};
+      try {
+        json = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        throw new Error(
+          res.status === 502 || res.status === 503
+            ? 'Server is updating right now. Please wait 1 minute and try again.'
+            : `Delete request interrupted (HTTP ${res.status}). Please refresh and check.`
+        );
+      }
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || `Failed to delete collection (HTTP ${res.status})`);
+      }
       if (json.success) {
         const deletedId = collectionToEdit.id;
         setCollections((prev) => prev.filter((c) => c.id !== deletedId));
@@ -4035,7 +4048,7 @@ function AlbumStudioContent() {
                 className="px-4 py-2.5 rounded-full bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white border border-rose-200 hover:border-rose-600 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>{isDeletingCollection ? 'Purging B2 & DB...' : 'Delete Collection'}</span>
+                <span>{isDeletingCollection ? 'Deleting Collection...' : 'Delete Collection'}</span>
               </button>
 
               {/* Cancel & Save Buttons */}

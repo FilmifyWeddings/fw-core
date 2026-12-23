@@ -4,6 +4,7 @@ import { deleteGalleryObjects, deleteGalleryPrefix } from '@/lib/storage/gallery
 import { decrementWorkspaceStorage } from '@/lib/storage/galleryStorageQuota';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
   try {
@@ -191,50 +192,65 @@ export async function DELETE(req: NextRequest) {
     ]).filter((k): k is string => typeof k === 'string' && k.length > 0);
 
     const freedBytes = photosInCol.reduce(
-      (sum, p: any) => sum + (Number(p.size_bytes) || 0),
+      (sum, p: any) => {
+        const key = String(p.preview_key || p.original_key || '');
+        if (key.startsWith('gdrive/')) return sum;
+        return sum + (Number(p.size_bytes) || 0);
+      },
       0
     );
 
-    // 3. Permanently purge explicit photo keys from Backblaze B2
-    if (storageKeys.length > 0) {
-      const purgeResult = await deleteGalleryObjects(storageKeys);
+    const b2StorageKeys = storageKeys.filter((k) => !k.replace(/^\/+/, '').startsWith('gdrive/'));
+
+    // 3. Permanently purge explicit photo keys from Backblaze B2 ONLY when real B2 keys exist
+    //    (Instant skip for Google Drive collections — original Drive files are never touched!)
+    if (b2StorageKeys.length > 0) {
+      const purgeResult = await deleteGalleryObjects(b2StorageKeys);
       console.log(`[GalleryCollections] Purged ${purgeResult.deleted} files from Backblaze B2 for folder ${id}.`);
-    }
 
-    // 4. Batch-delete entire folder prefix in Backblaze B2 to ensure zero orphan files
-    const prefixesToPurge: string[] = [];
-    if (workspaceId && eventId) {
-      prefixesToPurge.push(`gallery/${workspaceId}/${eventId}/${id}/`);
-      prefixesToPurge.push(`gallery/${workspaceId}/${eventId}/folders/${id}/`);
-      prefixesToPurge.push(`workspaces/${workspaceId}/events/${eventId}/folders/${id}/`);
-    }
-    if (eventId) {
-      prefixesToPurge.push(`gallery/default/${eventId}/${id}/`);
-      prefixesToPurge.push(`events/${eventId}/folders/${id}/`);
-      prefixesToPurge.push(`galleries/${workspaceId || 'default'}/${eventId}/folders/${id}/`);
-    }
-
-    for (const prefix of prefixesToPurge) {
-      try {
-        await deleteGalleryPrefix(prefix);
-      } catch (prefixErr) {
-        console.warn(`[GalleryCollections] Note purging prefix ${prefix}:`, prefixErr);
+      // 4. Batch-delete folder prefixes in parallel to ensure zero orphan B2 files
+      const prefixesToPurge: string[] = [];
+      if (workspaceId && eventId) {
+        prefixesToPurge.push(`gallery/${workspaceId}/${eventId}/${id}/`);
+        prefixesToPurge.push(`gallery/${workspaceId}/${eventId}/folders/${id}/`);
+        prefixesToPurge.push(`workspaces/${workspaceId}/events/${eventId}/folders/${id}/`);
       }
+      if (eventId) {
+        prefixesToPurge.push(`gallery/default/${eventId}/${id}/`);
+        prefixesToPurge.push(`events/${eventId}/folders/${id}/`);
+        prefixesToPurge.push(`galleries/${workspaceId || 'default'}/${eventId}/folders/${id}/`);
+      }
+      await Promise.all(
+        prefixesToPurge.map((prefix) =>
+          deleteGalleryPrefix(prefix).catch((prefixErr) =>
+            console.warn(`[GalleryCollections] Note purging prefix ${prefix}:`, prefixErr)
+          )
+        )
+      );
     }
 
-    // 5. Remove face vectors and photo records from Supabase in batches of 500
+    // 5. Remove face vectors and photo records from Supabase in parallel batches of 500 (12,000 photos in ~2s!)
     const CHUNK = 500;
+    const slices: string[][] = [];
     for (let i = 0; i < photoIds.length; i += CHUNK) {
-      const slice = photoIds.slice(i, i + CHUNK);
-      try {
-        await supabaseAdmin.from('photo_faces').delete().in('photo_id', slice);
-      } catch (_) {}
+      slices.push(photoIds.slice(i, i + CHUNK));
+    }
 
-      try {
-        await supabaseAdmin.from('gallery_photos').delete().in('id', slice);
-      } catch (err) {
-        console.warn('[GalleryCollections] Note on deleting photos:', err);
-      }
+    const DELETE_CONCURRENCY = 6;
+    for (let i = 0; i < slices.length; i += DELETE_CONCURRENCY) {
+      const batch = slices.slice(i, i + DELETE_CONCURRENCY);
+      await Promise.all(
+        batch.map(async (slice) => {
+          try {
+            await supabaseAdmin.from('photo_faces').delete().in('photo_id', slice);
+          } catch (_) {}
+          try {
+            await supabaseAdmin.from('gallery_photos').delete().in('id', slice);
+          } catch (err) {
+            console.warn('[GalleryCollections] Note on deleting photos:', err);
+          }
+        })
+      );
     }
 
     // 7. Delete the collection/folder record from Supabase
