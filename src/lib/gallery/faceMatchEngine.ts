@@ -141,6 +141,15 @@ export function upsertGalleryFacesInCache(
   globalCache.set(galleryId, { loadedAt: Date.now(), fileMtimeMs: mtimeMs, entries: filtered });
 }
 
+/**
+ * Pre-builds `.face_cache/<galleryId>.bin` right after scanning completes
+ * so the VERY FIRST guest selfie matches in milliseconds instead of waiting for DB load!
+ */
+export async function warmGalleryFaceCache(galleryId: string): Promise<number> {
+  const entries = await getGalleryFaceIndex(galleryId, true);
+  return entries.length;
+}
+
 function toNormalizedFloat32(raw: any): Float32Array | null {
   let arr: number[] | null = null;
   if (Array.isArray(raw)) {
@@ -206,30 +215,37 @@ async function loadAllGalleryFaceVectorsGentle(galleryId: string): Promise<Index
   if (photoIds.length === 0) return [];
 
   const entries: IndexedFaceEntry[] = [];
-  const PHOTO_CHUNK = 100;
+  const PHOTO_CHUNK = 200;
+  const CONCURRENCY = 4;
 
+  const slices: string[][] = [];
   for (let i = 0; i < photoIds.length; i += PHOTO_CHUNK) {
-    const slice = photoIds.slice(i, i + PHOTO_CHUNK);
-    const { data: faceRows, error: fErr } = await supabaseAdmin
-      .from('photo_faces')
-      .select('photo_id, embedding')
-      .in('photo_id', slice);
+    slices.push(photoIds.slice(i, i + PHOTO_CHUNK));
+  }
 
-    if (fErr) {
-      console.warn('[FaceMatchEngine] photo_faces chunk warning:', fErr.message);
-      continue;
-    }
+  for (let i = 0; i < slices.length; i += CONCURRENCY) {
+    const batch = slices.slice(i, i + CONCURRENCY);
+    const results = await Promise.all(
+      batch.map(async (slice) => {
+        const { data: faceRows, error: fErr } = await supabaseAdmin
+          .from('photo_faces')
+          .select('photo_id, embedding')
+          .in('photo_id', slice);
+        if (fErr) {
+          console.warn('[FaceMatchEngine] photo_faces chunk warning:', fErr.message);
+          return [];
+        }
+        return faceRows || [];
+      })
+    );
 
-    for (const row of faceRows || []) {
-      const vec = toNormalizedFloat32(row.embedding);
-      if (vec && row.photo_id) {
-        entries.push({ photoId: row.photo_id, vec });
+    for (const faceRows of results) {
+      for (const row of faceRows) {
+        const vec = toNormalizedFloat32(row.embedding);
+        if (vec && row.photo_id) {
+          entries.push({ photoId: row.photo_id, vec });
+        }
       }
-    }
-
-    // Small breather between chunks to protect DB IOPS on huge (10k+ photo) galleries
-    if (i + PHOTO_CHUNK < photoIds.length) {
-      await new Promise((r) => setTimeout(r, 35));
     }
   }
 

@@ -16,6 +16,7 @@ import {
   DEFAULT_FACE_MATCH_THRESHOLD,
   matchGalleryFacesFast,
   upsertGalleryFacesInCache,
+  warmGalleryFaceCache,
 } from '@/lib/gallery/faceMatchEngine';
 
 export type FaceIndexJobStatus = 'idle' | 'queued' | 'running' | 'completed' | 'error';
@@ -181,6 +182,11 @@ export function getFaceIndexJobStatus(galleryId: string): FaceIndexJobState {
 async function rematchRegisteredGuestsForGallery(galleryId: string): Promise<number> {
   let matchedGuests = 0;
   try {
+    // Always pre-warm `.face_cache/<galleryId>.bin` first so guest selfie matching runs in milliseconds!
+    await warmGalleryFaceCache(galleryId).catch((err) => {
+      console.warn('[FaceIndexWorker] Cache warm notice:', err);
+    });
+
     const { data: guests } = await supabaseAdmin
       .from('event_guest_registrations')
       .select('id, face_embedding')
