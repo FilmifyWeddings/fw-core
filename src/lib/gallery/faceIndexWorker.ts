@@ -427,7 +427,7 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
       );
 
       if (urlItems.length > 0) {
-        const directRes = await extractFacesBatchFromUrls(urlItems, 32);
+        const directRes = await extractFacesBatchFromUrls(urlItems, 64);
         if (directRes.ok) {
           handledDirectParallel = true;
           chunk = candidateChunk.filter((p) => directRes.resultMap.has(p.id));

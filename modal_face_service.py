@@ -66,7 +66,7 @@ class BatchExtractRequest(BaseModel):
 
 class UrlBatchExtractRequest(BaseModel):
     items: List[BatchExtractItem]
-    chunk_size: Optional[int] = 32
+    chunk_size: Optional[int] = 64
 
 def decode_image_item(item: BatchExtractItem):
     """Helper to decode image bytes (base64 or direct URL with optional Bearer auth) into numpy array concurrently."""
@@ -97,12 +97,12 @@ def decode_image_item(item: BatchExtractItem):
     return item.id, None
 
 
-# 2b. Standalone auto-scaling GPU chunk function (fans out up to 20 parallel L4 GPUs via .map())
+# 2b. Standalone auto-scaling GPU chunk function (T4-only: ~3-4x cheaper than L40S/A10G/L4, tight 15s scaledown!)
 @app.function(
-    gpu=["l4", "t4", "any"],
+    gpu="T4",
     image=image,
-    scaledown_window=120,
-    max_containers=20,
+    scaledown_window=15,
+    max_containers=10,
     timeout=600,
 )
 def scan_url_chunk(chunk_dicts: List[dict]) -> List[dict]:
@@ -140,11 +140,11 @@ def scan_url_chunk(chunk_dicts: List[dict]) -> List[dict]:
         out.append({"id": item_id, "faces": results, "count": len(results)})
     return out
 
-# 3. GPU Worker Class running on NVIDIA L4 with CUDA
+# 3. GPU Worker Class running on cost-optimized NVIDIA T4 with CUDA (tight 30s scaledown -> cuts idle billing 10x!)
 @app.cls(
-    gpu=["l4", "t4", "any"],
+    gpu="T4",
     image=image,
-    scaledown_window=300,  # 5-minute warm window: avoids cold starts for guest selfie matching!
+    scaledown_window=30,
 )
 class StudioCoreFaceService:
     @modal.enter()
@@ -181,11 +181,11 @@ class StudioCoreFaceService:
         def health():
             return {
                 "status": "healthy",
-                "gpu": "NVIDIA L4",
+                "gpu": "NVIDIA T4",
                 "provider": "CUDAExecutionProvider",
                 "engine": "insightface_arcface_512",
                 "mode": "batch_and_single",
-                "scaledown_window": 300
+                "scaledown_window": 30
             }
 
         def process_image_faces(img):
@@ -290,7 +290,7 @@ class StudioCoreFaceService:
                 if not req.items:
                     return {"status": "success", "results": [], "total_processed": 0}
 
-                csize = max(8, min(req.chunk_size or 32, 64))
+                csize = max(16, min(req.chunk_size or 64, 128))
                 raw_items = [
                     {
                         "id": it.id,
