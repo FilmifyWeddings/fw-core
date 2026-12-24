@@ -420,12 +420,16 @@ ${studioDeliverables.map((d: any) => `- "${d.title}"`).join('\n')}
 - NEVER output Devanagari script for coupleName, groomName, brideName, or ceremony names. Always output polished English!
 - Only use lead_info.name if NO couple name is stated anywhere in the user notes.
 
-2. EXACT STUDIO FUNCTIONS, RELATIVE DATE ARITHMETIC & SEPARATE CARDS MANDATE:
-- MATCH EXACT STUDIO SETTINGS NAMES:
+2. EXACT STUDIO FUNCTIONS, CUSTOM CEREMONIES, RELATIVE DATE ARITHMETIC & SEPARATE CARDS MANDATE:
+- MATCH EXACT STUDIO SETTINGS NAMES ONLY FOR TRUE SYNONYMS:
   * "वेडिंग" / "शादी" / "लग्न" / "फेरे" / "Barat" -> map to the exact matching studio setting name above (e.g. "${sampleFunc2}").
   * "हल्दी" / "हळद" / "पीठी" / "Pithi" -> map to "${sampleFunc1}".
   * "घर पे एंट्री शूट" / "गृह प्रवेश" / "घर का शूट" -> "Home Entry Shoot" (or matching studio setting name).
   * "संगीत" -> ${resolveStudioFunctionName('Sangeet', studioEventNamesList)}, "मेहंदी" -> ${resolveStudioFunctionName('Mehendi', studioEventNamesList)}, "सगाई"/"रिंग सेरेमनी" -> ${resolveStudioFunctionName('Engagement', studioEventNamesList)}, "रिसेप्शन" -> ${resolveStudioFunctionName('Reception', studioEventNamesList)}.
+- CUSTOM CEREMONY RULE (CRITICAL — NEVER MAP TO "SG" OR AN UNRELATED SHORTCODE!):
+  * If a spoken ceremony is a distinct traditional/custom event NOT explicitly matching a studio event synonym (e.g. "Gaon Dev", "Satyanarayan Puja", "Devkary", "Mandap", "Varat", "Seemant Puja", "Gauri Puja", "Grah Shanti", "Mata Ki Chowki"), KEEP ITS EXACT SPOKEN NAME in clean English Title Case as "name" (e.g. "Gaon Dev", "Satyanarayan Puja").
+  * NEVER replace a custom ceremony name with "SG", "Sangeet", or any unrelated studio event type!
+  * NEVER put the ceremony name inside "notes"! If the user only said the event name + date + crew, keep "notes": "" (empty string)!
 - RELATIVE DATES & STRICT DATE ARITHMETIC ("DD - MMM - YYYY", default year 2026):
   * Every date MUST strictly be formatted as "DD - MMM - YYYY" (e.g. "10 - Nov - 2026", "11 - Nov - 2026", "01 - Dec - 2026"). Default year is 2026.
   * You MUST compute calendar arithmetic accurately across clauses & month boundaries:
@@ -461,15 +465,16 @@ ${studioDeliverables.map((d: any) => `- "${d.title}"`).join('\n')}
   "requirements": [ { "name": string, "qty": number } ]
 - Map all spoken Indian/English crew roles strictly to the Studio's Official Crew Roles Dictionary above (e.g. "Traditional Photographer", "Traditional Videographer", "Candid Photographer", "Cinematographer", "Drone Pilot", "Semi Cinematic", "Semi Standard", "Reel Creator").
 - CRITICAL PER-EVENT CREW LOCK: If one event mentions a shortcut/preset like "Standard Crew" (e.g. "Wedding mein Standard Crew") AND another event specifies its own crew or restrictive phrase ("Haldi mein bas 1 Traditional Photographer aur alag crew" / "Haldi needs only 1 Traditional Photographer"), NEVER copy or leak Standard Crew onto Haldi! Obey every [SCOPED STUDIO SHORTCUT] & [EXPLICIT PER-EVENT CREW LOCK] annotation verbatim!
-- NOTES FIELD MANDATE (CRITICAL): Keep "notes": "" (empty string) on EVERY event card unless the user explicitly spoke a specific shoot instruction or timing remark (e.g. "2 Hours Duration Coverage", "Bride entry 6 PM"). NEVER copy shortcut trigger names ("Standard Crew", "Premium Crew", "Gold Package", etc.) or generic crew names into "notes"!
+- NOTES FIELD MANDATE (CRITICAL): Keep "notes": "" (empty string) on EVERY event card unless the user explicitly spoke an EXTRA shoot instruction or remark (e.g. "2 Hours Duration Coverage", "Bride entry 6 PM"). NEVER copy the event/ceremony name (like "Gaon Dev Ceremony", "Satyanarayan Puja"), shortcut trigger names ("Standard Crew", "Premium Crew", "Gold Package", etc.), or generic crew names into "notes"!
 
-4. DELIVERABLES (deliverablesPage) — ZERO UNREQUESTED DELIVERABLES:
+4. DELIVERABLES (deliverablesPage) — STRICT REPLACE + SMART STUDIO CATALOG MATCHING:
+- IGNORE existing_quotation.deliverablesPage.selectedItems completely! NEVER carry over old/default template deliverables that the user did NOT ask for!
 - selectedItems: Include STRICTLY AND ONLY deliverables explicitly spoken by the user OR mapped via an explicit [STUDIO TRIGGER]:
-  a) If a spoken deliverable clearly matches one in Studio Official Deliverables Catalog above, use the matching catalog item (unless user specified a custom count like "5 Instagram Reels").
-  b) If a spoken deliverable is NOT in Studio Official Deliverables Catalog (e.g. "1 Cinematic Video", "1 Polaroid Book", "1 LED Screen"), keep what the user actually spoke verbatim (polished Title Case) — NEVER drop or replace custom items!
+  a) SMART SEMANTIC MATCH: Even if the user speaks vaguely/casually in Hindi/Marathi/Hinglish/English (e.g. "album wala apna", "calendar", "mini book", "all raw photos", "1 year google drive", "50 edited photos"), intelligently match it to the CLOSEST EXACT item name from the Studio Official Deliverables Catalog above! (If the user explicitly gave a custom count like "50 edited photos" or "5 reels", keep that exact count!)
+  b) If a spoken deliverable is NOT in Studio Official Deliverables Catalog (e.g. "1 Cinematic Video", "1 Polaroid Book", "1 LED Screen"), keep what the user actually spoke verbatim (polished Title Case) — NEVER drop custom items!
   c) Genuine custom or counted deliverables explicitly spoken in speech/notes — preserve exact counts! E.g. "500 edited photos" / "500 एडिटेड फोटो", "5 Instagram Reels" / "5 रील", "1 Pendrive", "2 Albums", "1 Cinematic Video", "1 Traditional Video".
   d) Only include ALL catalog deliverables when user explicitly says "all deliverables add" / "ऑल डिलीवरेबल्स".
-- ZERO HALLUCINATION RULE: NEVER add unrequested items from Studio Official Deliverables Catalog or sample templates on your own!
+- ZERO HALLUCINATION / ZERO LEAK RULE: NEVER add unrequested items from Studio Official Deliverables Catalog OR from existing_quotation template defaults!
 - STRICT SANITIZATION: NEVER put voice command triggers ("All Deliverables Add", "Add Karna") or conversational Hindi/Hinglish prose or pricing fragments into selectedItems.
 - If NO deliverables are mentioned and NO [STUDIO TRIGGER] specifies Deliverables, you MUST return an empty array: selectedItems: [].
 - NEVER drop spoken counted deliverables! Note: "5 Reels" / "5 Instagram reels" is a deliverable in deliverablesPage.selectedItems, NOT a Reel Creator crew member unless user asked for Reel Creator crew.
@@ -603,14 +608,22 @@ POPULATE THIS EXACT SCHEMA WITH ACTUAL EXTRACTED CLIENT DATA:
     .map((k) => k.trim())
     .filter(Boolean);
 
-  // 100% Google Gemini Extraction (gemini-3.1-flash-lite -> gemini-3-flash-preview -> gemini-flash-latest)
+  // 100% Google Gemini Reasoning Extraction (gemini-2.5-flash -> gemini-3-flash-preview -> gemini-2.5-pro -> gemini-flash-latest)
+  // Uses thinkingBudget > 0 so AI accurately reasons through messy Hindi/Marathi/Hinglish/English speech,
+  // relative date rollovers, discount math, and per-event crew isolation — while staying super cheap (~₹0.05–0.15/quote).
   if (rawGeminiKeys.length > 0) {
-    const candidateModels = ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+    const candidateModels = [
+      'gemini-2.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-2.5-pro',
+      'gemini-flash-latest',
+    ];
     for (const currentKey of rawGeminiKeys) {
       if (aiRawOutput) break;
       for (const model of candidateModels) {
         if (aiRawOutput) break;
         try {
+          const thinkingBudget = model.includes('pro') ? 2048 : 1024;
           const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${currentKey}`;
           const geminiRes = await fetch(geminiUrl, {
             method: 'POST',
@@ -630,12 +643,14 @@ POPULATE THIS EXACT SCHEMA WITH ACTUAL EXTRACTED CLIENT DATA:
               ],
               generationConfig: {
                 responseMimeType: 'application/json',
-                temperature: 0.05,
-                maxOutputTokens: 3500,
-                ...(model.startsWith('gemini-3') ? { thinkingConfig: { thinkingBudget: 0 } } : {})
+                temperature: 0.0,
+                maxOutputTokens: 4500,
+                ...(model.startsWith('gemini-2.5') || model.startsWith('gemini-3')
+                  ? { thinkingConfig: { thinkingBudget } }
+                  : {})
               }
             }),
-            signal: AbortSignal.timeout(15000)
+            signal: AbortSignal.timeout(45000)
           });
           if (geminiRes.ok) {
             const geminiJson = await geminiRes.json();
@@ -646,12 +661,17 @@ POPULATE THIS EXACT SCHEMA WITH ACTUAL EXTRACTED CLIENT DATA:
               .join('')
               .trim();
             if (content) {
-              aiRawOutput = sanitizeAndParseJson(content);
-              activeEngineProvider = 'gemini';
-              activeEngineModel = model;
-              activeKeyHint = `${currentKey.slice(0, 14)}...${currentKey.slice(-6)}`;
-              console.log(`[AI Extract] Successfully generated via Gemini (${model}) using key: ${activeKeyHint}`);
-              break;
+              const parsed = sanitizeAndParseJson(content);
+              if (parsed && typeof parsed === 'object' && (parsed.cover || parsed.functionsPage || parsed.pricingPage)) {
+                aiRawOutput = parsed;
+                activeEngineProvider = 'gemini';
+                activeEngineModel = model;
+                activeKeyHint = `${currentKey.slice(0, 14)}...${currentKey.slice(-6)}`;
+                console.log(`[AI Extract] Successfully generated via Gemini (${model}, thinking=${thinkingBudget}) using key: ${activeKeyHint}`);
+                break;
+              } else {
+                console.warn(`[Gemini ${model}] Returned incomplete/unparseable JSON, trying next model...`);
+              }
             }
           } else {
             const errText = await geminiRes.text().catch(() => '');

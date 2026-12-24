@@ -457,9 +457,9 @@ function resolveStudioSingleEvent(rawName: string, studioNames: string[], allowD
     },
     {
       concept: 'ganesh_puja',
-      testRaw: /(?:गणेश\s*पूजा|ganesh\s*puj|puja|pooja)/i,
-      preferStudioExact: ['ganesh puja', 'puja', 'pooja'],
-      testStudioPartial: /ganesh\s*pu|puja|pooja/i,
+      testRaw: /(?:गणेश\s*पूजा|ganesh\s*puj|ganpati\s*puj)/i,
+      preferStudioExact: ['ganesh puja', 'ganpati puja'],
+      testStudioPartial: /ganesh\s*pu|ganpati\s*pu/i,
       fallbackDefault: 'Ganesh Puja'
     },
     {
@@ -852,7 +852,7 @@ function normalizeSpokenNameToEnglish(rawName: string): string {
   if (!rawName) return '';
   let s = rawName
     .replace(/^[\s।|.,:;!?'"\-–—]+|[\s।|.,:;!?'"\-–—]+$/g, '')
-    .replace(/\s*(?:और|तथा|एवं|व|एंड|aur|and|weds|\+)\s*/gi, ' & ')
+    .replace(/(?:\s+(?:और|तथा|एवं|व|एंड|aur|and|weds)\s+|\s*\+\s*)/gi, ' & ')
     .replace(/\s+/g, ' ')
     .trim();
 
