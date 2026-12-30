@@ -107,7 +107,8 @@ const nextConfig: NextConfig = {
       },
       {
         // Cache prevention ONLY for HTML/page routes to eliminate stale chunk errors across deployments
-        source: '/((?!_next/static|_next/image|assets|images|downloads|favicon\\.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf)).*)',
+        // Explicitly exclude /api/gallery/image so browsers & Cloudflare cache gallery thumbnails cleanly!
+        source: '/((?!_next/static|_next/image|api/gallery/image|assets|images|downloads|favicon\\.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf)).*)',
         headers: [
           {
             key: 'Cache-Control',

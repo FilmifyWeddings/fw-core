@@ -115,11 +115,11 @@ export function PremagicLightbox({
       img.decoding = 'async';
       img.src = url;
     };
-    for (const offset of [1, 2, 3, -1, -2]) {
+    // Preload immediate next/prev full previews (3 images instead of 10 to prevent burst stalls)
+    for (const offset of [1, 2, -1]) {
       const idx = currentIndex + offset;
       if (idx >= 0 && idx < photos.length) {
         preload(photos[idx].preview_url);
-        if (photos[idx].thumbnail_url) preload(photos[idx].thumbnail_url);
       }
     }
   }, [currentIndex, photos]);
@@ -483,33 +483,40 @@ export function PremagicLightbox({
             className="flex items-center gap-1.5 sm:gap-2 max-w-full overflow-x-auto no-scrollbar py-1 px-2 select-none"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
-            {photos.map((p, idx) => {
-              const isActive = idx === currentIndex;
-              return (
-                <button
-                  key={p.id || idx}
-                  ref={isActive ? activeThumbRef : null}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onNavigate(idx);
-                  }}
-                  className={`relative shrink-0 rounded-lg overflow-hidden transition-all duration-200 cursor-pointer ${
-                    isActive
-                      ? 'w-11 h-11 sm:w-14 sm:h-14 ring-2 ring-amber-400 border-2 border-white scale-105 opacity-100 z-10 shadow-lg'
-                      : 'w-9 h-9 sm:w-12 sm:h-12 opacity-45 hover:opacity-80 border border-white/20'
-                  }`}
-                  title={`Photo ${idx + 1}`}
-                >
-                  <img
-                    src={p.thumbnail_url || p.preview_url}
-                    alt=""
-                    loading="lazy"
-                    className="w-full h-full object-cover pointer-events-none"
-                  />
-                </button>
-              );
-            })}
+            {(() => {
+              // Window thumbnail strip to ±25 around currentIndex so 350-2,000+ photo galleries stay instant!
+              const winStart = Math.max(0, currentIndex - 25);
+              const winEnd = Math.min(photos.length, currentIndex + 26);
+              return photos.slice(winStart, winEnd).map((p, relIdx) => {
+                const idx = winStart + relIdx;
+                const isActive = idx === currentIndex;
+                return (
+                  <button
+                    key={p.id || idx}
+                    ref={isActive ? activeThumbRef : null}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onNavigate(idx);
+                    }}
+                    className={`relative shrink-0 rounded-lg overflow-hidden transition-all duration-200 cursor-pointer ${
+                      isActive
+                        ? 'w-11 h-11 sm:w-14 sm:h-14 ring-2 ring-amber-400 border-2 border-white scale-105 opacity-100 z-10 shadow-lg'
+                        : 'w-9 h-9 sm:w-12 sm:h-12 opacity-45 hover:opacity-80 border border-white/20'
+                    }`}
+                    title={`Photo ${idx + 1}`}
+                  >
+                    <img
+                      src={p.thumbnail_url || p.preview_url}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover pointer-events-none"
+                    />
+                  </button>
+                );
+              });
+            })()}
           </div>
         )}
       </div>

@@ -28,6 +28,29 @@ function slugifyAlbum(name: string): string {
   );
 }
 
+// Short-lived in-memory Drive folder scan cache so GET (Inspect) -> POST (Import) runs in <50ms!
+const DRIVE_SCAN_CACHE_TTL_MS = 5 * 60 * 1000;
+const gdriveScanCache = new Map<string, { ts: number; data: Awaited<ReturnType<typeof scanDriveFolderForGallery>> }>();
+
+async function cachedScanDriveFolder(opts: {
+  folderId: string;
+  accountId: string | null;
+  includeSubfolders: boolean;
+}) {
+  const key = `${opts.folderId}::${opts.accountId || 'public'}::${opts.includeSubfolders ? '1' : '0'}`;
+  const hit = gdriveScanCache.get(key);
+  if (hit && Date.now() - hit.ts < DRIVE_SCAN_CACHE_TTL_MS) {
+    return hit.data;
+  }
+  const data = await scanDriveFolderForGallery(opts);
+  if (gdriveScanCache.size > 40) {
+    const oldestKey = gdriveScanCache.keys().next().value;
+    if (oldestKey) gdriveScanCache.delete(oldestKey);
+  }
+  gdriveScanCache.set(key, { ts: Date.now(), data });
+  return data;
+}
+
 /**
  * GET /api/gallery/gdrive
  * Inspects a Google Drive folder (by public link OR connected accountId + folderId)
@@ -49,7 +72,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const scan = await scanDriveFolderForGallery({
+    const scan = await cachedScanDriveFolder({
       folderId,
       accountId: isValidUuid(accountId) ? accountId : null,
       includeSubfolders,
@@ -142,8 +165,8 @@ export async function POST(req: NextRequest) {
       }
     } catch (_) {}
 
-    // 2. Scan Google Drive folder & subfolders
-    const scan = await scanDriveFolderForGallery({
+    // 2. Scan Google Drive folder & subfolders (instant hit if already inspected via GET!)
+    const scan = await cachedScanDriveFolder({
       folderId,
       accountId: cleanAccountId,
       includeSubfolders: Boolean(includeSubfolders),

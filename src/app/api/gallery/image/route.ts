@@ -47,6 +47,28 @@ export async function GET(req: NextRequest) {
       const isDownload = searchParams.get('download') === '1';
       const reqFormat = searchParams.get('format')?.toLowerCase();
       const shouldConvertToJpg = isDownload || reqFormat === 'jpg' || reqFormat === 'jpeg';
+
+      // Fast-path: for PUBLIC Google Drive thumbnails/previews, redirect straight to Google's edge CDN!
+      // Eliminates 350+ Node.js proxy downloads & RAM thrashing completely.
+      if (
+        parsedDrive &&
+        !isDownload &&
+        !shouldConvertToJpg &&
+        parsedDrive.accountRef === 'public' &&
+        (parsedDrive.variant === 'thumb' || parsedDrive.variant === 'preview')
+      ) {
+        const width = parsedDrive.variant === 'thumb' ? 540 : 1800;
+        const cdnUrl = `https://lh3.googleusercontent.com/d/${parsedDrive.fileId}=w${width}`;
+        return new NextResponse(null, {
+          status: 307,
+          headers: {
+            Location: cdnUrl,
+            'Cache-Control': 'public, max-age=86400, s-maxage=604800',
+            'CDN-Cache-Control': 'public, max-age=604800',
+          },
+        });
+      }
+
       const driveEtag = parsedDrive ? `"gd-${parsedDrive.fileId}-${isDownload ? 'orig' : parsedDrive.variant}"` : undefined;
       const clientEtag = req.headers.get('if-none-match');
 

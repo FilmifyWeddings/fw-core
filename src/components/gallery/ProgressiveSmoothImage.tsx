@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 interface ProgressiveSmoothImageProps {
   src: string;
@@ -25,6 +25,13 @@ export function ProgressiveSmoothImage({
 }: ProgressiveSmoothImageProps) {
   const [isLoaded, setIsLoaded] = useState(false);
 
+  useEffect(() => {
+    setIsLoaded(false);
+  }, [src]);
+
+  // Avoid rendering a duplicate eager <img> when thumbnailSrc is missing or identical to src
+  const hasDistinctThumb = Boolean(thumbnailSrc && thumbnailSrc !== src);
+
   return (
     <div
       onClick={onClick}
@@ -36,17 +43,19 @@ export function ProgressiveSmoothImage({
         <div className="absolute inset-0 bg-gradient-to-tr from-zinc-200/60 via-zinc-100/40 to-zinc-200/60 dark:from-zinc-900 dark:via-zinc-800 dark:to-zinc-900 animate-pulse z-0 pointer-events-none" />
       )}
 
-      {/* 2. Micro Blurred Preview while Full Res Loads */}
-      {thumbnailSrc && !isLoaded && (
+      {/* 2. Distinct Micro Blurred Preview (lazy!) while Full Res Loads */}
+      {hasDistinctThumb && !isLoaded && (
         <img
           src={thumbnailSrc}
           alt=""
+          loading="lazy"
+          decoding="async"
           aria-hidden="true"
           className="absolute inset-0 w-full h-full object-cover filter blur-md scale-105 opacity-60 pointer-events-none transition-opacity duration-300"
         />
       )}
 
-      {/* 3. Main Image with Millisecond Smooth Blur-Up / Fade-In Transition */}
+      {/* 3. Main Image with Fast Smooth Fade-In Transition */}
       <img
         src={src}
         alt={alt}
@@ -57,10 +66,8 @@ export function ProgressiveSmoothImage({
           setIsLoaded(true);
           if (onError) onError(e);
         }}
-        className={`${className} transition-all duration-700 ease-out ${
-          isLoaded
-            ? 'opacity-100 filter blur-0 scale-100'
-            : 'opacity-0 filter blur-xl scale-105'
+        className={`${className} transition-opacity duration-300 ease-out ${
+          isLoaded ? 'opacity-100' : 'opacity-0'
         }`}
       />
     </div>

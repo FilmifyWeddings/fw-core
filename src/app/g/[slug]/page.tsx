@@ -2636,12 +2636,11 @@ function GuestSlugGalleryContent() {
             {!isSelectionMode && isPrivilegedMode && matchedPhotos.length > 0 && (
               <button
                 type="button"
-                className="hidden sm:inline-flex"
                 onClick={() => {
                   setSelectedCollectionId('my_photos');
                   setShowOnlySelected(false);
                 }}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold transition whitespace-nowrap cursor-pointer shrink-0 shadow-2xs flex items-center gap-1.5 ${
+                className={`hidden sm:inline-flex px-3 py-1 rounded-full text-[11px] font-bold transition whitespace-nowrap cursor-pointer shrink-0 shadow-2xs items-center gap-1.5 ${
                   selectedCollectionId === 'my_photos' ? 'font-black ring-2 ring-amber-400/40' : 'opacity-85 hover:opacity-100'
                 }`}
                 style={

@@ -521,11 +521,10 @@ function AlbumStudioContent() {
       if (mounted) setIsDesktopEngineActive(false);
     };
 
+    // Single probe on mount (stops 15 failed ERR_CONNECTION_REFUSED requests/min forever when desktop app is closed)
     probeEngine();
-    const interval = setInterval(probeEngine, 4000);
     return () => {
       mounted = false;
-      clearInterval(interval);
     };
   }, []);
 
@@ -680,8 +679,8 @@ function AlbumStudioContent() {
       }
 
       setCollections(fetchedCols);
-      loadPeople(gal.id);
       loadRegisteredGuests(gal.id);
+      // People clustering (/api/gallery/people) is lazy-loaded only when Analytics tab opens!
 
       // Fetch Photos
       const pRes = await fetch(`/api/gallery/photos?gallery_id=${gal.id}`);
@@ -912,7 +911,7 @@ function AlbumStudioContent() {
     return () => {
       isCancelled = true;
     };
-  }, [selectedGuest, gallery]);
+  }, [selectedGuest?.id, gallery?.id]);
 
   const handleReindexFaces = async (silentToast = false) => {
     if (!gallery || isReindexing) return;
