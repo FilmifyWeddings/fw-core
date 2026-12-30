@@ -27,7 +27,14 @@ export default function GlobalError({
           if (typeof window !== 'undefined' && (window as any).forceHardReload) {
             (window as any).forceHardReload();
           } else {
-            window.location.replace(window.location.pathname + '?fresh=' + now);
+            try {
+              const u = new URL(window.location.href);
+              u.searchParams.delete('fresh');
+              u.searchParams.set('_cb', String(now));
+              window.location.replace(u.toString());
+            } catch (_) {
+              window.location.reload();
+            }
           }
         }
       }
@@ -63,9 +70,17 @@ export default function GlobalError({
                   localStorage.removeItem('app_version');
                   localStorage.removeItem('studiocore_build_hash');
                 } catch (_) {}
-                var dest = target || window.location.pathname || '/';
-                var sep = dest.indexOf('?') === -1 ? '?' : '&';
-                window.location.replace(dest + sep + 'fresh=' + Date.now());
+                try {
+                  var baseOrigin = (window.location && window.location.origin && window.location.origin !== 'null')
+                    ? window.location.origin
+                    : 'https://studiocore.in';
+                  var u = new URL(target || window.location.href, baseOrigin);
+                  u.searchParams.delete('fresh');
+                  u.searchParams.set('_cb', String(Date.now()));
+                  window.location.replace(u.toString());
+                } catch (_) {
+                  window.location.reload();
+                }
               }
               window.forceHardReload = forceHardReload;
             `,

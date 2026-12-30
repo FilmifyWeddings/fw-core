@@ -7,6 +7,11 @@ import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 function forceCacheBustReload(forceManual = false) {
   if (typeof window === 'undefined') return;
   try {
+    if (forceManual) {
+      sessionStorage.removeItem('sc_error_reload_count');
+      sessionStorage.removeItem('sc_chunk_reload_count');
+      sessionStorage.removeItem('sc_ws_error_reload_count');
+    }
     if ((window as any).__scForceCacheBustReload) {
       const triggered = (window as any).__scForceCacheBustReload(forceManual);
       if (triggered || !forceManual) return;
@@ -18,7 +23,7 @@ function forceCacheBustReload(forceManual = false) {
     const u = new URL(window.location.href);
     u.searchParams.delete('fresh');
     u.searchParams.set('_cb', String(now));
-    window.location.replace(u.pathname + u.search + u.hash);
+    window.location.replace(u.toString());
   } catch (_) {
     window.location.reload();
   }

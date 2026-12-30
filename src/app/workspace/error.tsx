@@ -20,6 +20,11 @@ export default function WorkspaceError({
   const runCacheBustReload = (forceManual = false) => {
     if (typeof window === 'undefined') return;
     try {
+      if (forceManual) {
+        sessionStorage.removeItem('sc_error_reload_count');
+        sessionStorage.removeItem('sc_chunk_reload_count');
+        sessionStorage.removeItem('sc_ws_error_reload_count');
+      }
       if ((window as any).__scForceCacheBustReload) {
         (window as any).__scForceCacheBustReload(forceManual);
         return;
@@ -30,7 +35,7 @@ export default function WorkspaceError({
       const u = new URL(window.location.href);
       u.searchParams.delete('fresh');
       u.searchParams.set('_cb', String(Date.now()));
-      window.location.replace(u.pathname + u.search + u.hash);
+      window.location.replace(u.toString());
     } catch (_) {
       window.location.reload();
     }

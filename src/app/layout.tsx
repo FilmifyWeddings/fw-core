@@ -122,6 +122,9 @@ export default function RootLayout({
                   // Cache-busting hard reload helper: bypasses browser (memory cache)/(disk cache) & stale RSC caches
                   window.__scForceCacheBustReload = function(forceManual, targetPath) {
                     try {
+                      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                        return false;
+                      }
                       var lastReload = safeGet('sc_chunk_reload');
                       var reloadCount = parseInt(safeGet('sc_chunk_reload_count') || '0', 10);
                       var now = Date.now();
@@ -140,10 +143,14 @@ export default function RootLayout({
                           for (var r = 0; r < regs.length; r++) regs[r].unregister();
                         }).catch(function(){});
                       }
-                      var u = new URL(targetPath || window.location.href, window.location.origin);
+                      var baseOrigin = (window.location && window.location.origin && window.location.origin !== 'null')
+                        ? window.location.origin
+                        : 'https://studiocore.in';
+                      var u = new URL(targetPath || window.location.href, baseOrigin);
                       u.searchParams.delete('fresh');
                       u.searchParams.set('_cb', String(now));
-                      window.location.replace(u.pathname + u.search + u.hash);
+                      // Always use full absolute URL for iOS Chrome / WKWebView compatibility
+                      window.location.replace(u.toString());
                       return true;
                     } catch (_) {
                       window.location.reload();

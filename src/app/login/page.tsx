@@ -86,6 +86,21 @@ const OfficialStudioCoreLogo = () => (
   </div>
 );
 
+// Safe full-URL navigation helper for iOS Chrome / WKWebView & fresh post-login chunk loading
+const navigateAfterAuth = (destination: string, fallbackReplace: (path: string) => void) => {
+  try {
+    if (typeof window !== 'undefined') {
+      const origin = (window.location?.origin && window.location.origin !== 'null')
+        ? window.location.origin
+        : 'https://studiocore.in';
+      const absolute = new URL(destination, origin).toString();
+      window.location.replace(absolute);
+      return;
+    }
+  } catch (_) {}
+  fallbackReplace(destination);
+};
+
 // Safe redirect URL decoder and sanitizer to eliminate circular redirect loops
 const getSanitizedRedirectUrl = (rawRedirect: string | null | undefined, defaultPath: string): string => {
   if (!rawRedirect) return defaultPath;
@@ -244,7 +259,7 @@ function LoginContent() {
 
           const defaultPath = portal === 'team' ? '/team/dashboard' : '/workspace';
           const destination = getSanitizedRedirectUrl(searchParams.get('redirectTo'), defaultPath);
-          router.replace(destination);
+          navigateAfterAuth(destination, (p) => router.replace(p));
         }
       } catch (_) {}
     }
@@ -258,7 +273,7 @@ function LoginContent() {
       if (!isCancelled && session?.user && searchParams.get('logout') !== 'true' && !searchParams.get('error')) {
         const defaultPath = portal === 'team' ? '/team/dashboard' : '/workspace';
         const destination = getSanitizedRedirectUrl(searchParams.get('redirectTo'), defaultPath);
-        router.replace(destination);
+        navigateAfterAuth(destination, (p) => router.replace(p));
       }
     });
 
@@ -419,7 +434,7 @@ function LoginContent() {
         }
         const defaultPath = portal === 'team' ? '/team/dashboard' : '/workspace';
         const destination = getSanitizedRedirectUrl(searchParams.get('redirectTo'), defaultPath);
-        router.replace(destination);
+        navigateAfterAuth(destination, (p) => router.replace(p));
       } else {
         throw new Error('Login failed. Please check your credentials and try again.');
       }
