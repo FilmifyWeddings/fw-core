@@ -181,6 +181,14 @@ function LoginContent() {
   const [countrySearch, setCountrySearch] = useState('');
   const countryDropdownRef = useRef<HTMLDivElement>(null);
   const isAwaitingOtpVerification = useRef(false);
+  const isSubmittingLoginRef = useRef(false);
+  const hasNavigatedRef = useRef(false);
+
+  const navigateOnce = (destination: string) => {
+    if (hasNavigatedRef.current) return;
+    hasNavigatedRef.current = true;
+    navigateAfterAuth(destination, (p) => router.replace(p));
+  };
 
   // OTP Verification Modal State
   const [showOtpModal, setShowOtpModal] = useState(false);
@@ -259,7 +267,7 @@ function LoginContent() {
 
           const defaultPath = portal === 'team' ? '/team/dashboard' : '/workspace';
           const destination = getSanitizedRedirectUrl(searchParams.get('redirectTo'), defaultPath);
-          navigateAfterAuth(destination, (p) => router.replace(p));
+          navigateOnce(destination);
         }
       } catch (_) {}
     }
@@ -267,13 +275,13 @@ function LoginContent() {
 
     // In case session finishes restoring/refreshing asynchronously from disk
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (isAwaitingOtpVerification.current) {
+      if (isAwaitingOtpVerification.current || isSubmittingLoginRef.current) {
         return;
       }
       if (!isCancelled && session?.user && searchParams.get('logout') !== 'true' && !searchParams.get('error')) {
         const defaultPath = portal === 'team' ? '/team/dashboard' : '/workspace';
         const destination = getSanitizedRedirectUrl(searchParams.get('redirectTo'), defaultPath);
-        navigateAfterAuth(destination, (p) => router.replace(p));
+        navigateOnce(destination);
       }
     });
 
@@ -342,7 +350,9 @@ function LoginContent() {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    isSubmittingLoginRef.current = true;
 
+    let didQueueRedirect = false;
     try {
       // Clear stale workspace profile cache from previous sessions
       if (typeof window !== 'undefined') {
@@ -434,7 +444,9 @@ function LoginContent() {
         }
         const defaultPath = portal === 'team' ? '/team/dashboard' : '/workspace';
         const destination = getSanitizedRedirectUrl(searchParams.get('redirectTo'), defaultPath);
-        navigateAfterAuth(destination, (p) => router.replace(p));
+        // Yield one tick so WKWebView/iOS Chrome finishes flushing auth cookies before navigation
+        didQueueRedirect = true;
+        setTimeout(() => navigateOnce(destination), 50);
       } else {
         throw new Error('Login failed. Please check your credentials and try again.');
       }
@@ -456,6 +468,9 @@ function LoginContent() {
       }
       setError(friendly);
     } finally {
+      if (!didQueueRedirect && !hasNavigatedRef.current) {
+        isSubmittingLoginRef.current = false;
+      }
       setLoading(false);
     }
   };

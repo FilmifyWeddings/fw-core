@@ -144,7 +144,7 @@ function VersionGuardInner({ children }: { children: React.ReactNode }) {
         const u = new URL(window.location.href);
         u.searchParams.delete('fresh');
         u.searchParams.set('_cb', String(Date.now()));
-        window.location.replace(u.pathname + u.search + u.hash);
+        window.location.replace(u.toString());
       }
     }
   };
