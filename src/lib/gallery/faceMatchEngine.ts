@@ -261,7 +261,13 @@ export async function getGalleryFaceIndex(galleryId: string, forceRefresh = fals
     } catch (_) {}
 
     const mem = globalCache.get(galleryId);
-    if (mem && Date.now() - mem.loadedAt < MEM_TTL_MS && (diskMtime === 0 || mem.fileMtimeMs === diskMtime)) {
+    // Never serve stale EMPTY cache entries — re-check disk/DB so newly indexed faces appear immediately!
+    if (
+      mem &&
+      mem.entries.length > 0 &&
+      Date.now() - mem.loadedAt < MEM_TTL_MS &&
+      (diskMtime === 0 || mem.fileMtimeMs === diskMtime)
+    ) {
       return mem.entries;
     }
 

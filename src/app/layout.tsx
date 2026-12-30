@@ -262,7 +262,7 @@ export default function RootLayout({
         <QueryProvider>
         <WorkspaceProvider>
           <WorkspaceDataProvider>
-            <Suspense fallback={<div className="min-h-screen w-full bg-zinc-50 dark:bg-[#070708] flex items-center justify-center text-xs font-bold text-zinc-400">Loading StudioCore...</div>}>
+            <Suspense fallback={<div className="min-h-screen w-full bg-zinc-50 dark:bg-[#070708] flex flex-col items-center justify-center gap-3 p-6 text-center"><div className="w-8 h-8 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" /><p className="text-xs font-bold text-zinc-400">Loading StudioCore...</p></div>}>
               {process.env.NODE_ENV === 'production' ? (
                 <VersionGuard>
                   <SidebarLayout>{children}</SidebarLayout>

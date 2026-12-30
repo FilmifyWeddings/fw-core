@@ -69,7 +69,8 @@ export async function POST(req: NextRequest) {
 
     const canAccessWorkspace = (ws?: string | null): boolean => {
       if (!ws) return false;
-      if (!isAuthenticatedUser || isSuperAdmin) return true;
+      if (isSuperAdmin) return true;
+      if (!isAuthenticatedUser) return false;
       return authorizedWsSet.has(ws);
     };
 

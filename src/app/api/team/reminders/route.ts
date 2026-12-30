@@ -14,9 +14,10 @@ export async function GET(req: NextRequest) {
       .neq('status', 'completed')
       .order('reminder_at', { ascending: true });
 
-    if (workspaceId) {
-      query = query.or(`workspace_id.eq.${workspaceId},workspace_id.is.null`);
+    if (!workspaceId) {
+      return NextResponse.json({ success: true, reminders: [] });
     }
+    query = query.eq('workspace_id', workspaceId);
 
     const { data, error } = await query;
     if (error) {

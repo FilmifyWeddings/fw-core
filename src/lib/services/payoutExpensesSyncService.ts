@@ -41,9 +41,17 @@ export interface RecordCrewPayoutTrancheParams {
 }
 
 /**
- * Resolves current authenticated user id with fallback to workspaceId.
+ * Resolves workspace owner user id first so invited admins/managers
+ * always record expenses into the studio owner's ledger.
  */
 async function resolveCurrentUserId(fallbackWorkspaceId?: string): Promise<string | null> {
+  if (
+    fallbackWorkspaceId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fallbackWorkspaceId)
+  ) {
+    return fallbackWorkspaceId;
+  }
+
   try {
     const { data: { user } } = await supabase.auth.getUser();
     if (user?.id) return user.id;
@@ -54,9 +62,6 @@ async function resolveCurrentUserId(fallbackWorkspaceId?: string): Promise<strin
     if (session?.user?.id) return session.user.id;
   } catch (_) {}
 
-  if (fallbackWorkspaceId && !fallbackWorkspaceId.startsWith('ws_')) {
-    return fallbackWorkspaceId;
-  }
   return null;
 }
 

@@ -16,13 +16,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, members: [] });
     }
 
-    const supabaseClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-    const { data: { user }, error: authErr } = await supabaseClient.auth.getUser(token);
-    if (authErr || !user) {
-      return NextResponse.json({ success: true, members: [] });
+    const auth = await verifyMetaAuth(req, wsId);
+    if (!auth.authorized) {
+      return auth.errorResponse || NextResponse.json({ success: false, error: 'Unauthorized', members: [] }, { status: 401 });
     }
 
     let membersToReturn: any[] = [];
@@ -54,7 +50,7 @@ export async function GET(req: NextRequest) {
       const { data: smpList } = await supabaseAdmin
         .from('studio_member_permissions')
         .select('*')
-        .eq('owner_id', user.id);
+        .eq('owner_id', auth.workspaceId || auth.userId);
 
       if (smpList && smpList.length > 0) {
         const smpMap = new Map(smpList.map(p => [p.member_id, p]));
@@ -369,21 +365,19 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Missing token, workspace_id, or member_id' }, { status: 400 });
     }
 
-    const supabaseClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-    const { data: { user }, error: authErr } = await supabaseClient.auth.getUser(token);
-    if (authErr || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const auth = await verifyMetaAuth(req, workspaceId);
+    if (!auth.authorized) {
+      return auth.errorResponse || NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
+    const scopedWsId = auth.workspaceId || workspaceId;
 
-    // 1. Unassign member from all shoot assignments
+    // 1. Unassign member from all shoot assignments (scoped to workspace)
     try {
       await supabaseAdmin
         .from('fw_assignments')
         .update({ assigned_member_id: null })
-        .eq('assigned_member_id', memberId);
+        .eq('assigned_member_id', memberId)
+        .eq('user_id', scopedWsId);
     } catch (_) {}
 
     // 2. Cascade delete member permissions
@@ -391,7 +385,8 @@ export async function DELETE(req: NextRequest) {
       await supabaseAdmin
         .from('member_permissions')
         .delete()
-        .eq('member_id', memberId);
+        .eq('member_id', memberId)
+        .eq('workspace_id', scopedWsId);
     } catch (_) {}
 
     // 3. Cascade delete workspace member rates
@@ -399,7 +394,8 @@ export async function DELETE(req: NextRequest) {
       await supabaseAdmin
         .from('workspace_team_member_rates')
         .delete()
-        .eq('team_member_id', memberId);
+        .eq('team_member_id', memberId)
+        .eq('workspace_id', scopedWsId);
     } catch (_) {}
 
     // 4. Cascade delete finances & payouts
@@ -407,14 +403,16 @@ export async function DELETE(req: NextRequest) {
       await supabaseAdmin
         .from('crew_assignments_finance')
         .delete()
-        .eq('team_member_id', memberId);
+        .eq('team_member_id', memberId)
+        .eq('workspace_id', scopedWsId);
     } catch (_) {}
 
     try {
       await supabaseAdmin
         .from('team_event_payouts')
         .delete()
-        .eq('member_id', memberId);
+        .eq('member_id', memberId)
+        .or(`user_id.eq.${scopedWsId},workspace_id.eq.${scopedWsId}`);
     } catch (_) {}
 
     // 5. Delete from workspace_members
@@ -422,7 +420,8 @@ export async function DELETE(req: NextRequest) {
       await supabaseAdmin
         .from('workspace_members')
         .delete()
-        .eq('id', memberId);
+        .eq('id', memberId)
+        .eq('workspace_id', scopedWsId);
     } catch (_) {}
 
     // 6. Delete from fw_team_members
@@ -430,7 +429,12 @@ export async function DELETE(req: NextRequest) {
       await supabaseAdmin
         .from('fw_team_members')
         .delete()
-        .eq('id', memberId);
+        .eq('id', memberId)
+        .eq('user_id', scopedWsId);
+    } catch (_) {}
+
+    try {
+      invalidateWorkspaceCache(scopedWsId);
     } catch (_) {}
 
     return NextResponse.json({

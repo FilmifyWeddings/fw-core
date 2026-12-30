@@ -1474,10 +1474,14 @@ export default function PostProductionPage() {
       const workspaceId = session?.user?.id || 'ws_demo';
 
       if (workspaceId !== 'ws_demo') {
+        const cleanedNotes = String((target as any).notes || '')
+          .replace(/\[status:trash\]/gi, '')
+          .trim();
         await supabase
           .from('post_production_projects')
           .update({
             overall_status: 'active',
+            notes: cleanedNotes || null,
             updated_at: new Date().toISOString()
           })
           .eq('id', projectId);

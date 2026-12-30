@@ -1833,7 +1833,16 @@ const INDIAN_CITY_MAP_GLOBAL: Record<string, string> = {
   'उदयपुर': 'Udaipur', 'udaipur': 'Udaipur',
   'जयपुर': 'Jaipur', 'jaipur': 'Jaipur',
   'गोवा': 'Goa', 'goa': 'Goa',
-  'मुंबई': 'Mumbai', 'बंबई': 'Mumbai', 'mumbai': 'Mumbai',
+  'मुंबई': 'Mumbai', 'मंबई': 'Mumbai', 'बंबई': 'Mumbai', 'बम्बई': 'Mumbai', 'बॉम्बे': 'Mumbai', 'bombay': 'Mumbai', 'mumbai': 'Mumbai',
+  'नवी मुंबई': 'Navi Mumbai', 'नवीमुंबई': 'Navi Mumbai', 'navi mumbai': 'Navi Mumbai',
+  'कर्जत': 'Karjat', 'karjat': 'Karjat',
+  'ठाणे': 'Thane', 'थाणे': 'Thane', 'thane': 'Thane',
+  'पनवेल': 'Panvel', 'panvel': 'Panvel',
+  'कल्याण': 'Kalyan', 'kalyan': 'Kalyan',
+  'डोंबिवली': 'Dombivli', 'dombivli': 'Dombivli',
+  'लोणावळा': 'Lonavala', 'लोनावला': 'Lonavala', 'lonavala': 'Lonavala',
+  'अलिबाग': 'Alibaug', 'अलीबाग': 'Alibaug', 'alibaug': 'Alibaug', 'alibag': 'Alibaug',
+  'इगतपुरी': 'Igatpuri', 'igatpuri': 'Igatpuri',
   'दिल्ली': 'Delhi', 'नई दिल्ली': 'New Delhi', 'delhi': 'Delhi', 'new delhi': 'New Delhi',
   'पुणे': 'Pune', 'पूना': 'Pune', 'pune': 'Pune',
   'नासिक': 'Nashik', 'नाशिक': 'Nashik', 'nashik': 'Nashik',
@@ -1845,14 +1854,8 @@ const INDIAN_CITY_MAP_GLOBAL: Record<string, string> = {
   'कोल्हापुर': 'Kolhapur', 'kolhapur': 'Kolhapur',
   'सतारा': 'Satara', 'सातारा': 'Satara', 'satara': 'Satara',
   'महाबलेश्वर': 'Mahabaleshwar', 'mahabaleshwar': 'Mahabaleshwar',
-  'लोनावला': 'Lonavala', 'लोणावळा': 'Lonavala', 'lonavala': 'Lonavala',
   'खंडाला': 'Khandala', 'khandala': 'Khandala',
-  'अलीबाग': 'Alibaug', 'alibaug': 'Alibaug',
-  'कर्जत': 'Karjat', 'karjat': 'Karjat',
   'पंचगनी': 'Panchgani', 'panchgani': 'Panchgani',
-  'इगतपुरी': 'Igatpuri', 'igatpuri': 'Igatpuri',
-  'ठाणे': 'Thane', 'thane': 'Thane',
-  'नवी मुंबई': 'Navi Mumbai', 'navi mumbai': 'Navi Mumbai',
   'सांताक्रूज': 'Santacruz', 'सांताक्रूझ': 'Santacruz', 'santacruz': 'Santacruz',
   'अंधेरी': 'Andheri', 'andheri': 'Andheri',
   'बांद्रा': 'Bandra', 'bandra': 'Bandra',
@@ -4886,7 +4889,7 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     // ⚡ MANDATE: Resolve single primary cover location (strictly prefer spoken location; never hallucinate or inject venue if not spoken)
     const spokenCoverLoc1 = !isDirectJson ? extractSpokenLocationFromNotes(rawPromptOrAll1) : '';
     const cleanedRootLoc1 = cleanExtractedLocationCandidate(rootObj.cover?.locationName || '');
-    const promptMentionsMumbai1 = /\bmumbai\b|\bमुंबई\b/i.test(rawPromptOrAll1);
+    const promptMentionsMumbai1 = /(?:mumbai|bombay|मुंबई|मंबई|बंबई|बम्बई|बॉम्बे|नवी\s*मुंबई)/i.test(rawPromptOrAll1);
     if (!isDirectJson && normDoc.functionsPage?.items && Array.isArray(normDoc.functionsPage.items)) {
       normDoc.functionsPage.items = normDoc.functionsPage.items.map((fn: any) => {
         let loc = cleanExtractedLocationCandidate(fn.location || '') || (fn.location || '');
@@ -4908,7 +4911,7 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
       const groundedRootCoverLoc1 = cleanedRootLoc1 && isLocationGroundedInText(cleanedRootLoc1, rawPromptOrAll1) ? cleanedRootLoc1 : '';
       normDoc.cover.locationName = isDirectJson
         ? (cleanedRootLoc1 || normDoc.cover.locationName || '')
-        : (weddingLoc1 || firstFuncLoc1 || groundedRootCoverLoc1 || spokenCoverLoc1 || '');
+        : (weddingLoc1 || groundedRootCoverLoc1 || firstFuncLoc1 || spokenCoverLoc1 || '');
     }
 
     // Filter out invalid conversational text from deliverablesPage, while preserving valid studio and pre-wedding deliverables
@@ -5212,7 +5215,7 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
   const rawNotesForLoc2 = rawPromptNotes || allUserNotesRaw;
   const spokenCoverLoc2 = !isDirectJson ? extractSpokenLocationFromNotes(rawNotesForLoc2) : '';
   const cleanedAiLoc2 = cleanExtractedLocationCandidate(cover.locationName || '');
-  const promptMentionsMumbai2 = /\bmumbai\b|\bमुंबई\b/i.test(rawNotesForLoc2);
+  const promptMentionsMumbai2 = /(?:mumbai|bombay|मुंबई|मंबई|बंबई|बम्बई|बॉम्बे|नवी\s*मुंबई)/i.test(rawNotesForLoc2);
   if (!isDirectJson && doc.functionsPage?.items && Array.isArray(doc.functionsPage.items)) {
     doc.functionsPage.items = doc.functionsPage.items.map((fn: any) => {
       let loc = cleanExtractedLocationCandidate(fn.location || '') || (fn.location || '');
@@ -5233,7 +5236,7 @@ export function mapAiOutputToQuotationDocument(aiData: any, baseSchema: any, con
     const groundedAiCoverLoc2 = cleanedAiLoc2 && isLocationGroundedInText(cleanedAiLoc2, rawNotesForLoc2) ? cleanedAiLoc2 : '';
     doc.cover.locationName = isDirectJson
       ? (cleanedAiLoc2 || cover.locationName || '')
-      : (weddingLoc2 || firstFuncLoc2 || groundedAiCoverLoc2 || spokenCoverLoc2 || '');
+      : (weddingLoc2 || groundedAiCoverLoc2 || firstFuncLoc2 || spokenCoverLoc2 || '');
   }
 
   // 4. Deliverables Page (Main Wedding Deliverables & Synchronized Pre-Wedding Deliverables)

@@ -5634,7 +5634,7 @@ export default function ClientWorkspaceDetailPage() {
                       deliverable={activeDrawerDeliverable}
                       projectId={postProdProjectData.id}
                       clientId={client?.id}
-                      workspaceId={client?.workspace_id || workspaceId || undefined}
+                      workspaceId={client?.workspace_id || undefined}
                       onUpdateDeliverable={(delivId, updates) => {
                         const updatedDelivs = postProdProjectData.deliverables.map(d => {
                           if (d.id === delivId) {

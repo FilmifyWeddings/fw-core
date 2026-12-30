@@ -413,8 +413,10 @@ export async function GET(req: NextRequest) {
               .from('gallery_photos')
               .select('id', { count: 'exact', head: true })
               .eq('gallery_id', gid)
-              .then((res) => ({ gid, count: res.count ?? 0 }))
-              .catch(() => ({ gid, count: 0 }))
+              .then(
+                (res) => ({ gid, count: res.count ?? 0 }),
+                () => ({ gid, count: 0 })
+              )
           ),
         ]);
 
@@ -644,13 +646,16 @@ export async function PATCH(req: NextRequest) {
     }
 
     // Tenant check
-    if (auth.userId && !auth.isSuperAdmin) {
-      const { data: existing } = await supabaseAdmin
-        .from('event_galleries')
-        .select('workspace_id')
-        .eq('id', id)
-        .maybeSingle();
+    const { data: existing } = await supabaseAdmin
+      .from('event_galleries')
+      .select('workspace_id, expired_at')
+      .eq('id', id)
+      .maybeSingle();
 
+    if (!auth.userId) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    if (!auth.isSuperAdmin) {
       const userWsId = workspace_id || auth.userId;
       if (existing && existing.workspace_id && existing.workspace_id !== userWsId && existing.workspace_id !== '00000000-0000-0000-0000-000000000000') {
         return NextResponse.json({ success: false, error: 'Unauthorized to modify this gallery' }, { status: 403 });
@@ -816,119 +821,8 @@ export async function PATCH(req: NextRequest) {
       };
     }
 
-    // If Face AI was toggled ON, automatically trigger background face indexing for any unindexed photos in this event
-    if (is_face_ai_enabled === true && id) {
-      (async () => {
-        try {
-          const { data: photos } = await supabaseAdmin
-            .from('gallery_photos')
-            .select('id, preview_key, thumbnail_key, face_count')
-            .eq('gallery_id', id);
-
-          if (!photos || photos.length === 0) return;
-
-          const { data: existingFaces } = await supabaseAdmin
-            .from('photo_faces')
-            .select('photo_id')
-            .eq('gallery_id', id);
-
-          const indexedIds = new Set((existingFaces || []).map((f) => f.photo_id));
-          // Index any photo whose face embeddings are not yet present in photo_faces
-          const unindexed = photos.filter((p) => !indexedIds.has(p.id) && (p.preview_key || p.thumbnail_key));
-
-          if (unindexed.length === 0) return;
-
-          console.log(`[FaceAI Toggle] Background indexing ${unindexed.length} unindexed photos for event ${id}...`);
-
-          // Fetch registered guests for automatic matching
-          const { data: guests } = await supabaseAdmin
-            .from('event_guest_registrations')
-            .select('id, face_embedding, matched_photo_ids')
-            .eq('gallery_id', id);
-
-          const validGuests = (guests || []).map((g) => {
-            const rawEmb = Array.isArray(g.face_embedding)
-              ? g.face_embedding
-              : (typeof g.face_embedding === 'string' ? JSON.parse(g.face_embedding) : null);
-            return {
-              id: g.id,
-              vector: (rawEmb && rawEmb.length === 512) ? normalizeVector(rawEmb) : null,
-              matchedSet: new Set<string>(Array.isArray(g.matched_photo_ids) ? g.matched_photo_ids : []),
-              hasNewMatch: false,
-            };
-          }).filter((g) => g.vector !== null);
-
-          // Rule 2 & 3: High-speed Batch Face Indexing (batches of 16, 640px thumbnail)
-          const BATCH_SIZE = 16;
-          for (let i = 0; i < unindexed.length; i += BATCH_SIZE) {
-            const chunk = unindexed.slice(i, i + BATCH_SIZE);
-            const batchItems = chunk.map((p) => ({
-              id: p.id,
-              key: p.thumbnail_key || p.preview_key,
-            }));
-
-            const resultMap = await extractFacesBatchFromS3Keys(batchItems);
-
-            const allFaceRecords: any[] = [];
-            const photoUpdatePromises: any[] = [];
-
-            for (const p of chunk) {
-              const faces = resultMap.get(p.id) || [];
-              if (faces.length > 0) {
-                for (const f of faces) {
-                  allFaceRecords.push({
-                    photo_id: p.id,
-                    gallery_id: id,
-                    bounding_box: f.box,
-                    embedding: f.embedding,
-                  });
-
-                  // Match face against registered guests!
-                  for (const g of validGuests) {
-                    if (f.embedding && f.embedding.length === 512) {
-                      const sim = cosineSimilarity(g.vector, f.embedding);
-                      if (sim >= 0.48) {
-                        g.matchedSet.add(p.id);
-                        g.hasNewMatch = true;
-                      }
-                    }
-                  }
-                }
-                photoUpdatePromises.push(
-                  supabaseAdmin.from('gallery_photos').update({ face_count: faces.length }).eq('id', p.id)
-                );
-              } else {
-                photoUpdatePromises.push(
-                  supabaseAdmin.from('gallery_photos').update({ face_count: 0 }).eq('id', p.id)
-                );
-              }
-            }
-
-            if (allFaceRecords.length > 0) {
-              await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
-            }
-            await Promise.all(photoUpdatePromises);
-          }
-
-          // Persist all guest matches so guests like Sankalp see their photos immediately!
-          for (const g of validGuests) {
-            if (g.hasNewMatch) {
-              await supabaseAdmin
-                .from('event_guest_registrations')
-                .update({
-                  matched_photo_ids: Array.from(g.matchedSet),
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', g.id);
-            }
-          }
-
-          console.log(`[FaceAI Toggle] Completed background indexing and guest re-sync for event ${id}`);
-        } catch (bgErr) {
-          console.warn(`[FaceAI Toggle] Background indexing failed for event ${id}:`, bgErr);
-        }
-      })().catch(() => {});
-    }
+    // Note: Face AI indexing is orchestrated solely by /api/gallery/face-index-status
+    // (startBackgroundFaceIndex worker) to avoid duplicate concurrent Modal GPU scans.
 
     const formatted = updated ? await enrichGalleryBranding(updated) : null;
 

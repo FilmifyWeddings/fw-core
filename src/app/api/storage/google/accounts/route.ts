@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { verifyMetaAuth } from '@/lib/meta-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,10 +16,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, accounts: [] });
     }
 
+    const auth = await verifyMetaAuth(req, workspaceId);
+    if (!auth.authorized) {
+      return auth.errorResponse || NextResponse.json({ success: false, error: 'Unauthorized', accounts: [] }, { status: 401 });
+    }
+    const scopedWsId = auth.workspaceId || workspaceId;
+
     const { data, error } = await supabaseAdmin
       .from('storage_drive_accounts')
       .select('id, workspace_id, account_email, account_label, total_storage_bytes, used_storage_bytes, last_synced_at, is_active, created_at, updated_at')
-      .eq('workspace_id', workspaceId)
+      .eq('workspace_id', scopedWsId)
       .eq('is_active', true)
       .order('created_at', { ascending: false });
 
@@ -44,6 +51,11 @@ export async function POST(req: NextRequest) {
 
     if (!isValidUUID(workspace_id) || workspace_id === '00000000-0000-0000-0000-000000000000') {
       return NextResponse.json({ success: false, error: 'A valid workspace_id is required' }, { status: 400 });
+    }
+
+    const auth = await verifyMetaAuth(req, workspace_id);
+    if (!auth.authorized) {
+      return auth.errorResponse || NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
     const totalBytes = Number(total_storage_gb || 2000) * 1024 * 1024 * 1024;
@@ -87,14 +99,27 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Account ID required' }, { status: 400 });
     }
 
-    let delQuery = supabaseAdmin.from('storage_drive_accounts').delete().eq('id', accountId);
-    if (isValidUUID(workspaceId) && workspaceId !== '00000000-0000-0000-0000-000000000000') {
-      delQuery = delQuery.eq('workspace_id', workspaceId);
+    const auth = await verifyMetaAuth(req, workspaceId);
+    if (!auth.authorized) {
+      return auth.errorResponse || NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
-    const { error: delErr } = await delQuery;
+    const scopedWsId = auth.workspaceId || workspaceId;
+
+    if (!isValidUUID(scopedWsId) || scopedWsId === '00000000-0000-0000-0000-000000000000') {
+      return NextResponse.json({ success: false, error: 'A valid workspace_id is required' }, { status: 400 });
+    }
+
+    const { error: delErr } = await supabaseAdmin
+      .from('storage_drive_accounts')
+      .delete()
+      .eq('id', accountId)
+      .eq('workspace_id', scopedWsId);
     if (delErr) throw delErr;
 
-    await supabaseAdmin.from('storage_indexed_items').delete().eq('drive_account_id', accountId);
+    await supabaseAdmin
+      .from('storage_indexed_items')
+      .delete()
+      .eq('drive_account_id', accountId);
 
     return NextResponse.json({ success: true });
   } catch (err: any) {

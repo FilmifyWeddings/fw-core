@@ -124,6 +124,7 @@ export default function WorkspaceTeamPage() {
   // Reminders Notification Drawer States
   const [isRemindersDrawerOpen, setIsRemindersDrawerOpen] = useState(false);
   const [pendingRemindersCount, setPendingRemindersCount] = useState(0);
+  const [pendingReminderRecord, setPendingReminderRecord] = useState<any | null>(null);
   
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -1166,19 +1167,31 @@ export default function WorkspaceTeamPage() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 self-start md:self-center">
-          {/* Reminders Bell Notification Button (Icon Only with Badge) */}
+          {/* Reminders Bell Notification Button (Icon Only with Red Badge) */}
           <button
             type="button"
             onClick={() => setIsRemindersDrawerOpen(true)}
             className="relative h-9 w-9 flex items-center justify-center rounded-xl bg-white border border-stone-200 hover:bg-amber-50 text-stone-700 transition cursor-pointer shadow-2xs shrink-0"
-            title="Team & Shoot Reminders"
+            title="Payment Due Reminders"
           >
             <Bell className="w-4 h-4 text-amber-600" />
-            {pendingRemindersCount > 0 && (
-              <span className="absolute -top-1 -right-1 px-1.5 py-0.2 min-w-4 h-4 flex items-center justify-center rounded-full text-[10px] font-black bg-rose-600 text-white animate-pulse">
-                {pendingRemindersCount}
-              </span>
-            )}
+            {(() => {
+              const now = new Date();
+              const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+              const liveOverdueCount = (aggregateRecords || []).filter((r: any) => {
+                const agreed = Number(r.agreed_amount) || 0;
+                const paid = Number(r.paid_amount) || 0;
+                const due = Math.max(0, Number(r.balance_amount ?? agreed - paid));
+                const dStr = String(r.date || '').split('T')[0];
+                return due > 0 && /^\d{4}-\d{2}-\d{2}$/.test(dStr) && dStr <= todayLocal;
+              }).length;
+              const badgeCount = liveOverdueCount > 0 ? liveOverdueCount : pendingRemindersCount;
+              return badgeCount > 0 ? (
+                <span className="absolute -top-1.5 -right-1.5 px-1.5 min-w-[18px] h-[18px] flex items-center justify-center rounded-full text-[10px] font-black bg-rose-600 text-white shadow-sm">
+                  {badgeCount}
+                </span>
+              ) : null;
+            })()}
           </button>
 
           <button
@@ -1785,8 +1798,11 @@ export default function WorkspaceTeamPage() {
         onClose={() => {
           setIsFinanceDrawerOpen(false);
           setSelectedFinanceMember(null);
+          setPendingReminderRecord(null);
           loadMembers(true);
         }}
+        initialPaymentRecord={pendingReminderRecord}
+        onConsumeInitialPayment={() => setPendingReminderRecord(null)}
         workspaceId={workspaceId || ''}
         workspaceName={workspaceName || 'Filmify Weddings'}
         member={selectedFinanceMember}
@@ -1861,13 +1877,15 @@ export default function WorkspaceTeamPage() {
         isDeleting={Boolean(deletingId)}
       />
 
-      {/* Team & Shoot Reminders Notification Drawer */}
+      {/* Team & Shoot Payment Reminders Centered Popup */}
       <TeamRemindersDrawer
         isOpen={isRemindersDrawerOpen}
         onClose={() => setIsRemindersDrawerOpen(false)}
         workspaceId={workspaceId || ''}
+        records={aggregateRecords as any}
+        members={members}
         onCountChange={setPendingRemindersCount}
-        onNavigateToMember={(recipientIdOrName) => {
+        onNavigateToMember={(recipientIdOrName, item) => {
           setIsRemindersDrawerOpen(false);
           const target = members.find(m => 
             m.id === recipientIdOrName || 
@@ -1877,6 +1895,7 @@ export default function WorkspaceTeamPage() {
           if (target) {
             setSelectedFinanceMember(target);
             setFinanceInitialTab('bookings');
+            setPendingReminderRecord(item || null);
             setIsFinanceDrawerOpen(true);
           }
         }}

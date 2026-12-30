@@ -10,8 +10,9 @@ import {
   QrCode, Sparkles, Upload, Image as ImageIcon, Building2, CreditCard, Lock, Unlock, ShieldCheck, Key,
   Pencil, X, PackageCheck, Gift, Layers, ListPlus, SlidersHorizontal, Edit2, Edit3, MoveUp, MoveDown,
   Search, FileCheck, Calendar, MapPin, Sliders, Shield, Tag, ChevronRight, CheckSquare, Square,
-  Film, HardDrive, User, PhoneCall, Camera, Cpu, Server, Database
+  Film, HardDrive, User, PhoneCall, Camera, Cpu, Server, Database, Palette
 } from 'lucide-react';
+import InvoiceThemeSettingsPanel from '@/app/workspace/settings/components/InvoiceThemeSettingsPanel';
 import { supabase } from '@/lib/supabase';
 import { authFetchJson } from '@/lib/client-auth-fetch';
 import { compressImageToDataUrl } from '@/lib/image-compression';
@@ -4892,8 +4893,47 @@ export default function SettingsPage() {
                   </div>
                   <div>
                     <h2 className="text-lg font-extrabold text-amber-950">Finance & Invoices Settings (`/workspace/finance`)</h2>
-                    <p className="text-xs font-medium text-zinc-500">Configure Invoice branding, GSTIN, Bank Transfer credentials, and Expense Categories</p>
+                    <p className="text-xs font-medium text-zinc-500">Configure Invoice branding, Canva-style theme colors, GSTIN, Bank Transfer credentials, and Expense Categories</p>
                   </div>
+                </div>
+
+                {/* Canva-Style Invoice Theme & Design Studio (Synced with Quotations) */}
+                <div className="bg-[#FFFDF9] border border-amber-200/90 rounded-2xl p-5 space-y-4 shadow-2xs">
+                  <div className="flex items-center gap-2.5 pb-3 border-b border-amber-100">
+                    <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                      <Palette className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-amber-950">
+                        Invoice Design Studio (Client &amp; Team PDFs)
+                      </h3>
+                      <p className="text-[11px] text-zinc-500 font-medium">
+                        Same color palettes as Quotations, custom brand colors, fonts, header layout, logo, watermark &amp; signature.
+                      </p>
+                    </div>
+                  </div>
+                  <InvoiceThemeSettingsPanel
+                    workspaceId={effectiveWsId}
+                    studioName={invoiceCompanyName || 'Your Studio Name'}
+                    studioLogo={profileLogoUrl}
+                    studioTaglineOverride={invoiceTagline}
+                    studioPhone={invoicePhone}
+                    studioEmail={invoiceEmail}
+                    studioAddress={invoiceAddress}
+                    studioGstin={invoiceGstin}
+                    autoOpenDesigner={
+                      typeof window !== 'undefined' &&
+                      new URLSearchParams(window.location.search).get('openInvoiceDesigner') === 'team'
+                    }
+                    onDesignerClose={() => {
+                      if (typeof window !== 'undefined') {
+                        const ret = new URLSearchParams(window.location.search).get('returnTo');
+                        if (ret) {
+                          window.location.href = ret;
+                        }
+                      }
+                    }}
+                  />
                 </div>
 
                 {/* Studio & Brand Identity on Invoices */}
@@ -5092,50 +5132,6 @@ export default function SettingsPage() {
                       onChange={e => setGstPercent(Number(e.target.value))}
                       className="w-full px-3.5 py-2 bg-[#FEFDF8] border border-amber-200/90 rounded-xl text-xs font-bold text-amber-950 focus:outline-none focus:border-[#0F9D58]"
                     />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-zinc-700 block mb-1">Invoice Color Palette (Quotation Themes)</label>
-                    <select
-                      value={invoiceThemePalette}
-                      onChange={e => setInvoiceThemePalette(e.target.value)}
-                      className="w-full px-3.5 py-2 bg-[#FEFDF8] border border-amber-200/90 rounded-xl text-xs font-bold text-amber-950 focus:outline-none focus:border-[#0F9D58] cursor-pointer"
-                    >
-                      <option value="auto"> Auto-Sync with Default Quotation Theme</option>
-                      <option value="cyprus-sand-dune">Cyprus & Sand Dune (#004643 / #F0EDE5)</option>
-                      <option value="sand-dune-cyprus">Sand Dune & Cyprus (#F0EDE5 / #004643)</option>
-                      <option value="cherry-red-cream">Cherry Red & Cream (#750505 / #FBFCEB)</option>
-                      <option value="cream-cherry-red">Cream & Cherry Red (#FBFCEB / #750505)</option>
-                      <option value="plum-milk">Plum & Milk (#381932 / #FFF3E6)</option>
-                      <option value="milk-plum">Milk & Plum (#FFF3E6 / #381932)</option>
-                      <option value="sand-chocolate">Sand & Chocolate (#3E000C / #FFECD1)</option>
-                      <option value="chocolate-sand">Chocolate & Sand (#FFECD1 / #3E000C)</option>
-                      <option value="feldgrau-wheat">Feldgrau & Wheat (#3A4B41 / #E6CFA7)</option>
-                      <option value="wheat-feldgrau">Wheat & Feldgrau (#E6CFA7 / #3A4B41)</option>
-                      <option value="noctis-marigold">Noctis & Marigold (#1F2235 / #E3A419)</option>
-                      <option value="marigold-noctis">Marigold & Noctis (#E3A419 / #1F2235)</option>
-                      <option value="champagne-obsidian">Champagne & Obsidian (#111111 / #F7F4EF)</option>
-                      <option value="royal-gold">Royal Gold & Luxury Sand (#D4AF37 / #FAF7F2)</option>
-                      <option value="minimal-charcoal">Minimal Charcoal & White (#262626 / #FFFFFF)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold text-zinc-700 block mb-1">Invoice Typography / Font</label>
-                    <select
-                      value={invoiceFont}
-                      onChange={e => setInvoiceFont(e.target.value)}
-                      className="w-full px-3.5 py-2 bg-[#FEFDF8] border border-amber-200/90 rounded-xl text-xs font-bold text-amber-950 focus:outline-none focus:border-[#0F9D58] cursor-pointer"
-                    >
-                      <option value="auto"> Auto-Sync with Default Quotation Font</option>
-                      <option value="Cormorant Garamond">Cormorant Garamond (Quotation Luxury Serif)</option>
-                      <option value="Cinzel">Cinzel (Royal Classical)</option>
-                      <option value="Playfair Display">Playfair Display (Editorial Serif)</option>
-                      <option value="Plus Jakarta Sans">Plus Jakarta Sans (Modern Clean Sans)</option>
-                      <option value="Montserrat">Montserrat (Geometric Sans)</option>
-                      <option value="Inter">Inter (SaaS Minimal)</option>
-                      <option value="Outfit">Outfit (Contemporary Clean)</option>
-                      <option value="Prata">Prata (Romantic Editorial)</option>
-                      <option value="Bodoni Moda">Bodoni Moda (High Fashion)</option>
-                    </select>
                   </div>
                 </div>
 

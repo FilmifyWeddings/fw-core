@@ -26,6 +26,7 @@ import {
   BookOpen,
   MapPin,
   ChevronDown,
+  ChevronUp,
   ChevronRight,
   Download,
   Search,
@@ -62,6 +63,7 @@ import SalarySlipModal, { SalarySlipData } from './SalarySlipModal';
 import DeleteSlipConfirmModal from './DeleteSlipConfirmModal';
 import SalarySlipPdfTemplate from './SalarySlipPdfTemplate';
 import EventPayoutPdfTemplate from './EventPayoutPdfTemplate';
+import TeamInvoiceStatementModal, { UnifiedInvoiceLineItem } from './TeamInvoiceStatementModal';
 
 interface TeamMemberFinanceDrawerProps {
   isOpen: boolean;
@@ -93,6 +95,8 @@ interface TeamMemberFinanceDrawerProps {
     startDate?: string;
     endDate?: string;
   };
+  initialPaymentRecord?: any | null;
+  onConsumeInitialPayment?: () => void;
 }
 
 const MONTH_NAMES = [
@@ -164,6 +168,21 @@ function normalizeMonthYearKey(monthYear?: string, fallbackDate?: string): strin
     return fallbackDate.slice(0, 7);
   }
   return '';
+}
+
+function isShootUpcoming(dateStr?: string): boolean {
+  if (!dateStr) return false;
+  const clean = String(dateStr).split('T')[0];
+  const parts = clean.split('-');
+  if (parts.length !== 3) return false;
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10) - 1;
+  const d = parseInt(parts[2], 10);
+  if (isNaN(y) || m < 0 || m >= 12 || isNaN(d)) return false;
+  const target = new Date(y, m, d);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return target.getTime() > today.getTime();
 }
 
 function parseDateBadge(dateStr?: string): { day: string; mon: string; full: string; rel: string } {
@@ -318,6 +337,8 @@ export default function TeamMemberFinanceDrawer({
   onFinancialUpdate,
   isReadOnly = false,
   dateFilter,
+  initialPaymentRecord,
+  onConsumeInitialPayment,
 }: TeamMemberFinanceDrawerProps) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -352,7 +373,7 @@ export default function TeamMemberFinanceDrawer({
 
   // Data States
   const [payouts, setPayouts] = useState<TeamEventPayout[]>([]);
-  const [shootsSettlementView, setShootsSettlementView] = useState<'all' | 'to_pay' | 'settled'>('all');
+  const [shootsSettlementView, setShootsSettlementView] = useState<'all' | 'to_pay' | 'upcoming' | 'settled'>('all');
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [albumOrders, setAlbumOrders] = useState<PartnerAlbumOrder[]>([]);
   const [albumOrdersFilter, setAlbumOrdersFilter] = useState<'all' | 'pending' | 'printing' | 'paid'>('all');
@@ -515,6 +536,113 @@ export default function TeamMemberFinanceDrawer({
   const [slipForPdf, setSlipForPdf] = useState<TeamSalaryRecord | null>(null);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [payoutForPdf, setPayoutForPdf] = useState<TeamEventPayout | null>(null);
+  const [isStatementModalOpen, setIsStatementModalOpen] = useState(false);
+
+  const unifiedInvoiceItems = useMemo<UnifiedInvoiceLineItem[]>(() => {
+    const out: UnifiedInvoiceLineItem[] = [];
+
+    // 1. Bookings / Event Payouts
+    for (const p of payouts || []) {
+      const agreed = Number(p.agreed_amount) || 0;
+      const paid = Number(p.paid_amount) || 0;
+      const due = Math.max(0, Number(p.balance_amount ?? agreed - paid));
+      const isPaid = (agreed > 0 && due === 0) || p.status === 'PAID' || p.status === 'completed';
+      const clientLabel = resolveClientName(p);
+      out.push({
+        id: `bk_${p.id || Math.random()}`,
+        date: p.event_date || p.payment_date || (p as any).created_at || new Date().toISOString(),
+        source: 'bookings',
+        sourceLabel: 'Booking',
+        title: `${clientLabel || 'Client'} — ${p.event_name || 'Event Shoot'}`,
+        subtitle: [p.role, p.venue].filter(Boolean).join(' • ') || undefined,
+        agreed,
+        paid,
+        due,
+        isPaid,
+      });
+    }
+
+    // 2. Post-Production Deliverables
+    for (const d of deliverables || []) {
+      const agreed = Number((d as any).agreed_amount ?? (d as any).agreed_fee ?? (d as any).amount) || 0;
+      const paid = Number((d as any).paid_amount ?? (d as any).paid) || 0;
+      const due = Math.max(0, agreed - paid);
+      const isPaid = agreed > 0 ? due === 0 : String((d as any).payment_status || '').toLowerCase() === 'paid';
+      out.push({
+        id: `pp_${d.id || Math.random()}`,
+        date: (d as any).due_date || (d as any).event_date || (d as any).created_at || new Date().toISOString(),
+        source: 'post_production',
+        sourceLabel: 'Post-Prod',
+        title: `${resolveClientName(d) || 'Client'} — ${(d as any).title || (d as any).deliverable_title || 'Deliverable'}`,
+        subtitle: [(d as any).category, (d as any).status].filter(Boolean).join(' • ') || undefined,
+        agreed,
+        paid,
+        due,
+        isPaid,
+      });
+    }
+
+    // 3. Album / Vendor Printing Orders
+    for (const o of albumOrders || []) {
+      const agreed = Number((o as any).agreed_amount ?? (o as any).total_amount ?? (o as any).amount) || 0;
+      const paid = Number((o as any).paid_amount ?? (o as any).paid) || 0;
+      const due = Math.max(0, agreed - paid);
+      const isPaid = (agreed > 0 && due === 0) || String((o as any).payment_status || '').toLowerCase() === 'paid';
+      out.push({
+        id: `ord_${o.id || Math.random()}`,
+        date: o.order_date || o.due_date || o.created_at || new Date().toISOString(),
+        source: 'post_production',
+        sourceLabel: 'Album / Lab',
+        title: `${resolveClientName(o) || 'Client'} — ${(o as any).title || (o as any).album_name || 'Album Order'}`,
+        subtitle: (o as any).status || undefined,
+        agreed,
+        paid,
+        due,
+        isPaid,
+      });
+    }
+
+    // 4. Payroll / Monthly Salary Slips (includes Base + Incentives + Deductions breakdown!)
+    for (const s of salaryRecords || []) {
+      const base = Number((s as any).base_salary) || 0;
+      const incentive = Number((s as any).incentive_amount) || 0;
+      const deduction = Number((s as any).deduction_amount ?? (s as any).deductions) || 0;
+      const agreed =
+        Number(
+          (s as any).net_paid ??
+            (s as any).net_payable ??
+            (s as any).net_salary ??
+            base + incentive - deduction
+        ) || 0;
+      const paid =
+        String((s as any).status || '').toUpperCase() === 'PAID'
+          ? agreed
+          : Number((s as any).paid_amount) || 0;
+      const due = Math.max(0, agreed - paid);
+      const isPaid = agreed > 0 && due === 0;
+      const breakdownParts: string[] = [];
+      if (base > 0) breakdownParts.push(`Base: ₹${base.toLocaleString('en-IN')}`);
+      if (incentive > 0) breakdownParts.push(`Incentive: +₹${incentive.toLocaleString('en-IN')}`);
+      if (deduction > 0) breakdownParts.push(`Deduction: -₹${deduction.toLocaleString('en-IN')}`);
+      if ((s as any).payment_mode) breakdownParts.push((s as any).payment_mode);
+      out.push({
+        id: `sal_${s.id || Math.random()}`,
+        date: s.paid_date || s.payout_date || (s as any).created_at || new Date().toISOString(),
+        source: 'payroll',
+        sourceLabel: 'Payroll',
+        title: `Salary Slip — ${(s as any).month_year || 'Monthly Payroll'}`,
+        subtitle: breakdownParts.join(' • ') || (s as any).status || undefined,
+        agreed: base > 0 ? base : agreed,
+        incentive,
+        deduction,
+        paid,
+        due,
+        isPaid,
+      });
+    }
+
+    return out;
+  }, [payouts, deliverables, albumOrders, salaryRecords]);
   const [isEventPdfModalOpen, setIsEventPdfModalOpen] = useState(false);
 
   // Monthly Payroll Inline Form States
@@ -944,6 +1072,49 @@ export default function TeamMemberFinanceDrawer({
     }
   }, [isOpen, member?.id]);
 
+  // Auto-open the exact shoot card's Payment modal when navigated from Payment Due Reminders!
+  useEffect(() => {
+    if (!isOpen || !initialPaymentRecord || payouts.length === 0) return;
+    const recId = String(initialPaymentRecord.id || '');
+    const recDate = String(initialPaymentRecord.date || '').split('T')[0];
+    const recTitle = String(initialPaymentRecord.event_name || initialPaymentRecord.title || '').toLowerCase();
+
+    const matched =
+      payouts.find((p) => String(p.id || '') === recId) ||
+      payouts.find((p) => {
+        const pd = String(p.event_date || p.sub_event?.event_date || '').split('T')[0];
+        const pt = String(p.event_name || p.sub_event?.event_title || '').toLowerCase();
+        return recDate && pd === recDate && recTitle && (recTitle.includes(pt) || pt.includes(recTitle));
+      });
+
+    if (matched) {
+      const agreed = Number(matched.agreed_amount) || 0;
+      const paid = Number(matched.paid_amount || 0);
+      const due = Math.max(0, agreed - paid);
+      setActiveTab('bookings');
+      setShootsSettlementView('to_pay');
+      setPaymentTarget({
+        type: 'EVENT',
+        id: matched.id,
+        title: matched.event_name || matched.sub_event?.event_title || 'Shoot Event',
+        clientName: resolveClientName(matched),
+        totalAmount: agreed,
+        paidAmount: paid,
+        balanceAmount: due,
+        role: matched.role,
+        projectId: matched.project_id || (matched as any).project?.id,
+        subEventId: matched.sub_event_id || (matched as any).sub_event?.id,
+        assignmentId: matched.id,
+        paymentDate: (matched as any).payment_date,
+        paymentMethod: (matched as any).payment_method,
+        notes: (matched as any).notes,
+      });
+      setPaymentAmount(String(due > 0 ? due : agreed));
+      setIsPaymentModalOpen(true);
+      onConsumeInitialPayment?.();
+    }
+  }, [isOpen, initialPaymentRecord, payouts]);
+
   useEffect(() => {
     if (dateFilter?.period) {
       setShootDateScope(dateFilter.period);
@@ -1027,7 +1198,9 @@ export default function TeamMemberFinanceDrawer({
         const amt = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
         const due = Math.max(0, amt - pd);
         const settled = (amt > 0 && due <= 0) || p.status === 'PAID' || p.status === 'completed';
-        if (shootsSettlementView === 'to_pay') return due > 0;
+        const upcoming = isShootUpcoming(p.event_date || p.sub_event?.event_date || p.created_at);
+        if (shootsSettlementView === 'to_pay') return !upcoming && due > 0;
+        if (shootsSettlementView === 'upcoming') return upcoming && !settled;
         if (shootsSettlementView === 'settled') return settled;
         return true;
       });
@@ -1063,18 +1236,22 @@ export default function TeamMemberFinanceDrawer({
     let amount = 0;
     let paid = 0;
     let toPayCount = 0;
+    let upcomingCount = 0;
     let settledCount = 0;
     filteredShoots.forEach((curr) => {
       const rawAmt = Number(curr.agreed_amount) || 0;
       const pd = Number(curr.paid_amount || curr.advance_amount) || 0;
       const amt = isDefaultInHouseShootFee(rawAmt, pd) ? 0 : rawAmt;
       const due = Math.max(0, amt - pd);
+      const settled = (amt > 0 && due <= 0) || curr.status === 'PAID' || curr.status === 'completed';
+      const upcoming = isShootUpcoming(curr.event_date || curr.sub_event?.event_date || curr.created_at);
       amount += amt;
       paid += pd;
-      if (due > 0) toPayCount += 1;
-      else if (amt > 0) settledCount += 1;
+      if (settled) settledCount += 1;
+      else if (upcoming) upcomingCount += 1;
+      else if (due > 0) toPayCount += 1;
     });
-    return { amount, paid, due: Math.max(0, amount - paid), toPayCount, settledCount };
+    return { amount, paid, due: Math.max(0, amount - paid), toPayCount, upcomingCount, settledCount };
   }, [filteredShoots, isDefaultInHouseShootFee]);
 
   // Consolidated Member Totals (100% Parity with outside Team & Partners list!)
@@ -1505,8 +1682,9 @@ export default function TeamMemberFinanceDrawer({
             explicitPaidAmount: paidVal,
           });
         } else if (targetSnap.type === 'ALBUM') {
+          const albumDelta = Math.max(0, paidVal - Number(targetSnap.paidAmount || 0));
           await recordAlbumOrderPayment(workspaceId, safeAssignmentId, member!.id, {
-            amount,
+            amount: albumDelta,
             payment_date: pDate,
             payment_mode: pMode,
             reference_no: pRef,
@@ -1514,20 +1692,6 @@ export default function TeamMemberFinanceDrawer({
             partnerName: member?.name,
             clientName: targetSnap.clientName,
           });
-
-          if (pAutoSync && amount > 0) {
-            await syncTeamPaymentToExpensesAndAnalytics(workspaceId, {
-              paymentType,
-              memberName,
-              memberId,
-              memberType: mType,
-              paidAmount: amount,
-              paymentDate: pDate,
-              paymentMethod: pMode,
-              safeAssignmentId,
-              notes: pNotes || `${paymentType} for ${targetSnap.title || 'Assignment'}`,
-            });
-          }
         } else if (targetSnap.type === 'DELIVERABLE') {
           await recordDeliverablePayment(workspaceId, {
             deliverableId: safeAssignmentId,
@@ -1766,6 +1930,16 @@ export default function TeamMemberFinanceDrawer({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <HoverIconTip label="Generate Invoice / Statement PDF">
+                <button
+                  type="button"
+                  onClick={() => setIsStatementModalOpen(true)}
+                  className="px-2.5 h-8 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black border border-emerald-700 flex items-center gap-1.5 cursor-pointer transition shadow-2xs"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Invoice PDF</span>
+                </button>
+              </HoverIconTip>
               <HoverIconTip label="Member History">
                 <button
                   type="button"
@@ -1955,12 +2129,13 @@ export default function TeamMemberFinanceDrawer({
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap shrink-0">
-                    {/* Reference-style To Pay / Settled Segmented Pill */}
+                    {/* All / Due / Upcoming / Settled Segmented Pill */}
                     <div className="flex items-center bg-white p-0.5 rounded-xl border border-slate-200/90">
                       {[
                         { id: 'all' as const, label: `All (${filteredShoots.length})` },
                         { id: 'to_pay' as const, label: `Due (${shootsTabTotals.toPayCount})` },
-                        { id: 'settled' as const, label: `Settled (${shootsTabTotals.settledCount})` },
+                        { id: 'upcoming' as const, label: `Upcoming (${shootsTabTotals.upcomingCount})` },
+                        { id: 'settled' as const, label: `Paid (${shootsTabTotals.settledCount})` },
                       ].map((seg) => (
                         <button
                           key={seg.id}
@@ -1968,7 +2143,9 @@ export default function TeamMemberFinanceDrawer({
                           onClick={() => setShootsSettlementView(seg.id)}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                             shootsSettlementView === seg.id
-                              ? 'bg-amber-500 text-white shadow-2xs'
+                              ? seg.id === 'upcoming'
+                                ? 'bg-sky-500 text-white shadow-2xs'
+                                : 'bg-amber-500 text-white shadow-2xs'
                               : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
@@ -2118,11 +2295,19 @@ export default function TeamMemberFinanceDrawer({
                       <CheckCircle2 className="w-5 h-5" />
                     </div>
                     <p className="text-sm font-bold text-slate-800">
-                      {shootsSettlementView === 'to_pay' ? 'Nothing due to pay' : shootSearchQuery ? 'No matching shoots' : 'No shoot assignments'}
+                      {shootsSettlementView === 'to_pay'
+                        ? 'Nothing due to pay'
+                        : shootsSettlementView === 'upcoming'
+                        ? 'No upcoming shoots'
+                        : shootSearchQuery
+                        ? 'No matching shoots'
+                        : 'No shoot assignments'}
                     </p>
                     <p className="text-xs text-slate-400">
                       {shootsSettlementView === 'to_pay'
-                        ? 'Every shoot assignment for this member is settled.'
+                        ? 'Every completed shoot assignment for this member is settled.'
+                        : shootsSettlementView === 'upcoming'
+                        ? 'Future scheduled shoots will appear here before the shoot date.'
                         : 'Assigned wedding functions and shoots will appear here grouped by month.'}
                     </p>
                     {shootsSettlementView !== 'all' && (
@@ -2179,7 +2364,7 @@ export default function TeamMemberFinanceDrawer({
                                   }}
                                   className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 hover:border-amber-300 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
                                 >
-                                  {isCollapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                                  {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
                                 </button>
                               </HoverIconTip>
                             </div>
@@ -2199,7 +2384,9 @@ export default function TeamMemberFinanceDrawer({
 
                                 const displayClient = resolveClientName(payout);
                                 const displayEvent = payout.event_name || payout.sub_event?.event_title || 'Shoot Event';
-                                const dbadge = parseDateBadge(payout.event_date || payout.sub_event?.event_date || payout.created_at);
+                                const cardEventDate = payout.event_date || payout.sub_event?.event_date || payout.created_at;
+                                const isUpcomingCard = isShootUpcoming(cardEventDate);
+                                const dbadge = parseDateBadge(cardEventDate);
 
                                 const openEditModal = () => {
                                   setPaymentTarget({
@@ -2264,6 +2451,8 @@ export default function TeamMemberFinanceDrawer({
                                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 border ${
                                             isPaid
                                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                              : isUpcomingCard
+                                              ? 'bg-sky-50 text-sky-700 border-sky-200'
                                               : isPartly
                                               ? 'bg-amber-50 text-amber-700 border-amber-200'
                                               : cardAmount === 0
@@ -2275,6 +2464,11 @@ export default function TeamMemberFinanceDrawer({
                                             <>
                                               <CheckCircle2 className="w-3 h-3" />
                                               <span>Paid</span>
+                                            </>
+                                          ) : isUpcomingCard ? (
+                                            <>
+                                              <Clock className="w-3 h-3" />
+                                              <span>Upcoming</span>
                                             </>
                                           ) : isPartly ? (
                                             <>
@@ -2436,7 +2630,7 @@ export default function TeamMemberFinanceDrawer({
                             </div>
                             <HoverIconTip label={isCollapsed ? 'Show Month' : 'Hide Month'}>
                               <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center text-slate-500">
-                                {isCollapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                                {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
                               </span>
                             </HoverIconTip>
                           </div>
@@ -2719,7 +2913,7 @@ export default function TeamMemberFinanceDrawer({
                             </div>
                             <HoverIconTip label={isCollapsed ? 'Show Month' : 'Hide Month'}>
                               <span className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 flex items-center justify-center text-slate-500">
-                                {isCollapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                                {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
                               </span>
                             </HoverIconTip>
                           </div>
@@ -3461,6 +3655,7 @@ export default function TeamMemberFinanceDrawer({
             setIsPdfModalOpen(false);
             setSlipForPdf(null);
           }}
+          workspaceId={workspaceId}
           slip={slipForPdf}
           member={member}
           studioName={workspaceName || 'Filmify Weddings'}
@@ -3474,7 +3669,18 @@ export default function TeamMemberFinanceDrawer({
           }}
           payout={payoutForPdf}
           member={member}
+          workspaceId={workspaceId}
           studioName={workspaceName || 'Filmify Weddings'}
+        />
+
+        <TeamInvoiceStatementModal
+          isOpen={isStatementModalOpen}
+          onClose={() => setIsStatementModalOpen(false)}
+          workspaceId={workspaceId}
+          studioName={workspaceName || 'StudioCore Partner Studio'}
+          member={member}
+          items={unifiedInvoiceItems}
+          defaultSourceFilter="all"
         />
 
         {/* Per-Member Date-Wise Activity History Drawer (Post-Production style) */}

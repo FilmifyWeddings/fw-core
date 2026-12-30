@@ -3,13 +3,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
-  Receipt, Download, Printer, X, Settings2, Check, Sparkles, Building2, 
+  Receipt, Download, X, Settings2, Check, Sparkles, Building2, 
   CreditCard, QrCode, FileText, RefreshCw, Eye, ShieldCheck, Phone, Mail, 
   MapPin, Upload, Image as ImageIcon, Calendar, CheckCircle2, Clock, Trash2
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { exportInvoiceToPDF } from '@/lib/invoice-pdf-export';
 import { COLOR_THEMES } from '@/lib/quotation-theme';
+import {
+  DEFAULT_INVOICE_THEME,
+  InvoiceThemeConfig,
+  fetchInvoiceThemeFromBackend,
+  getInvoiceLogoClassName,
+  loadInvoiceTheme,
+  resolveInvoiceColors,
+} from '@/lib/invoice-theme';
+import InvoiceThemeSettingsPanel from '@/app/workspace/settings/components/InvoiceThemeSettingsPanel';
 import type { WorkspaceClient, ClientFinanceRecord } from '@/types';
 
 export interface InvoiceTemplateConfig {
@@ -43,7 +52,7 @@ const DEFAULT_INVOICE_CONFIG: InvoiceTemplateConfig = {
   address: 'Mumbai, Maharashtra, India',
   phone: '+91 98765 43210',
   email: 'info@filmifyweddings.com',
-  invoiceTitle: 'TAX INVOICE',
+  invoiceTitle: 'INVOICE',
   prefix: 'INV-',
   bankName: 'HDFC Bank',
   accountNo: '50200012345678',
@@ -88,7 +97,31 @@ export function InvoiceModalDialog({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
-  const [customQrAmount, setCustomQrAmount] = useState('');
+  const [studioInvoiceTheme, setStudioInvoiceTheme] = useState<InvoiceThemeConfig>(DEFAULT_INVOICE_THEME);
+
+  useEffect(() => {
+    setStudioInvoiceTheme(loadInvoiceTheme(workspaceId, 'client'));
+    let cancelled = false;
+    if (isOpen) {
+      fetchInvoiceThemeFromBackend(workspaceId, 'client').then((remote) => {
+        if (!cancelled && remote) setStudioInvoiceTheme(remote);
+      });
+    }
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<any>;
+      if (!custom.detail) return;
+      if (custom.detail.scope && custom.detail.scope !== 'client') return;
+      const nextTheme = custom.detail.theme || custom.detail;
+      setStudioInvoiceTheme(nextTheme);
+    };
+    window.addEventListener('studiocore_invoice_theme_updated', handler);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('studiocore_invoice_theme_updated', handler);
+    };
+  }, [workspaceId, isOpen]);
+
+  const syncedColors = resolveInvoiceColors(studioInvoiceTheme);
   const qrFileInputRef = useRef<HTMLInputElement | null>(null);
   const logoFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -178,20 +211,21 @@ export function InvoiceModalDialog({
           const patch: Partial<InvoiceTemplateConfig> = {};
           if (s.invoice_company_name) patch.companyName = s.invoice_company_name;
           if (s.invoice_tagline) patch.tagline = s.invoice_tagline;
-          if (s.invoice_gstin) patch.gstin = s.invoice_gstin;
-          if (s.invoice_address) patch.address = s.invoice_address;
-          if (s.invoice_phone) patch.phone = s.invoice_phone;
-          if (s.invoice_email) patch.email = s.invoice_email;
-          if (s.invoice_bank_name) patch.bankName = s.invoice_bank_name;
-          if (s.invoice_account_no) patch.accountNo = s.invoice_account_no;
-          if (s.invoice_ifsc) patch.ifsc = s.invoice_ifsc;
-          if (s.invoice_account_holder) patch.accountHolder = s.invoice_account_holder;
-          if (s.invoice_upi_id) patch.upiId = s.invoice_upi_id;
+          if (s.invoice_gstin !== undefined) patch.gstin = s.invoice_gstin;
+          if (s.invoice_address !== undefined) patch.address = s.invoice_address;
+          if (s.invoice_phone !== undefined) patch.phone = s.invoice_phone;
+          if (s.invoice_email !== undefined) patch.email = s.invoice_email;
+          if (s.invoice_bank_name !== undefined) patch.bankName = s.invoice_bank_name;
+          if (s.invoice_account_no !== undefined) patch.accountNo = s.invoice_account_no;
+          if (s.invoice_ifsc !== undefined) patch.ifsc = s.invoice_ifsc;
+          if (s.invoice_account_holder !== undefined) patch.accountHolder = s.invoice_account_holder;
+          if (s.invoice_upi_id !== undefined) patch.upiId = s.invoice_upi_id;
           if (s.sequence_invoices_prefix) patch.prefix = s.sequence_invoices_prefix;
-          if (s.invoice_terms) patch.terms = s.invoice_terms;
-          if (s.invoice_footer_note) patch.footerNote = s.invoice_footer_note;
-          if (s.invoice_logo_url) patch.logoUrl = s.invoice_logo_url;
-          if (s.invoice_qr_image_url) patch.qrCodeImageUrl = s.invoice_qr_image_url;
+          if (s.invoice_terms !== undefined) patch.terms = s.invoice_terms;
+          if (s.invoice_footer_note !== undefined) patch.footerNote = s.invoice_footer_note;
+          if (s.invoice_logo_url !== undefined) patch.logoUrl = s.invoice_logo_url;
+          if (s.invoice_qr_image_url !== undefined) patch.qrCodeImageUrl = s.invoice_qr_image_url;
+          if (s.invoice_show_upi_qr !== undefined) patch.showUpiQr = Boolean(s.invoice_show_upi_qr);
           if (s.invoice_font) patch.fontFamily = s.invoice_font;
           if (s.invoice_theme_color) patch.themeColor = s.invoice_theme_color;
           return patch;
@@ -216,7 +250,7 @@ export function InvoiceModalDialog({
             'Authorization': `Bearer ${session.access_token}`
           },
           body: JSON.stringify({
-            workspace_id: session.user.id,
+            workspace_id: workspaceId || session.user.id,
             settings: {
               invoice_company_name: config.companyName,
               invoice_tagline: config.tagline,
@@ -234,6 +268,7 @@ export function InvoiceModalDialog({
               invoice_footer_note: config.footerNote,
               invoice_logo_url: config.logoUrl,
               invoice_qr_image_url: config.qrCodeImageUrl,
+              invoice_show_upi_qr: config.showUpiQr,
               invoice_font: config.fontFamily,
               invoice_theme_color: config.themeColor,
             }
@@ -294,6 +329,29 @@ export function InvoiceModalDialog({
     });
   };
 
+  const persistQrUrlToBackend = async (nextUrl: string) => {
+    try {
+      const nextCfg = { ...config, qrCodeImageUrl: nextUrl };
+      localStorage.setItem('studio_invoice_template_config', JSON.stringify(nextCfg));
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const targetWs = workspaceId || session.user.id;
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          workspace_id: targetWs,
+          settings: {
+            invoice_qr_image_url: nextUrl,
+          }
+        })
+      });
+    } catch (_) {}
+  };
+
   // Handle QR image file upload compressed to KB on Backblaze B2 (with Supabase fallback)
   const handleQrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFile = e.target.files?.[0];
@@ -328,6 +386,7 @@ export function InvoiceModalDialog({
         const b2Json = await b2Res.json();
         if (b2Json?.url) {
           setConfig(prev => ({ ...prev, qrCodeImageUrl: b2Json.url }));
+          await persistQrUrlToBackend(b2Json.url);
           return;
         }
       }
@@ -344,6 +403,7 @@ export function InvoiceModalDialog({
           .from('workspace-assets')
           .getPublicUrl(filePath);
         setConfig(prev => ({ ...prev, qrCodeImageUrl: publicUrl }));
+        await persistQrUrlToBackend(publicUrl);
       }
     } catch (uploadErr) {
       console.warn('[QR Upload Notice]:', uploadErr);
@@ -385,11 +445,28 @@ export function InvoiceModalDialog({
     }
   };
 
+  const ensurePreviewMounted = async (): Promise<boolean> => {
+    if (document.getElementById('invoice-printable-document')) return true;
+    setActiveTab('preview');
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      if (document.getElementById('invoice-printable-document')) {
+        await new Promise((r) => setTimeout(r, 150));
+        return true;
+      }
+    }
+    return false;
+  };
+
   const handleDownloadPdf = async () => {
     if (!financeRecord || !client) return;
     setExportingPdf(true);
     setExportProgress('Preparing A4 PDF document...');
     try {
+      const ready = await ensurePreviewMounted();
+      if (!ready) {
+        throw new Error('Invoice preview failed to render.');
+      }
       const invNo = `${config.prefix}${financeRecord.id.slice(0, 8).toUpperCase()}`;
       const clientNameSafe = (client.name || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
       await exportInvoiceToPDF({
@@ -399,7 +476,7 @@ export function InvoiceModalDialog({
       });
     } catch (err) {
       console.error('PDF export error:', err);
-      alert('Could not export PDF automatically. You can also use the "Print" button.');
+      alert('Could not export PDF automatically. Please try again.');
     } finally {
       setExportingPdf(false);
       setExportProgress('');
@@ -429,18 +506,13 @@ export function InvoiceModalDialog({
   const activeBoxBg = activeThemeObj?.boxBgColor || '#FAF7F2';
   const activeBorder = activeThemeObj?.borderColor || '#EDE4D5';
 
-  // Dynamic UPI URL if no custom QR image uploaded (omit &am= by default so payer enters custom amount)
-  const numericCustomQrAmt = Number(customQrAmount);
-  const hasCustomQrAmt = !isNaN(numericCustomQrAmt) && numericCustomQrAmt > 0;
-  const upiPayUrl = config.upiId && financeRecord.pending_amount > 0
-    ? `upi://pay?pa=${config.upiId}&pn=${encodeURIComponent(config.companyName)}${hasCustomQrAmt ? `&am=${numericCustomQrAmt}` : ''}&cu=INR&tn=Invoice_${invoiceNumber}`
-    : '';
-
   const handleShareWhatsApp = async () => {
     if (!client || !financeRecord) return;
     setExportingPdf(true);
     setExportProgress('Preparing PDF for WhatsApp...');
     try {
+      const ready = await ensurePreviewMounted();
+      if (!ready) throw new Error('Invoice preview failed to render.');
       const invNo = `${config.prefix}${financeRecord.id.slice(0, 8).toUpperCase()}`;
       const clientNameSafe = (client.name || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
       const pdfRes = await exportInvoiceToPDF({
@@ -494,6 +566,8 @@ export function InvoiceModalDialog({
     setExportingPdf(true);
     setExportProgress('Preparing PDF for Email...');
     try {
+      const ready = await ensurePreviewMounted();
+      if (!ready) throw new Error('Invoice preview failed to render.');
       const invNo = `${config.prefix}${financeRecord.id.slice(0, 8).toUpperCase()}`;
       const clientNameSafe = (client.name || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
       const pdfRes = await exportInvoiceToPDF({
@@ -539,11 +613,14 @@ export function InvoiceModalDialog({
     }
   };
 
-  const dynamicUpiQrUrl = upiPayUrl
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(upiPayUrl)}`
-    : '';
-
-  const displayQrCodeUrl = config.qrCodeImageUrl || dynamicUpiQrUrl;
+  // Only display the studio owner's uploaded permanent QR code (never a temporary auto-generated QR)
+  const displayQrCodeUrl = config.qrCodeImageUrl?.trim() || '';
+  const displayInvoiceTitle =
+    !config.invoiceTitle || config.invoiceTitle.toUpperCase().trim() === 'TAX INVOICE'
+      ? 'INVOICE'
+      : config.invoiceTitle;
+  const hasGstin = Boolean(config.gstin && config.gstin.trim());
+  const shouldShowGstRow = hasGstin || (financeRecord.gst_amount || 0) > 0;
 
   return (
     <AnimatePresence>
@@ -612,54 +689,43 @@ export function InvoiceModalDialog({
                 </div>
               )}
 
-              {/* Print Button */}
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="hidden sm:flex px-3 py-2 text-xs font-bold text-[#503E1A] bg-[#FAF3E0] hover:bg-[#F5EBD0] border border-[#E3D3AC] active:scale-95 rounded-xl shadow-2xs transition items-center gap-1.5 cursor-pointer"
-                title="Print Document"
-              >
-                <Printer className="w-3.5 h-3.5 text-[#8C6D28]" />
-                Print
-              </button>
-
               {/* Download PDF Button */}
               <button
                 type="button"
                 onClick={handleDownloadPdf}
                 disabled={exportingPdf}
-                className="px-3 py-2 text-xs font-bold text-white bg-[#1E7E45] hover:bg-[#166536] active:scale-95 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="px-3.5 py-2 text-xs font-bold text-white bg-[#1E7E45] hover:bg-[#166536] active:scale-95 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 title="Download High-Resolution A4 PDF"
               >
                 <Download className={`w-3.5 h-3.5 ${exportingPdf ? 'animate-bounce' : ''}`} />
                 <span>{exportingPdf ? (exportProgress || 'Exporting...') : 'Download PDF'}</span>
               </button>
 
-              {/* Share to WhatsApp Button (Original WhatsApp Icon) */}
+              {/* Share to WhatsApp Button (Icon Only) */}
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
                 disabled={exportingPdf}
                 title="Share Invoice PDF on WhatsApp"
-                className="px-3 py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 active:scale-95 rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                aria-label="Share Invoice PDF on WhatsApp"
+                className="w-9 h-9 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 active:scale-95 rounded-xl shadow-2xs transition flex items-center justify-center cursor-pointer disabled:opacity-50"
               >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 32 32" fill="none">
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 32 32" fill="none">
                   <path d="M16 3C8.82 3 3 8.82 3 16C3 18.49 3.71 20.89 5.04 22.97L3.15 28.85L9.22 27.01C11.23 28.21 13.56 28.9 16 28.9C23.18 28.9 29 23.08 29 15.9C29 8.72 23.18 3 16 3Z" fill="#25D366"/>
                   <path d="M22.27 19.33C21.93 19.16 20.25 18.34 19.93 18.22C19.62 18.11 19.39 18.05 19.16 18.39C18.93 18.74 18.27 19.5 18.07 19.73C17.87 19.96 17.67 19.99 17.33 19.82C16.99 19.65 15.89 19.29 14.59 18.13C13.58 17.23 12.9 16.12 12.7 15.77C12.5 15.43 12.68 15.24 12.85 15.07C13 14.92 13.19 14.67 13.36 14.47C13.53 14.27 13.59 14.13 13.7 13.9C13.82 13.67 13.76 13.47 13.67 13.3C13.59 13.13 12.9 11.45 12.62 10.77C12.34 10.11 12.06 10.2 11.85 10.19L11.19 10.18C10.96 10.18 10.59 10.27 10.28 10.61C9.97 10.95 9.08 11.78 9.08 13.46C9.08 15.14 10.31 16.77 10.48 16.99C10.65 17.22 12.89 20.67 16.32 22.15C17.13 22.5 17.77 22.71 18.27 22.87C19.09 23.13 19.83 23.09 20.42 23C21.08 22.9 22.44 22.17 22.73 21.37C23.01 20.57 23.01 19.89 22.93 19.75C22.84 19.61 22.61 19.5 22.27 19.33Z" fill="white"/>
                 </svg>
-                <span>Share WhatsApp</span>
               </button>
 
-              {/* Share to Mail Button */}
+              {/* Share to Mail Button (Icon Only) */}
               <button
                 type="button"
                 onClick={handleShareMail}
                 disabled={exportingPdf}
                 title="Share Invoice PDF via Email"
-                className="px-3 py-2 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 active:scale-95 rounded-xl shadow-2xs transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                aria-label="Share Invoice PDF via Email"
+                className="w-9 h-9 bg-blue-50 hover:bg-blue-100 border border-blue-200 active:scale-95 rounded-xl shadow-2xs transition flex items-center justify-center cursor-pointer disabled:opacity-50"
               >
-                <Mail className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>Share Mail</span>
+                <Mail className="w-4 h-4 text-blue-600 shrink-0" />
               </button>
             </div>
           </div>
@@ -671,54 +737,125 @@ export function InvoiceModalDialog({
             {activeTab === 'preview' && (
               <div 
                 id="invoice-printable-document" 
-                className="bg-white rounded-2xl border border-slate-200/80 p-6 sm:p-10 space-y-6 shadow-xs text-slate-900 max-w-3xl mx-auto"
-                style={{ fontFamily: `${activeFont}, sans-serif` }}
+                className="rounded-2xl border p-6 sm:p-10 space-y-6 shadow-md max-w-[794px] mx-auto relative overflow-hidden"
+                style={{
+                  backgroundColor: syncedColors.background,
+                  color: syncedColors.text,
+                  borderColor: syncedColors.border,
+                  fontFamily: studioInvoiceTheme.bodyFont || `${activeFont}, sans-serif`,
+                }}
               >
-                {/* 1. Brand Header Banner */}
-                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5 pb-6 border-b border-slate-200">
-                  <div className="space-y-1.5">
-                    {config.logoUrl && (
-                      <img src={config.logoUrl} alt={config.companyName} className="h-11 w-auto object-contain mb-2" />
+                {studioInvoiceTheme.showWatermark && studioInvoiceTheme.watermarkText && (
+                  <div
+                    className="absolute inset-0 flex items-center justify-center pointer-events-none select-none opacity-[0.06] rotate-[-24deg] text-6xl font-black uppercase tracking-widest"
+                    style={{ color: syncedColors.primary }}
+                  >
+                    {studioInvoiceTheme.watermarkText}
+                  </div>
+                )}
+                {/* 1. Brand Header Banner (100% synced with Custom Designs Studio templates!) */}
+                <div
+                  data-pdf-block="header"
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-5 ${
+                    studioInvoiceTheme.headerStyle === 'banner'
+                      ? '-mx-6 -mt-6 sm:-mx-10 sm:-mt-10 px-6 sm:px-10 py-6 sm:py-7'
+                      : studioInvoiceTheme.headerStyle === 'classic'
+                      ? 'flex-col! items-center! text-center pb-6 border-b-[3px] border-double'
+                      : studioInvoiceTheme.headerStyle === 'accent_bar'
+                      ? 'pl-5 border-l-[6px] pb-5 border-b'
+                      : studioInvoiceTheme.headerStyle === 'monogram'
+                      ? '-mx-6 -mt-6 sm:-mx-10 sm:-mt-10 px-6 sm:px-10 py-6 border-b-2'
+                      : 'pb-5 border-b'
+                  }`}
+                  style={
+                    studioInvoiceTheme.headerStyle === 'banner'
+                      ? { backgroundColor: syncedColors.primary, color: syncedColors.background }
+                      : studioInvoiceTheme.headerStyle === 'monogram'
+                      ? { backgroundColor: syncedColors.boxBg, borderColor: syncedColors.primary }
+                      : { borderColor: syncedColors.primary }
+                  }
+                >
+                  <div className={`flex items-center gap-3.5 ${studioInvoiceTheme.headerStyle === 'classic' ? 'flex-col text-center' : ''}`}>
+                    {studioInvoiceTheme.headerStyle === 'monogram' && (
+                      <div
+                        className="w-12 h-12 rounded-full flex items-center justify-center font-black text-lg shrink-0 border-2"
+                        style={{ backgroundColor: syncedColors.primary, color: syncedColors.background, borderColor: syncedColors.accent }}
+                      >
+                        {(config.companyName || 'S').slice(0, 1).toUpperCase()}
+                      </div>
                     )}
-                    <h2 
-                      className="text-2xl sm:text-3xl font-black tracking-tight"
-                      style={{ color: activeAccentColor }}
-                    >
-                      {config.companyName}
-                    </h2>
-                    <p className="text-xs text-slate-500 font-medium tracking-wide">{config.tagline}</p>
-                    <div className="text-[11px] text-slate-500 font-normal space-y-0.5 pt-1 font-sans">
-                      {config.gstin && <p className="font-semibold text-slate-700">GSTIN: <span className="font-mono">{config.gstin}</span></p>}
-                      <p>{config.address}</p>
-                      <p className="text-slate-400">{config.phone} • {config.email}</p>
+                    <div className="space-y-1">
+                      {studioInvoiceTheme.showLogo && (config.logoUrl || (typeof window !== 'undefined' ? localStorage.getItem('sc_logo_url') : '')) && (
+                        <img
+                          src={config.logoUrl || (typeof window !== 'undefined' ? localStorage.getItem('sc_logo_url') || '' : '')}
+                          alt={config.companyName}
+                          className={`${getInvoiceLogoClassName(studioInvoiceTheme.logoShape, 'md')} mb-1.5`}
+                        />
+                      )}
+                      <h2 
+                        className="text-2xl sm:text-3xl font-black tracking-tight"
+                        style={{
+                          color: studioInvoiceTheme.headerStyle === 'banner' ? syncedColors.background : syncedColors.primary,
+                          fontFamily: studioInvoiceTheme.headingFont,
+                        }}
+                      >
+                        {config.companyName}
+                      </h2>
+                      <p className="text-xs opacity-85 font-medium tracking-wide">
+                        {config.tagline}
+                      </p>
+                      <div className="text-[11px] opacity-75 font-normal space-y-0.5 pt-0.5 font-sans">
+                        {hasGstin && <p className="font-semibold">GSTIN: <span className="font-mono">{config.gstin.trim()}</span></p>}
+                        {studioInvoiceTheme.showStudioAddress && config.address && <p>{config.address}</p>}
+                        {studioInvoiceTheme.showStudioContact && (config.phone || config.email) && (
+                          <p>{[config.phone, config.email].filter(Boolean).join(' • ')}</p>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="text-left sm:text-right space-y-1.5 shrink-0">
+                  <div
+                    className={`space-y-1 shrink-0 ${
+                      studioInvoiceTheme.headerStyle === 'classic' ? 'text-center' : 'text-left sm:text-right'
+                    } ${studioInvoiceTheme.headerStyle === 'split' ? 'px-4 py-2.5 rounded-xl border' : ''}`}
+                    style={
+                      studioInvoiceTheme.headerStyle === 'split'
+                        ? { borderColor: syncedColors.border, backgroundColor: syncedColors.boxBg }
+                        : undefined
+                    }
+                  >
                     <span 
-                      className="inline-block px-3.5 py-1 text-xs font-black uppercase tracking-widest rounded-lg"
-                      style={{ backgroundColor: '#FAF3E0', color: activeAccentColor, border: '1px solid #E3D3AC' }}
+                      className="inline-block px-3 py-1 text-[10px] font-black uppercase tracking-widest rounded-lg"
+                      style={
+                        studioInvoiceTheme.headerStyle === 'banner'
+                          ? { backgroundColor: 'rgba(255,255,255,0.16)', color: syncedColors.background }
+                          : { backgroundColor: syncedColors.boxBg, color: syncedColors.primary, border: `1px solid ${syncedColors.border}` }
+                      }
                     >
-                      {config.invoiceTitle}
+                      {displayInvoiceTitle}
                     </span>
-                    <p className="text-sm font-black font-sans tabular-nums text-slate-900 mt-2">{invoiceNumber}</p>
-                    <p className="text-[11px] text-slate-500 font-sans">Issue Date: {formattedToday}</p>
+                    <p className="text-sm font-black font-mono tabular-nums mt-1.5">{invoiceNumber}</p>
+                    <p className="text-[11px] opacity-80 font-sans">Issue Date: {formattedToday}</p>
                   </div>
                 </div>
 
                 {/* 2. Client & Status Banner */}
-                <div className="p-4 sm:p-5 bg-[#FAF7F2] rounded-2xl border border-[#EDE4D5] flex flex-col sm:flex-row justify-between items-start gap-4 text-xs font-sans">
+                <div
+                  data-pdf-block="client-info"
+                  className="p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row justify-between items-start gap-4 text-xs"
+                  style={{ backgroundColor: syncedColors.boxBg, borderColor: syncedColors.border, fontFamily: studioInvoiceTheme.bodyFont }}
+                >
                   <div className="space-y-1">
-                    <p className="text-[10px] font-black uppercase text-[#8C7654] tracking-wider">BILLED TO (CLIENT)</p>
-                    <h4 className="text-base font-black text-slate-900">{client.name}</h4>
-                    <p className="text-slate-600 font-medium">{client.phone} • {client.email || 'client@studio.com'}</p>
-                    <p className="text-slate-700 font-semibold pt-0.5">
-                      ✨ {client.event_type} • Event Date: {eventDateFormatted}
+                    <p className="text-[10px] font-black uppercase tracking-wider opacity-65" style={{ color: syncedColors.primary }}>BILLED TO</p>
+                    <h4 className="text-base font-black" style={{ color: syncedColors.text, fontFamily: studioInvoiceTheme.headingFont }}>{client.name}</h4>
+                    <p className="opacity-80 font-medium">{client.phone} • {client.email || 'client@studio.com'}</p>
+                    <p className="opacity-85 font-semibold pt-0.5">
+                      {client.event_type} • Event Date: {eventDateFormatted}
                     </p>
                   </div>
 
                   <div className="text-left sm:text-right space-y-1 self-start sm:self-auto">
-                    <p className="text-[10px] font-black uppercase text-[#8C7654] tracking-wider">PAYMENT STATUS</p>
+                    <p className="text-[10px] font-black uppercase tracking-wider opacity-65" style={{ color: syncedColors.primary }}>PAYMENT STATUS</p>
                     <span className={`inline-block px-3 py-1 rounded-full text-xs font-extrabold border shadow-2xs ${
                       financeRecord.payment_status === 'paid'
                         ? 'bg-[#EAF7EE] text-[#1E7E45] border-[#BCE7CB]'
@@ -732,16 +869,17 @@ export function InvoiceModalDialog({
                 </div>
 
                 {/* 3. HERO INVESTMENT REALIZATION HIGHLIGHT BOX (BIG AMOUNT DISPLAY) */}
-                <div 
-                  className="p-5 sm:p-6 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-5 font-sans shadow-xs"
-                  style={{ backgroundColor: '#FAF7F2', borderColor: '#EDE4D5' }}
+                <div
+                  data-pdf-block="hero-total"
+                  className="p-5 sm:p-6 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-5 shadow-xs"
+                  style={{ backgroundColor: syncedColors.boxBg, borderColor: syncedColors.border, fontFamily: studioInvoiceTheme.bodyFont }}
                 >
                   <div className="space-y-1 text-center sm:text-left">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-[#8C7654]">Total Net Project Investment</p>
-                    <h3 className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
+                    <p className="text-[10px] font-black uppercase tracking-wider opacity-70" style={{ color: syncedColors.primary }}>Total Net Project Investment</p>
+                    <h3 className="text-2xl sm:text-3xl font-black tabular-nums" style={{ color: syncedColors.text, fontFamily: studioInvoiceTheme.headingFont }}>
                       ₹{financeRecord.final_total_amount.toLocaleString('en-IN')}
                     </h3>
-                    <p className="text-[11px] font-semibold text-slate-500">All Taxes & Services Included</p>
+                    <p className="text-[11px] font-semibold opacity-65">All Taxes &amp; Services Included</p>
                   </div>
 
                   {/* Realized vs Pending Badges & Progress Bar */}
@@ -754,90 +892,92 @@ export function InvoiceModalDialog({
                         Pending: ₹{financeRecord.pending_amount.toLocaleString('en-IN')}
                       </span>
                     </div>
-                    <div className="w-full h-2 bg-[#EFE8DC] rounded-full overflow-hidden border border-[#E5DAC8]">
+                    <div className="w-full h-2 rounded-full overflow-hidden border" style={{ backgroundColor: 'rgba(0,0,0,0.08)', borderColor: syncedColors.border }}>
                       <div 
                         className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${progressPct}%`, backgroundColor: activeAccentColor }}
+                        style={{ width: `${progressPct}%`, backgroundColor: syncedColors.primary }}
                       />
                     </div>
-                    <span className="text-[10px] font-bold text-[#8C7A60]">{progressPct}% Realized</span>
+                    <span className="text-[10px] font-bold opacity-70">{progressPct}% Realized</span>
                   </div>
                 </div>
 
                 {/* 4. Itemized Pricing Table */}
-                <div className="space-y-2">
-                  <h5 className="text-xs font-black uppercase tracking-wider text-[#634E23] flex items-center gap-1.5 font-sans">
-                    <FileText className="w-3.5 h-3.5" style={{ color: activeAccentColor }} /> Package Pricing Breakdown
+                <div data-pdf-block="pricing-table" className="space-y-2" style={{ fontFamily: studioInvoiceTheme.bodyFont }}>
+                  <h5 className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5" style={{ color: syncedColors.primary, fontFamily: studioInvoiceTheme.headingFont }}>
+                    <FileText className="w-3.5 h-3.5" style={{ color: syncedColors.primary }} /> Package Pricing Breakdown
                   </h5>
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-left text-xs font-sans">
+                  <div className="overflow-x-auto rounded-xl border" style={{ borderColor: syncedColors.border }}>
+                    <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="bg-[#FAF7F2] border-b border-slate-200 text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                        <tr className="border-b text-[10px] font-black uppercase tracking-wider" style={{ backgroundColor: syncedColors.boxBg, borderColor: syncedColors.border, color: syncedColors.primary }}>
                           <th className="py-2.5 px-4 font-black">Description / Service Item</th>
                           <th className="py-2.5 px-4 text-right font-black">Amount</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 bg-white">
-                        <tr>
-                          <td className="py-2.5 px-4 font-bold text-slate-800">
+                      <tbody style={{ color: syncedColors.text }}>
+                        <tr className="border-b" style={{ borderColor: syncedColors.border }}>
+                          <td className="py-2.5 px-4 font-bold">
                             Base Wedding Coverage Package ({client.event_type})
                           </td>
-                          <td className="py-2.5 px-4 text-right font-bold text-slate-900 tabular-nums">
+                          <td className="py-2.5 px-4 text-right font-bold tabular-nums">
                             ₹{financeRecord.base_package_price.toLocaleString('en-IN')}
                           </td>
                         </tr>
                         {financeRecord.discount_amount > 0 && (
-                          <tr>
-                            <td className="py-2 px-4 font-bold text-rose-600">
+                          <tr className="border-b" style={{ borderColor: syncedColors.border }}>
+                            <td className="py-2 px-4 font-bold text-rose-700">
                               Discount / Special Promotional Benefit
                             </td>
-                            <td className="py-2 px-4 text-right font-bold text-rose-600 tabular-nums">
+                            <td className="py-2 px-4 text-right font-bold text-rose-700 tabular-nums">
                               -₹{financeRecord.discount_amount.toLocaleString('en-IN')}
                             </td>
                           </tr>
                         )}
                         {financeRecord.accommodation_charges > 0 && (
-                          <tr>
-                            <td className="py-2 px-4 text-slate-700 font-medium">Accommodation Charges</td>
-                            <td className="py-2 px-4 text-right font-bold text-slate-900 tabular-nums">
+                          <tr className="border-b" style={{ borderColor: syncedColors.border }}>
+                            <td className="py-2 px-4 font-medium opacity-85">Accommodation Charges</td>
+                            <td className="py-2 px-4 text-right font-bold tabular-nums">
                               ₹{financeRecord.accommodation_charges.toLocaleString('en-IN')}
                             </td>
                           </tr>
                         )}
                         {financeRecord.travel_charges > 0 && (
-                          <tr>
-                            <td className="py-2 px-4 text-slate-700 font-medium">Travel & Conveyance Charges</td>
-                            <td className="py-2 px-4 text-right font-bold text-slate-900 tabular-nums">
+                          <tr className="border-b" style={{ borderColor: syncedColors.border }}>
+                            <td className="py-2 px-4 font-medium opacity-85">Travel &amp; Conveyance Charges</td>
+                            <td className="py-2 px-4 text-right font-bold tabular-nums">
                               ₹{financeRecord.travel_charges.toLocaleString('en-IN')}
                             </td>
                           </tr>
                         )}
                         {financeRecord.additional_charges > 0 && (
-                          <tr>
-                            <td className="py-2 px-4 text-slate-700 font-medium">Additional Shoots & Equipment Add-Ons</td>
-                            <td className="py-2 px-4 text-right font-bold text-slate-900 tabular-nums">
+                          <tr className="border-b" style={{ borderColor: syncedColors.border }}>
+                            <td className="py-2 px-4 font-medium opacity-85">Additional Shoots &amp; Equipment Add-Ons</td>
+                            <td className="py-2 px-4 text-right font-bold tabular-nums">
                               ₹{financeRecord.additional_charges.toLocaleString('en-IN')}
                             </td>
                           </tr>
                         )}
 
-                        <tr className="border-t border-slate-200 font-black bg-[#FAF7F2]/50">
-                          <td className="py-2.5 px-4 text-slate-800">SUBTOTAL (GROSS TOTAL)</td>
-                          <td className="py-2.5 px-4 text-right tabular-nums text-slate-900 font-black">
+                        <tr className="border-t font-black" style={{ borderColor: syncedColors.border, backgroundColor: syncedColors.boxBg }}>
+                          <td className="py-2.5 px-4">SUBTOTAL (GROSS TOTAL)</td>
+                          <td className="py-2.5 px-4 text-right tabular-nums font-black">
                             ₹{financeRecord.subtotal_amount.toLocaleString('en-IN')}
                           </td>
                         </tr>
 
-                        <tr className="text-slate-600 font-semibold">
-                          <td className="py-2 px-4">GST ({financeRecord.gst_rate}%)</td>
-                          <td className="py-2 px-4 text-right tabular-nums">
-                            ₹{financeRecord.gst_amount.toLocaleString('en-IN')}
-                          </td>
-                        </tr>
+                        {shouldShowGstRow && (
+                          <tr className="opacity-80 font-semibold border-t" style={{ borderColor: syncedColors.border }}>
+                            <td className="py-2 px-4">GST ({financeRecord.gst_rate}%)</td>
+                            <td className="py-2 px-4 text-right tabular-nums">
+                              ₹{financeRecord.gst_amount.toLocaleString('en-IN')}
+                            </td>
+                          </tr>
+                        )}
 
-                        <tr className="border-t-2 border-slate-900 font-black text-sm bg-[#FAF7F2]">
-                          <td className="py-3 px-4 text-slate-900 font-black">NET GRAND TOTAL</td>
-                          <td className="py-3 px-4 text-right tabular-nums text-slate-900 text-base font-black">
+                        <tr className="border-t-2 font-black text-sm" style={{ borderColor: syncedColors.primary, backgroundColor: syncedColors.boxBg, color: syncedColors.primary }}>
+                          <td className="py-3 px-4 font-black" style={{ fontFamily: studioInvoiceTheme.headingFont }}>NET GRAND TOTAL</td>
+                          <td className="py-3 px-4 text-right tabular-nums text-base font-black">
                             ₹{financeRecord.final_total_amount.toLocaleString('en-IN')}
                           </td>
                         </tr>
@@ -847,30 +987,30 @@ export function InvoiceModalDialog({
                 </div>
 
                 {/* 5. PAYMENT INSTALLMENTS & MILESTONES SCHEDULE TABLE */}
-                <div className="space-y-2">
-                  <h5 className="text-xs font-black uppercase tracking-wider text-[#634E23] flex items-center gap-1.5 font-sans">
-                    <Calendar className="w-3.5 h-3.5" style={{ color: activeAccentColor }} /> Milestone Payment Schedule & Terms
+                <div data-pdf-block="milestones-table" className="space-y-2" style={{ fontFamily: studioInvoiceTheme.bodyFont }}>
+                  <h5 className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5" style={{ color: syncedColors.primary, fontFamily: studioInvoiceTheme.headingFont }}>
+                    <Calendar className="w-3.5 h-3.5" style={{ color: syncedColors.primary }} /> Milestone Payment Schedule &amp; Terms
                   </h5>
-                  <div className="overflow-x-auto rounded-xl border border-slate-200">
-                    <table className="w-full text-left text-xs font-sans">
+                  <div className="overflow-x-auto rounded-xl border" style={{ borderColor: syncedColors.border }}>
+                    <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="bg-[#FAF7F2] border-b border-slate-200 text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                        <tr className="border-b text-[10px] font-black uppercase tracking-wider" style={{ backgroundColor: syncedColors.boxBg, borderColor: syncedColors.border, color: syncedColors.primary }}>
                           <th className="py-2.5 px-4 font-black">Step Name</th>
                           <th className="py-2.5 px-3 font-black">Due Date</th>
                           <th className="py-2.5 px-3 text-right font-black">Amount</th>
                           <th className="py-2.5 px-4 text-center font-black">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 bg-white">
+                      <tbody style={{ color: syncedColors.text }}>
                         {milestones.map((m, idx) => (
-                          <tr key={m.id || idx} className="hover:bg-[#FAF7F2]/50 transition">
-                            <td className="py-2.5 px-4 font-bold text-slate-900">
+                          <tr key={m.id || idx} className="border-t" style={{ borderColor: syncedColors.border }}>
+                            <td className="py-2.5 px-4 font-bold">
                               {idx + 1}. {m.step_name}
                             </td>
-                            <td className="py-2.5 px-3 text-slate-600 font-medium whitespace-nowrap">
+                            <td className="py-2.5 px-3 opacity-75 font-medium whitespace-nowrap">
                               {m.due_date ? new Date(m.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-black tabular-nums text-slate-900 whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-right font-black tabular-nums whitespace-nowrap" style={{ color: syncedColors.text }}>
                               ₹{Math.round(m.amount).toLocaleString('en-IN')}
                             </td>
                             <td className="py-2.5 px-4 text-center whitespace-nowrap">
@@ -893,61 +1033,146 @@ export function InvoiceModalDialog({
 
                 {/* 6. Direct Bank Details & Custom Uploaded QR Code */}
                 {(() => {
-                  const hasValidQr = Boolean(config.showUpiQr && displayQrCodeUrl && financeRecord.pending_amount > 0);
+                  const hasValidQr = Boolean(studioInvoiceTheme.showUpi && config.showUpiQr && displayQrCodeUrl && financeRecord.pending_amount > 0);
+                  const needsQrUploadPrompt = Boolean(!isReadOnly && studioInvoiceTheme.showUpi && config.showUpiQr && !displayQrCodeUrl && financeRecord.pending_amount > 0);
+                  const showBank = studioInvoiceTheme.showBankDetails;
+                  const showUpi = studioInvoiceTheme.showUpi && Boolean(config.upiId);
+                  if (!showBank && !showUpi && !hasValidQr && !needsQrUploadPrompt) return null;
                   return (
-                    <div className={`grid grid-cols-1 ${hasValidQr ? 'sm:grid-cols-12' : 'sm:grid-cols-1'} gap-5 pt-4 border-t border-slate-200 text-xs font-sans items-center`}>
-                      <div className={`${hasValidQr ? 'sm:col-span-8' : 'sm:col-span-12'} space-y-1.5`}>
-                        <p className="font-black text-slate-800 uppercase tracking-wider text-[10px]">BANK PAYMENT DETAILS</p>
-                        <p className="font-semibold text-slate-700">Bank: {config.bankName} • Acc: <span className="font-mono font-bold">{config.accountNo}</span></p>
-                        <p className="text-slate-600">IFSC: <span className="font-mono font-bold">{config.ifsc}</span> • A/C Name: {config.accountHolder}</p>
-                        {config.upiId && (
-                          <p className="font-bold" style={{ color: activeAccentColor }}>UPI ID: <span className="font-mono">{config.upiId}</span></p>
+                    <div
+                      data-pdf-block="bank-qr"
+                      className={`grid grid-cols-1 ${(hasValidQr || needsQrUploadPrompt) ? 'sm:grid-cols-12' : 'sm:grid-cols-1'} gap-5 pt-4 border-t text-xs items-center break-inside-avoid`}
+                      style={{ borderColor: syncedColors.border, fontFamily: studioInvoiceTheme.bodyFont, color: syncedColors.text }}
+                    >
+                      <div className={`${(hasValidQr || needsQrUploadPrompt) ? 'sm:col-span-8' : 'sm:col-span-12'} space-y-1.5`}>
+                        {showBank && (
+                          <>
+                            <p className="font-black uppercase tracking-wider text-[10px]" style={{ color: syncedColors.primary, fontFamily: studioInvoiceTheme.headingFont }}>
+                              BANK PAYMENT DETAILS
+                            </p>
+                            <p className="font-semibold opacity-90">
+                              Bank: {config.bankName} • Acc: <span className="font-mono font-bold">{config.accountNo}</span>
+                            </p>
+                            <p className="opacity-80">
+                              IFSC: <span className="font-mono font-bold">{config.ifsc}</span> • A/C Name: {config.accountHolder}
+                            </p>
+                          </>
+                        )}
+                        {showUpi && (
+                          <p className="font-bold" style={{ color: syncedColors.accent || syncedColors.primary }}>
+                            UPI ID: <span className="font-mono">{config.upiId}</span>
+                          </p>
                         )}
                       </div>
 
-                      {/* QR Code Display (Uploaded Custom QR or Generated UPI QR) */}
+                      {/* Permanent Uploaded QR Code */}
                       {hasValidQr && (
-                        <div className="sm:col-span-4 flex flex-col items-center justify-center p-3 bg-[#FAF7F2] rounded-2xl border border-[#EDE4D5] text-center space-y-1.5">
+                        <div
+                          className="sm:col-span-4 flex flex-col items-center justify-center p-3 rounded-2xl border text-center space-y-1.5"
+                          style={{ backgroundColor: syncedColors.boxBg, borderColor: syncedColors.border }}
+                        >
                           <img 
                             src={displayQrCodeUrl} 
                             alt="Payment QR Code" 
-                            className="w-24 h-24 object-contain rounded-lg border border-slate-200 bg-white p-1 shadow-2xs" 
+                            className="w-24 h-24 object-contain rounded-lg border border-black/10 bg-white p-1 shadow-2xs" 
                           />
-                          <span className="text-[9px] font-extrabold uppercase tracking-wider" style={{ color: activeAccentColor }}>
+                          <span className="text-[9px] font-extrabold uppercase tracking-wider" style={{ color: syncedColors.primary }}>
                             Scan to Pay via Any UPI App
                           </span>
-                          {!config.qrCodeImageUrl && !isReadOnly && (
-                            <input
-                              type="number"
-                              min="0"
-                              value={customQrAmount}
-                              onChange={(e) => setCustomQrAmount(e.target.value)}
-                              placeholder="Custom ₹ (optional)"
-                              className="print:hidden w-32 px-2 py-1 text-[10px] font-bold text-center bg-white border border-[#E3D3AC] rounded-lg text-slate-800 focus:outline-none focus:border-amber-500"
-                            />
-                          )}
+                        </div>
+                      )}
+
+                      {/* Prompt to upload QR when toggle is ON but no QR uploaded (hidden from PDF!) */}
+                      {needsQrUploadPrompt && (
+                        <div
+                          data-html2canvas-ignore="true"
+                          className="sm:col-span-4 print:hidden flex flex-col items-center justify-center p-3 rounded-2xl border border-dashed border-amber-400 bg-amber-50/70 text-center space-y-1.5"
+                        >
+                          <QrCode className="w-7 h-7 text-amber-600" />
+                          <span className="text-[10px] font-bold text-amber-900">QR Code Not Uploaded</span>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('settings')}
+                            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black cursor-pointer"
+                          >
+                            Upload QR Code
+                          </button>
                         </div>
                       )}
                     </div>
                   );
                 })()}
 
-                {/* 7. Terms & Footer Disclaimer */}
-                <div className="pt-4 border-t border-slate-200 text-[10px] text-slate-500 space-y-2 font-sans">
+                {/* 7. Signature, Terms & Footer Disclaimer */}
+                <div
+                  data-pdf-block="terms-footer"
+                  className="pt-4 border-t text-[10px] space-y-3 break-inside-avoid"
+                  style={{ borderColor: syncedColors.border, fontFamily: studioInvoiceTheme.bodyFont, color: syncedColors.text }}
+                >
+                  {studioInvoiceTheme.showSignature && (
+                    <div className="flex flex-col items-end pt-2">
+                      {studioInvoiceTheme.signatureUrl && (
+                        <img
+                          src={studioInvoiceTheme.signatureUrl}
+                          alt="Authorized Signature"
+                          className="h-12 w-auto max-w-[160px] object-contain mb-1"
+                        />
+                      )}
+                      <div
+                        className="w-40 border-t pt-1 text-center text-[9px] font-black uppercase tracking-wider opacity-75"
+                        style={{ borderColor: syncedColors.border, fontFamily: studioInvoiceTheme.headingFont }}
+                      >
+                        Authorized Signatory
+                      </div>
+                    </div>
+                  )}
                   {config.terms && (
-                    <div>
-                      <p className="font-bold text-slate-700 uppercase tracking-wider text-[9px] mb-0.5">Terms & Conditions:</p>
+                    <div className="opacity-75">
+                      <p className="font-bold uppercase tracking-wider text-[9px] mb-0.5" style={{ color: syncedColors.primary, fontFamily: studioInvoiceTheme.headingFont }}>
+                        Terms &amp; Conditions:
+                      </p>
                       <p className="whitespace-pre-line leading-relaxed">{config.terms}</p>
                     </div>
                   )}
-                  <p className="italic text-slate-400 pt-1 text-center">{config.footerNote}</p>
+                  <p className="italic opacity-60 pt-1 text-center">
+                    {config.footerNote || studioInvoiceTheme.footerNote}
+                  </p>
                 </div>
               </div>
             )}
 
             {/* ── TAB 2: INVOICE TEMPLATE CUSTOMIZER & QR UPLOAD ── */}
             {!isReadOnly && activeTab === 'settings' && (
-              <div className="space-y-6 max-w-2xl mx-auto">
+              <div className="space-y-6 max-w-3xl mx-auto">
+                {/* Canva-Style Theme Studio (Synced with Settings -> Finance & Invoices -> Custom Designs) */}
+                <div className="bg-white rounded-3xl border border-[#EBE3D5] p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+                      <div>
+                        <h4 className="text-xs font-black text-[#221B10]">Custom Designs &amp; Color Themes</h4>
+                        <p className="text-[10px] text-[#7A6950]">Synced with Settings → Finance &amp; Invoices. Click Custom Designs for full-screen editor.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <InvoiceThemeSettingsPanel
+                    workspaceId={workspaceId}
+                    value={studioInvoiceTheme}
+                    onChange={setStudioInvoiceTheme}
+                    showPreview={false}
+                    lockMode="client"
+                    hideModeSwitcher
+                    hideTaglineField
+                    studioName={config.companyName || 'Your Studio Name'}
+                    studioLogo={config.logoUrl}
+                    studioTaglineOverride={config.tagline}
+                    studioPhone={config.phone}
+                    studioEmail={config.email}
+                    studioAddress={config.address}
+                    studioGstin={config.gstin}
+                  />
+                </div>
+
                 <div className="p-4 bg-[#F5EEDC] rounded-2xl border border-[#E3D3AC] flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <Sparkles className="w-5 h-5 text-[#D4AF37]" />
@@ -1042,23 +1267,30 @@ export function InvoiceModalDialog({
                           <img src={config.qrCodeImageUrl} alt="Uploaded QR" className="w-full h-full object-contain" />
                           <button
                             type="button"
-                            onClick={() => setConfig(prev => ({ ...prev, qrCodeImageUrl: '' }))}
-                            className="absolute -top-2 -right-2 p-1 bg-rose-600 text-white rounded-full shadow-md hover:bg-rose-700"
+                            onClick={() => {
+                              setConfig(prev => ({ ...prev, qrCodeImageUrl: '' }));
+                              void persistQrUrlToBackend('');
+                            }}
+                            className="absolute -top-2 -right-2 p-1 bg-rose-600 text-white rounded-full shadow-md hover:bg-rose-700 cursor-pointer"
                             title="Remove QR Image"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
                         </div>
                       ) : (
-                        <div className="w-20 h-20 rounded-xl bg-white border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-400 shrink-0">
-                          <QrCode className="w-8 h-8" />
-                          <span className="text-[9px]">Auto QR</span>
+                        <div className="w-20 h-20 rounded-xl bg-amber-50 border-2 border-dashed border-amber-400 flex flex-col items-center justify-center text-amber-600 shrink-0 text-center px-1">
+                          <QrCode className="w-7 h-7" />
+                          <span className="text-[8px] font-bold leading-tight mt-0.5">Upload QR</span>
                         </div>
                       )}
 
                       <div className="space-y-1.5 text-center sm:text-left flex-1">
                         <p className="font-bold text-slate-800">Upload Official Studio Payment QR Code</p>
-                        <p className="text-[11px] text-slate-500">Upload your Google Pay, PhonePe, Paytm or Bank QR code image to print directly on invoices.</p>
+                        <p className="text-[11px] text-slate-500">
+                          {config.showUpiQr && !config.qrCodeImageUrl
+                            ? '⚠️ "Show QR Code" is ON. Please upload your permanent QR image below (saved to your studio account — no temporary QR is shown).'
+                            : 'Upload your Google Pay, PhonePe, Paytm or Bank QR code image. It stays saved permanently until you change it.'}
+                        </p>
                         
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <input
@@ -1160,69 +1392,15 @@ export function InvoiceModalDialog({
                     </div>
                   </div>
 
-                  {/* Typography & Quotation Theme Match */}
-                  <div className="space-y-3 pt-4 border-t border-slate-100">
-                    <h5 className="font-black text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" /> Quotation Color Palette & Typography Match
-                    </h5>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Quotation Color Palette</label>
-                        <select
-                          value={config.themePreset || 'auto'}
-                          onChange={(e) => setConfig(prev => ({ ...prev, themePreset: e.target.value }))}
-                          className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#EDE4D5] rounded-xl focus:outline-none font-bold text-slate-800 cursor-pointer text-xs"
-                        >
-                          <option value="auto">⚡ Auto-Sync Default Quotation</option>
-                          <option value="cyprus-sand-dune">Cyprus & Sand Dune (#004643)</option>
-                          <option value="sand-dune-cyprus">Sand Dune & Cyprus (#F0EDE5)</option>
-                          <option value="cherry-red-cream">Cherry Red & Cream (#750505)</option>
-                          <option value="cream-cherry-red">Cream & Cherry Red (#FBFCEB)</option>
-                          <option value="plum-milk">Plum & Milk (#381932)</option>
-                          <option value="milk-plum">Milk & Plum (#FFF3E6)</option>
-                          <option value="sand-chocolate">Sand & Chocolate (#3E000C)</option>
-                          <option value="chocolate-sand">Chocolate & Sand (#FFECD1)</option>
-                          <option value="feldgrau-wheat">Feldgrau & Wheat (#3A4B41)</option>
-                          <option value="wheat-feldgrau">Wheat & Feldgrau (#E6CFA7)</option>
-                          <option value="noctis-marigold">Noctis & Marigold (#1F2235)</option>
-                          <option value="marigold-noctis">Marigold & Noctis (#E3A419)</option>
-                          <option value="champagne-obsidian">Champagne & Obsidian (#111111)</option>
-                          <option value="royal-gold">Royal Gold & Sand (#D4AF37)</option>
-                          <option value="minimal-charcoal">Minimal Charcoal (#262626)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Invoice Font Family</label>
-                        <select
-                          value={config.fontFamily}
-                          onChange={(e) => setConfig(prev => ({ ...prev, fontFamily: e.target.value }))}
-                          className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#EDE4D5] rounded-xl focus:outline-none font-bold text-slate-800 cursor-pointer text-xs"
-                        >
-                          <option value="auto">⚡ Auto-Sync Default Font</option>
-                          <option value="Cormorant Garamond">Cormorant Garamond (Quotation Luxury Serif)</option>
-                          <option value="Cinzel">Cinzel (Royal Classical)</option>
-                          <option value="Playfair Display">Playfair Display (Editorial Serif)</option>
-                          <option value="Plus Jakarta Sans">Plus Jakarta Sans (Modern Clean)</option>
-                          <option value="Montserrat">Montserrat (Geometric Sans)</option>
-                          <option value="Inter">Inter (SaaS Minimal)</option>
-                          <option value="Outfit">Outfit (Contemporary Clean)</option>
-                          <option value="Prata">Prata (Romantic Editorial)</option>
-                          <option value="Bodoni Moda">Bodoni Moda (High Fashion)</option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="font-bold text-slate-700 block mb-1">Invoice ID Prefix</label>
-                        <input
-                          type="text"
-                          value={config.prefix}
-                          onChange={(e) => setConfig(prev => ({ ...prev, prefix: e.target.value }))}
-                          className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#EDE4D5] rounded-xl focus:outline-none text-slate-900 font-mono font-bold text-xs"
-                        />
-                      </div>
-                    </div>
+                  {/* Invoice ID Prefix */}
+                  <div className="pt-4 border-t border-slate-100 max-w-xs">
+                    <label className="font-bold text-slate-700 block mb-1">Invoice ID Prefix</label>
+                    <input
+                      type="text"
+                      value={config.prefix}
+                      onChange={(e) => setConfig(prev => ({ ...prev, prefix: e.target.value }))}
+                      className="w-full px-3 py-2 bg-[#FAF7F2] border border-[#EDE4D5] rounded-xl focus:outline-none text-slate-900 font-mono font-bold text-xs"
+                    />
                   </div>
 
                   {/* Terms & Footer Note */}

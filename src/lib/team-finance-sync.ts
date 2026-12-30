@@ -1050,20 +1050,33 @@ export async function saveOrUpdateEventPayout(
     console.warn('[team-finance-sync] DB saveOrUpdateEventPayout error:', err);
   }
 
-  // 3. If advance or full payment made, automatically sync to Finance Expenses!
+  // 3. If advance or full payment made, automatically sync to Finance Expenses with full detail!
   if (paid > 0) {
+    const noteParts = [
+      `Member: ${payload.member_name}`,
+      payload.client_name ? `Client: ${payload.client_name}` : '',
+      payload.event_name ? `Event: ${payload.event_name}` : '',
+      payload.role ? `Role: ${payload.role}` : '',
+      `Agreed: ₹${Number(payload.agreed_amount || 0).toLocaleString('en-IN')}`,
+      `Paid: ₹${paid.toLocaleString('en-IN')}`,
+      `Status: ${status}`,
+      payload.notes ? `Remarks: ${payload.notes}` : '',
+    ].filter(Boolean);
+    const titleSuffix = [payload.event_name, payload.client_name].filter(Boolean).join(' • ');
     await syncTeamPaymentToFinanceExpense(workspaceId, {
-      title: `Crew Pay: ${payload.member_name} (${payload.role})`,
+      title: `Crew Pay: ${payload.member_name} (${payload.role})${titleSuffix ? ` — ${titleSuffix}` : ''}`,
       category: 'Crew & Freelancer Payout',
       amount: paid,
       date: paymentDate,
       payment_mode: paymentMethod,
-      notes: `Event: ${payload.event_name} | Client: ${payload.client_name} | Status: ${status}`,
+      notes: noteParts.join(' | '),
       team_member_name: payload.member_name,
       team_member_id: payload.member_id,
       client_name: payload.client_name,
       event_name: payload.event_name,
-      linked_event_id: payload.project_id
+      project_id: payload.project_id,
+      assignment_id: payload.id,
+      linked_event_id: payload.project_id,
     });
   }
 
@@ -2034,13 +2047,28 @@ export async function recordSalaryPayment(
       } catch (_) {}
 
       if (payment.autoCreateExpense !== false) {
+        const baseSal = Number(existing.base_salary) || 0;
+        const incAmt = Number(existing.incentive_amount) || 0;
+        const dedAmt = Number(existing.deductions ?? existing.deduction_amount) || 0;
+        const salRemarks = payment.notes || existing.notes || '';
+        const salNoteParts = [
+          `Member: ${payment.memberName || existing.member_name}`,
+          `Month: ${existing.month_year}`,
+          baseSal > 0 ? `Base: ₹${baseSal.toLocaleString('en-IN')}` : '',
+          incAmt > 0 ? `Incentive: +₹${incAmt.toLocaleString('en-IN')}` : '',
+          dedAmt > 0 ? `Deduction: -₹${dedAmt.toLocaleString('en-IN')}` : '',
+          `Net Paid: ₹${Number(payment.amount).toLocaleString('en-IN')}`,
+          payment.reference_no ? `Ref: ${payment.reference_no}` : '',
+          salRemarks ? `Remarks: ${salRemarks}` : '',
+        ].filter(Boolean);
         await syncTeamPaymentToFinanceExpense(workspaceId, {
-          title: `Staff Salary: ${payment.memberName || existing.member_name} (${existing.month_year})`,
+          title: `Staff Salary: ${payment.memberName || existing.member_name} (${existing.month_year})${incAmt > 0 ? ` + ₹${incAmt.toLocaleString('en-IN')} Incentive` : ''}`,
           category: 'Studio Staff Salary',
           amount: Number(payment.amount),
           date: payment.paid_date,
           payment_mode: payment.payment_mode,
-          notes: `Month: ${existing.month_year} | Ref: ${payment.reference_no || 'N/A'}`,
+          reference_no: payment.reference_no,
+          notes: salNoteParts.join(' | '),
           team_member_name: payment.memberName || existing.member_name,
           team_member_id: memberId
         });
@@ -2135,7 +2163,11 @@ export async function syncTeamPaymentToFinanceExpense(
     const currentUid = session?.user?.id;
     const effectiveWsId = workspaceId || currentUid || '';
 
-    const expId = `exp_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+    const isUUID = (str: any) => typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
+    // Use ONE shared deterministic/random UUID across BOTH studio_expenses and finance_expenses
+    // so /workspace/finance deduplication by `id` NEVER shows duplicate 2x rows for the same payment!
+    const validExpenseUuid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined;
+    const expId = validExpenseUuid || `exp_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
     const payDate = expenseData.date || new Date().toISOString().split('T')[0];
     const amt = Number(expenseData.amount) || 0;
 
@@ -2162,9 +2194,6 @@ export async function syncTeamPaymentToFinanceExpense(
 
     // 1. Insert into studio_expenses so Studio Owner's /workspace/finance displays it immediately
     try {
-      const isUUID = (str: any) => typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
-      const validExpenseUuid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : undefined;
-
       const studioExpRecord: any = {
         user_id: effectiveWsId,
         project_id: isUUID(expenseData.project_id) ? expenseData.project_id : null,
@@ -2190,9 +2219,31 @@ export async function syncTeamPaymentToFinanceExpense(
       console.warn('[team-finance-sync] studio_expenses insert notice:', sExpErr);
     }
 
-    // 2. Insert into finance_expenses DB table
+    // 2. Insert into finance_expenses DB table (only valid schema columns — no `date` or `client_name`)
     try {
-      await supabase.from('finance_expenses').insert([expenseItem]);
+      const financeExpRow: any = {
+        id: expId,
+        workspace_id: effectiveWsId,
+        user_id: currentUid || effectiveWsId,
+        client_id: isUUID(expenseData.project_id) ? expenseData.project_id : null,
+        title: expenseData.title,
+        category: expenseData.category || 'Crew & Freelancer Payout',
+        expense_type: 'project_expense',
+        amount: amt,
+        paid_to: expenseData.team_member_name || 'Team Member',
+        payment_date: payDate,
+        payment_mode: expenseData.payment_mode || 'UPI',
+        notes: expenseData.notes || '',
+        team_member_name: expenseData.team_member_name || '',
+        team_member_id: isUUID(expenseData.team_member_id) ? expenseData.team_member_id : null,
+        status: 'paid',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      const { error: fExpErr } = await supabase.from('finance_expenses').insert([financeExpRow]);
+      if (fExpErr) {
+        console.warn('[team-finance-sync] finance_expenses insert error:', fExpErr.message);
+      }
     } catch (_) {}
 
     // 3. Insert into finance_transactions DB table
@@ -2541,16 +2592,24 @@ export async function recordDeliverablePayment(
     }
   } catch (_) {}
 
-  // 4. Sync to Studio Owner Expenses (studio_expenses & finance_expenses)
+  // 4. Sync to Studio Owner Expenses (studio_expenses & finance_expenses) with full detail
   if (autoSyncExpense !== false && amountPaid > 0) {
+    const delivNoteParts = [
+      memberName ? `Member: ${memberName}` : '',
+      clientName ? `Client: ${clientName}` : '',
+      deliverableTitle ? `Deliverable: ${deliverableTitle}` : '',
+      `Paid: ₹${amountPaid.toLocaleString('en-IN')}`,
+      referenceNo ? `Ref: ${referenceNo}` : '',
+      notes ? `Remarks: ${notes}` : '',
+    ].filter(Boolean);
     await syncTeamPaymentToFinanceExpense(workspaceId, {
-      title: `${memberName || 'Specialist'} - ${deliverableTitle || 'Post-Production Deliverable'}`,
+      title: `${memberName || 'Specialist'} — ${deliverableTitle || 'Post-Production Deliverable'}${clientName ? ` (${clientName})` : ''}`,
       category: 'Post-Production & Editing Fee',
       amount: amountPaid,
       date: payDate,
       payment_mode: paymentMode,
       reference_no: referenceNo,
-      notes: notes || `Payout for ${deliverableTitle || 'Deliverable'} (${clientName || 'Project'})`,
+      notes: delivNoteParts.join(' | '),
       team_member_name: memberName || '',
       team_member_id: memberId,
       client_name: clientName || '',

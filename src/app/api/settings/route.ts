@@ -135,7 +135,10 @@ export async function GET(req: NextRequest) {
     const requestedWorkspaceId = searchParams.get('workspace_id');
 
     const authResult = await verifyMetaAuth(req, requestedWorkspaceId);
-    let workspaceId = authResult.workspaceId || requestedWorkspaceId || '';
+    if (!authResult.authorized) {
+      return authResult.errorResponse || NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    const workspaceId = authResult.workspaceId || '';
 
     if (!workspaceId) {
       return NextResponse.json({ success: false, error: 'A valid workspace_id or auth session is required' }, { status: 401 });
@@ -227,30 +230,48 @@ export async function POST(req: NextRequest) {
     const requestedWorkspaceId = body.workspace_id;
 
     const authResult = await verifyMetaAuth(req, requestedWorkspaceId);
-    let workspaceId = authResult.workspaceId || requestedWorkspaceId || '';
+    if (!authResult.authorized) {
+      return authResult.errorResponse || NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    const workspaceId = authResult.workspaceId || '';
 
     if (!workspaceId) {
       return NextResponse.json({ success: false, error: 'A valid workspace_id or auth session is required' }, { status: 401 });
     }
     const newSettings = body.settings || {};
 
-    // Fetch existing settings
+    // Fetch existing settings (same priority order as GET to prevent stale rollbacks!)
     let existingConfig: any = null;
     try {
-      const { data: u } = await supabaseAdmin.auth.admin.getUserById(workspaceId);
-      if (u?.user?.user_metadata?.workspace_settings) {
-        existingConfig = u.user.user_metadata.workspace_settings;
+      const { data: pData } = await supabaseAdmin
+        .from('profiles')
+        .select('leads_table_preferences')
+        .eq('id', workspaceId)
+        .maybeSingle();
+      if (pData?.leads_table_preferences && typeof pData.leads_table_preferences === 'object') {
+        existingConfig = pData.leads_table_preferences;
       }
     } catch (_) {}
 
     if (!existingConfig) {
       try {
-        const { data: pData } = await supabaseAdmin
-          .from('profiles')
-          .select('leads_table_preferences')
-          .eq('id', workspaceId)
+        const { data: dbSettings } = await supabaseAdmin
+          .from('workspace_settings')
+          .select('config')
+          .eq('workspace_id', workspaceId)
           .maybeSingle();
-        if (pData?.leads_table_preferences) existingConfig = pData.leads_table_preferences;
+        if (dbSettings?.config && typeof dbSettings.config === 'object') {
+          existingConfig = dbSettings.config;
+        }
+      } catch (_) {}
+    }
+
+    if (!existingConfig) {
+      try {
+        const { data: u } = await supabaseAdmin.auth.admin.getUserById(workspaceId);
+        if (u?.user?.user_metadata?.workspace_settings) {
+          existingConfig = u.user.user_metadata.workspace_settings;
+        }
       } catch (_) {}
     }
 

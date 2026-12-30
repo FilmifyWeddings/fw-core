@@ -58,7 +58,7 @@ export default function DedicatedTeamMemberPage() {
       let rateData: any = null;
       try {
         const { data: rRow } = await supabase
-          .from('workspace_member_rates')
+          .from('workspace_team_member_rates')
           .select('default_daily_rate, payout_frequency')
           .eq('team_member_id', memberId)
           .maybeSingle();

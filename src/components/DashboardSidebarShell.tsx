@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Link from 'next/link';
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   LayoutDashboard, Target, Users, FileText, Calendar, Users2, 
@@ -165,18 +165,26 @@ export function DashboardSidebarShell({ children }: SidebarLayoutProps) {
   }, [router]);
   const rawPathname = usePathname();
   const pathname = rawPathname || '';
-  const searchParams = useSearchParams();
-  const isPublicPreviewParam = searchParams?.get('preview') === 'public';
+  // Read query params via window.location.search (NOT useSearchParams!) so Next.js NEVER bails out
+  // the entire app SSR tree to "Loading StudioCore..." on iPhone Chrome / slow mobile browsers!
+  const [searchQuery, setSearchQuery] = useState('');
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') setSearchQuery(window.location.search || '');
+    } catch (_) {}
+  }, [pathname]);
+  const searchParams = useMemo(() => new URLSearchParams(searchQuery), [searchQuery]);
+  const isPublicPreviewParam = searchParams.get('preview') === 'public';
   const isStandalonePage = isPublicStandaloneRoute(pathname) || isPublicPreviewParam;
   const { isOwner, userRole, permissions, availableWorkspaces, activeWorkspace } = useWorkspace();
   const hasFetchedRef = useRef(false);
-  const stageParam = searchParams?.get('stage') || searchParams?.get('filter') || searchParams?.get('view') || '';
+  const stageParam = searchParams.get('stage') || searchParams.get('filter') || searchParams.get('view') || '';
   const [collapsed, setCollapsed] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
   const isExpanded = !collapsed || isHovered;
   const [mounted, setMounted] = useState(false);
 
-  const queryStudioCode = searchParams?.get('studio') || searchParams?.get('ws') || '';
+  const queryStudioCode = searchParams.get('studio') || searchParams.get('ws') || '';
   const currentStudioCode = 
     queryStudioCode || 
     (mounted ? (activeWorkspace?.workspaceId === 'all' ? 'all' : (activeWorkspace?.studioSlug || activeWorkspace?.workspaceId)) : '') || 

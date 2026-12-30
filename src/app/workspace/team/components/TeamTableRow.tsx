@@ -12,6 +12,7 @@ import {
   Eye,
   Pencil,
   Trash2,
+  Receipt,
   MoreVertical,
   EyeOff,
   Briefcase,
@@ -271,21 +272,16 @@ export default function TeamTableRow({
 
       {/* 5. Minimal Icon-Only Actions with Hover Tooltips */}
       <div className="col-span-2 flex items-center justify-end gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-        {(isPartner || /album|lab|print|editor|video|photo/i.test(member.primary_role || '')) && (
-          <IconTooltip label="Tasks & Assignments Hub">
-            <button
-              type="button"
-              aria-label="Tasks & Assignments Hub"
-              onClick={() => {
-                if (handleOpenVendorDeliverables) handleOpenVendorDeliverables(member);
-                else handleOpenDetails(member);
-              }}
-              className="h-8 w-8 flex items-center justify-center rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-700 transition-colors cursor-pointer"
-            >
-              <Briefcase className="w-3.5 h-3.5" />
-            </button>
-          </IconTooltip>
-        )}
+        <IconTooltip label="Invoices & Payout Slips">
+          <button
+            type="button"
+            aria-label="Invoices & Payout Slips"
+            onClick={() => handleOpenDetails(member)}
+            className="h-8 w-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 text-slate-500 hover:text-emerald-700 hover:border-emerald-200 transition-colors cursor-pointer"
+          >
+            <Receipt className="w-3.5 h-3.5" />
+          </button>
+        </IconTooltip>
 
         <IconTooltip label="View Ledger & Details">
           <button
@@ -321,7 +317,18 @@ export default function TeamTableRow({
             </button>
           </IconTooltip>
           {menuOpen && (
-            <div className="absolute right-0 mt-1.5 w-40 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50">
+            <div className="absolute right-0 mt-1.5 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  handleOpenDetails(member);
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 flex items-center gap-2 cursor-pointer"
+              >
+                <Receipt className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Invoices &amp; Slips</span>
+              </button>
               {handleToggleHideMember && (
                 <button
                   type="button"

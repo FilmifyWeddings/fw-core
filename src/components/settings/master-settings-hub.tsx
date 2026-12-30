@@ -10,6 +10,7 @@ import {
   Users, Sparkles, Edit2
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import InvoiceThemeSettingsPanel from '@/app/workspace/settings/components/InvoiceThemeSettingsPanel';
 import { 
   WorkspaceEventType, 
   WorkspaceCrewRole, 
@@ -1379,7 +1380,23 @@ export function MasterSettingsHub({ isOpen, onClose, workspaceId, onStagesUpdate
                           <Coins className="w-4.5 h-4.5 text-orange-500" />
                           Orders & Billing settings
                         </h4>
-                        <p className="text-[10px] text-slate-400 mt-0.5">Configure default tax calculations, payment terms, and status keys</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">Configure default tax calculations, payment terms, and Canva-style invoice theme branding</p>
+                      </div>
+
+                      {/* Canva-Style Invoice Theme & Branding Customizer (Synced with Quotation Palettes) */}
+                      <div className="bg-white dark:bg-zinc-900/50 border border-slate-200 dark:border-zinc-800 p-4 rounded-2xl space-y-3">
+                        <div className="flex items-center gap-2 pb-2 border-b border-slate-100 dark:border-zinc-800">
+                          <Palette className="w-4 h-4 text-amber-600" />
+                          <div>
+                            <h5 className="text-xs font-black text-slate-900 dark:text-white">
+                              Invoice Design Studio (Client &amp; Team PDFs)
+                            </h5>
+                            <p className="text-[10px] text-slate-400">
+                              Same color palettes as Quotations, custom colors, typography, layout, watermark &amp; signature.
+                            </p>
+                          </div>
+                        </div>
+                        <InvoiceThemeSettingsPanel workspaceId={workspaceId} studioName={studioSettings?.studio_name || 'Your Studio Name'} />
                       </div>
 
                       <div className="bg-slate-50 dark:bg-zinc-900/30 border border-slate-200 dark:border-zinc-850 p-4 rounded-2xl space-y-4">

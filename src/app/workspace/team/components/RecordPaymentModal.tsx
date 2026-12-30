@@ -57,7 +57,22 @@ export default function RecordPaymentModal({
 }: RecordPaymentModalProps) {
   const [agreedInput, setAgreedInput] = useState<string>('0');
   const [paidInput, setPaidInput] = useState<string>('0');
-  const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().split('T')[0]);
+function getTodayLocalIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatDdmmyyyy(iso?: string): string {
+  if (!iso) return '';
+  const parts = String(iso).split('T')[0].split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
+
+  const [paymentDate, setPaymentDate] = useState<string>(() => getTodayLocalIso());
   const [paymentMode, setPaymentMode] = useState<string>('UPI');
   const [paymentRef, setPaymentRef] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
@@ -75,10 +90,10 @@ export default function RecordPaymentModal({
 
       setAgreedInput(String(initialAgreed));
       setPaidInput(String(initialPaid));
-      setPaymentDate(paymentTarget.paymentDate || new Date().toISOString().split('T')[0]);
+      setPaymentDate(getTodayLocalIso());
       setPaymentMode(paymentTarget.paymentMethod || 'UPI');
       setPaymentRef('');
-      setPaymentNotes(paymentTarget.notes || '');
+      setPaymentNotes('');
       setAutoSyncFinance(true);
     }
   }, [paymentTarget]);
@@ -271,8 +286,13 @@ export default function RecordPaymentModal({
               {/* Date & Payment Mode */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider">
-                    Payment Date *
+                  <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider flex items-center justify-between">
+                    <span>Payment Date *</span>
+                    {paymentDate && (
+                      <span className="text-[10px] font-mono font-bold text-amber-700">
+                        {formatDdmmyyyy(paymentDate)}
+                      </span>
+                    )}
                   </label>
                   <input
                     type="date"

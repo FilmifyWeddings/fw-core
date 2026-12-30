@@ -365,6 +365,7 @@ function StrictZeroKnowledgeGuestContent() {
 
     try {
       // 1. Register Guest in CRM (Uploads selfie to Backblaze B2 & saves 512-D embedding)
+      let regJson: any = null;
       try {
         const regRes = await fetch('/api/gallery/guest/register', {
           method: 'POST',

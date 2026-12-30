@@ -498,7 +498,7 @@ export async function POST(req: NextRequest) {
       let insertedAuditEntries: any[] = [];
       try {
         const cName = wcInfo?.name || r?.client?.name || 'Client';
-        const actor = body.actor_name || auth.userEmail || 'Studio Admin';
+        const actor = body.actor_name || (auth as any).userEmail || (auth as any).email || 'Studio Admin';
         const diffs = buildFinanceAuditDiffs(existingCfr, payload, cName, clientId, effectiveWsId, actor);
         if (diffs.length > 0) {
           const { data: insAudits } = await supabaseAdmin.from('finance_audit_logs').insert(diffs).select('*');
@@ -549,7 +549,7 @@ export async function POST(req: NextRequest) {
             client_name: curWc?.name || null,
             log_type: 'ADJUSTMENT',
             amount: 0,
-            actor_name: body.actor_name || auth.userEmail || 'Studio Admin',
+            actor_name: body.actor_name || (auth as any).userEmail || (auth as any).email || 'Studio Admin',
             description: `Handled By changed for ${curWc?.name || 'Client'}: "${prevHandler}" → "${nextHandler}"`,
             created_at: nowIso,
           }]).select('*').maybeSingle();

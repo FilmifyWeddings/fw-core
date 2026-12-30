@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getGoogleDriveCredentials } from '@/lib/google-credentials';
 import { getGoogleApiKey, resolveDriveAccessToken } from '@/lib/gallery/googleDriveGallery';
+import { resolveRequestUser } from '@/lib/auth/admin-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,11 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(req: NextRequest) {
   try {
+    const { userId, isSuperAdmin } = await resolveRequestUser(req);
+    if (!userId || userId === 'demo_user') {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const { searchParams } = new URL(req.url);
     const accountId = searchParams.get('account_id');
 
@@ -19,6 +25,28 @@ export async function GET(req: NextRequest) {
         { success: false, error: 'account_id is required' },
         { status: 400 }
       );
+    }
+
+    const { data: acctRow } = await supabaseAdmin
+      .from('storage_drive_accounts')
+      .select('account_email, workspace_id')
+      .eq('id', accountId)
+      .maybeSingle();
+
+    if (!acctRow) {
+      return NextResponse.json({ success: false, error: 'Drive account not found' }, { status: 404 });
+    }
+
+    if (!isSuperAdmin && acctRow.workspace_id && acctRow.workspace_id !== userId) {
+      const { data: membership } = await supabaseAdmin
+        .from('workspace_members')
+        .select('workspace_id')
+        .eq('workspace_id', acctRow.workspace_id)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (!membership) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
     }
 
     const apiKey = getGoogleApiKey();
@@ -46,12 +74,6 @@ export async function GET(req: NextRequest) {
         { status: 401 }
       );
     }
-
-    const { data: acctRow } = await supabaseAdmin
-      .from('storage_drive_accounts')
-      .select('account_email')
-      .eq('id', accountId)
-      .maybeSingle();
 
     return NextResponse.json({
       success: true,

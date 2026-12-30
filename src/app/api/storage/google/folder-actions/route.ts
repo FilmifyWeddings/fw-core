@@ -1,15 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { supabaseAdmin } from '@/lib/supabase';
 import { resolveDriveAccessToken } from '@/lib/gallery/googleDriveGallery';
+import { resolveRequestUser } from '@/lib/auth/admin-guard';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
+    const { userId, isSuperAdmin } = await resolveRequestUser(req);
+    if (!userId || userId === 'demo_user') {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { action, account_id, parent_id, folder_name, file_name, mime_type, file_size } = body || {};
 
     if (!account_id) {
       return NextResponse.json({ success: false, error: 'account_id is required' }, { status: 400 });
+    }
+
+    const { data: acctRow } = await supabaseAdmin
+      .from('storage_drive_accounts')
+      .select('workspace_id')
+      .eq('id', account_id)
+      .maybeSingle();
+
+    if (!acctRow) {
+      return NextResponse.json({ success: false, error: 'Drive account not found' }, { status: 404 });
+    }
+
+    if (!isSuperAdmin && acctRow.workspace_id && acctRow.workspace_id !== userId) {
+      const { data: membership } = await supabaseAdmin
+        .from('workspace_members')
+        .select('workspace_id')
+        .eq('workspace_id', acctRow.workspace_id)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (!membership) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
     }
 
     const accessToken = await resolveDriveAccessToken(account_id);

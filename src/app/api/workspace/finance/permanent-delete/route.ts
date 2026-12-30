@@ -30,62 +30,56 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
     if (profile?.id) workspaceId = profile.id;
 
-    // 2. Delete from client_finance_records
+    // 2. Delete from client_finance_records (scoped strictly to workspaceId unless super admin)
+    const scope = (q: any, col = 'workspace_id') =>
+      isSuperAdmin ? q : q.or(`user_id.eq.${workspaceId},${col}.eq.${workspaceId}`);
+
     if (recordId) {
-      await supabaseAdmin
-        .from('client_finance_records')
-        .delete()
-        .eq('id', recordId);
+      await scope(
+        supabaseAdmin.from('client_finance_records').delete().eq('id', recordId)
+      );
     }
     if (clientId) {
-      await supabaseAdmin
-        .from('client_finance_records')
-        .delete()
-        .eq('client_id', clientId);
+      await scope(
+        supabaseAdmin.from('client_finance_records').delete().eq('client_id', clientId)
+      );
     }
     if (leadId) {
-      await supabaseAdmin
-        .from('client_finance_records')
-        .delete()
-        .eq('client_id', leadId);
+      await scope(
+        supabaseAdmin.from('client_finance_records').delete().eq('client_id', leadId)
+      );
     }
 
     // 3. Delete from workspace_clients
     if (clientId) {
-      await supabaseAdmin
-        .from('workspace_clients')
-        .delete()
-        .eq('id', clientId);
+      await scope(
+        supabaseAdmin.from('workspace_clients').delete().eq('id', clientId)
+      );
     }
     if (leadId) {
-      await supabaseAdmin
-        .from('workspace_clients')
-        .delete()
-        .eq('lead_id', leadId);
+      await scope(
+        supabaseAdmin.from('workspace_clients').delete().eq('lead_id', leadId)
+      );
     }
 
     // 4. Delete finance audit logs
     if (clientId) {
-      await supabaseAdmin
-        .from('finance_audit_logs')
-        .delete()
-        .eq('client_id', clientId);
+      await scope(
+        supabaseAdmin.from('finance_audit_logs').delete().eq('client_id', clientId)
+      );
     }
 
     // 5. Delete post production projects linked to this client
     if (clientId) {
-      await supabaseAdmin
-        .from('post_production_projects')
-        .delete()
-        .eq('client_id', clientId);
+      await scope(
+        supabaseAdmin.from('post_production_projects').delete().eq('client_id', clientId)
+      );
     }
 
     // 6. Delete quotation documents if any
     if (clientId) {
-      await supabaseAdmin
-        .from('quotation_documents')
-        .delete()
-        .eq('lead_id', clientId);
+      const q = supabaseAdmin.from('quotation_documents').delete().eq('lead_id', clientId);
+      await (isSuperAdmin ? q : q.eq('workspace_id', workspaceId));
     }
     if (leadId) {
       await supabaseAdmin

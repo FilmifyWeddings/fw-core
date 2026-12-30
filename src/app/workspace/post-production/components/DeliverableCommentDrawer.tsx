@@ -237,6 +237,7 @@ export default function DeliverableCommentDrawer({
       if (reminderAt) {
         try {
           await supabase.from('post_production_reminders').insert([{
+            workspace_id: workspaceId || undefined,
             deliverable_id: deliverable.id,
             project_id: deliverable.project_id || undefined,
             recipient_id: deliverable.assigned_member_id || undefined,

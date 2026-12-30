@@ -27,6 +27,14 @@ interface LeadInsiderDrawerProps {
   commentsOnlyMode?: boolean;
   initialQuotations?: any[];
   onQuotationChange?: (leadId: string, updatedVersions: any[]) => void;
+  isReadOnly?: boolean;
+  waStatuses?: Record<string, any>;
+  quickActionsConfig?: Record<string, any>;
+  onOpenWelcomeTimeline?: (lead: Lead) => void;
+  onOpenFollowupTimeline?: (lead: Lead) => void;
+  onOpenQuotationModal?: (lead: Lead) => void;
+  onOpenGoogleSync?: (lead: Lead) => void;
+  onOpenGroupModal?: (lead: Lead, mode?: 'welcome' | 'followup' | 'view' | null) => void;
 }
 
 const MOCK_TEAM_MEMBERS = [
@@ -171,7 +179,15 @@ export function LeadInsiderDrawer({
   userEmail,
   commentsOnlyMode = false,
   initialQuotations = [],
-  onQuotationChange
+  onQuotationChange,
+  isReadOnly = false,
+  waStatuses = {},
+  quickActionsConfig = {},
+  onOpenWelcomeTimeline,
+  onOpenFollowupTimeline,
+  onOpenQuotationModal,
+  onOpenGoogleSync,
+  onOpenGroupModal,
 }: LeadInsiderDrawerProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'comments_timeline' | 'quotes' | 'actions' | 'activity_log'>('overview');
   const [isMounted, setIsMounted] = useState(false);

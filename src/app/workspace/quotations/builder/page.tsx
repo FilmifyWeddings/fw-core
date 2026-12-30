@@ -2722,9 +2722,9 @@ function StudioCoreAiryBuilderContent() {
 
     try {
       await downloadServerChromiumPdf({
-        templateId: (templateId || routeId) as string,
-        quotationId: (templateId || routeId) as string,
-        filename: `${data.designName || data.title || 'Quotation'}.pdf`,
+        templateId: routeId as string,
+        quotationId: routeId as string,
+        filename: `${data.designName || 'Quotation'}.pdf`,
         content_json: data
       });
       setExportProgress(100);
