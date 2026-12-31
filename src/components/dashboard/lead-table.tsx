@@ -29,6 +29,7 @@ import { BulkGroupEnrollModal } from './BulkGroupEnrollModal';
 import { GoogleContactSyncModal } from './GoogleContactSyncModal';
 import { AssignLeadGroupModal } from './AssignLeadGroupModal';
 import { pruneDocumentForListCache, safeLocalStorageSet } from '@/lib/storage-safety';
+import { fetchWorkspaceEventTypes, DEFAULT_EVENT_TYPES } from '@/lib/workspace-settings';
 
 const MotionDiv = motionImport.div;
 const MotionTr = 'tr' as any;
@@ -108,26 +109,45 @@ const PERMANENTLY_BLOCKED_KEYS = new Set(BLACKLIST);
 
 function PremiumTooltip({ content, children }: { content: string; children: React.ReactNode }) {
   const [hovered, setHovered] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
+
+  const handleEnter = () => {
+    const rect = triggerRef.current?.getBoundingClientRect();
+    if (rect) {
+      setCoords({
+        top: rect.top - 8,
+        left: rect.left + rect.width / 2,
+      });
+    }
+    setHovered(true);
+  };
+
   return (
     <div 
+      ref={triggerRef}
       className="relative inline-flex shrink-0"
-      onMouseEnter={() => setHovered(true)}
+      onMouseEnter={handleEnter}
       onMouseLeave={() => setHovered(false)}
     >
       {children}
-      <AnimatePresenceComponent>
-        {hovered && (
-          <MotionDiv
-            initial={{ opacity: 0, y: 4, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-            className="absolute z-50 px-2.5 py-1.5 text-[10px] font-medium text-white dark:text-[#121110] bg-[#1C1A18] dark:bg-[#FAF8F5] border border-[#2C2926] dark:border-[#E8E5DF] rounded-lg shadow-lg whitespace-nowrap bottom-full left-1/2 -translate-x-1/2 mb-2 pointer-events-none"
+      {typeof document !== 'undefined' &&
+        hovered &&
+        coords &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              transform: 'translate(-50%, -100%)',
+            }}
+            className="z-[999999] px-2.5 py-1.5 text-[10px] font-medium text-white dark:text-[#121110] bg-[#1C1A18] dark:bg-[#FAF8F5] border border-[#2C2926] dark:border-[#E8E5DF] rounded-lg shadow-xl whitespace-nowrap pointer-events-none"
           >
             {content}
-          </MotionDiv>
+          </div>,
+          document.body
         )}
-      </AnimatePresenceComponent>
     </div>
   );
 }
@@ -930,6 +950,9 @@ export function LeadTable({
       fetchQuotationSummaries(true);
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleTabRevisit();
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener('quotation_finalized', handleQuotationFinalized);
       window.addEventListener('quotation_created', handleQuotationCreated);
@@ -937,9 +960,7 @@ export function LeadTable({
       window.addEventListener('wg_quotations_updated', handleQuotationCreated);
       window.addEventListener('focus', handleTabRevisit);
       window.addEventListener('pageshow', handleTabRevisit);
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') handleTabRevisit();
-      });
+      document.addEventListener('visibilitychange', handleVisibilityChange);
     }
     return () => {
       isCancelled = true;
@@ -953,6 +974,7 @@ export function LeadTable({
         window.removeEventListener('wg_quotations_updated', handleQuotationCreated);
         window.removeEventListener('focus', handleTabRevisit);
         window.removeEventListener('pageshow', handleTabRevisit);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
       }
     };
   }, [searchParams]);
@@ -1765,6 +1787,41 @@ export function LeadTable({
   const [manualLeadStatus, setManualLeadStatus] = useState<LeadStatus>('new');
   const [manualLeadOwner, setManualLeadOwner] = useState('Unassigned');
   const [manualEventType, setManualEventType] = useState('Wedding Photography');
+  const [settingsEventTypes, setSettingsEventTypes] = useState<{ id: string; name: string; color?: string }[]>(() => {
+    return (DEFAULT_EVENT_TYPES || []).map((e: any, i: number) => ({
+      id: e.id || `evt_${i}`,
+      name: e.name || String(e),
+      color: e.color || '#D4AF37',
+    }));
+  });
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const wsId = typeof window !== 'undefined'
+          ? (localStorage.getItem('sc_active_workspace_id') || localStorage.getItem('impersonated_tenant_id') || '')
+          : '';
+        let targetWs = wsId;
+        if (!targetWs) {
+          const { data: { session } } = await supabase.auth.getSession();
+          targetWs = session?.user?.id || '';
+        }
+        if (!targetWs) return;
+        const rows = await fetchWorkspaceEventTypes(targetWs);
+        if (active && Array.isArray(rows) && rows.length > 0) {
+          setSettingsEventTypes(
+            rows.map((r: any, i: number) => ({
+              id: r.id || `evt_${i}`,
+              name: r.name || String(r),
+              color: r.color || '#D4AF37',
+            }))
+          );
+        }
+      } catch (_) {}
+    })();
+    return () => { active = false; };
+  }, []);
   const [manualEventDate, setManualEventDate] = useState('');
   const [manualLocation, setManualLocation] = useState('');
   const [manualVenue, setManualVenue] = useState('');
@@ -5392,23 +5449,31 @@ export function LeadTable({
                       <label className="text-[11px] text-slate-600 dark:text-zinc-300 font-bold block">
                         Lead Source
                       </label>
-                      <div className="relative flex items-center">
-                        <select
-                          value={manualLeadSource}
-                          onChange={(e) => setManualLeadSource(e.target.value)}
-                          className="w-full appearance-none bg-white dark:bg-[#121110] border border-[#E8E5DF] dark:border-[#2C2926] px-3.5 py-2.5 pr-8 rounded-xl text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-[#D4AF37] shadow-xs cursor-pointer"
-                        >
-                          {customSources.map((src, idx) => {
-                            const val = typeof src === 'object' && src !== null ? (src.name || src.value) : String(src);
-                            return (
-                              <option key={val + '_' + idx} value={val} className="bg-white dark:bg-[#1C1A18] text-slate-900 dark:text-white">
-                                {val}
-                              </option>
-                            );
-                          })}
-                        </select>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-3" />
-                      </div>
+                      <CRMDropdown
+                        value={manualLeadSource}
+                        placeholder="Select source"
+                        customAddTitle="Add Lead Source"
+                        options={customSources.map((src) => {
+                          const isObj = typeof src === 'object' && src !== null;
+                          const val = isObj ? (src.name || src.value) : String(src);
+                          const col = isObj ? (src.color || '#3b82f6') : '#3b82f6';
+                          return { value: val, label: val, color: col };
+                        })}
+                        onChange={(val) => setManualLeadSource(val)}
+                        onAddCustomOption={(name, color) => {
+                          const trimmedName = (name || '').trim();
+                          if (!trimmedName) return;
+                          const newObj = { id: 'src_' + Date.now(), name: trimmedName, color: color || '#3b82f6' };
+                          const updated = [newObj, ...customSources];
+                          setCustomSources(updated as any);
+                          try { localStorage.setItem('leads_workspace_sources', JSON.stringify(updated)); } catch (_) {}
+                          if (onPreferencesChange) {
+                            onPreferencesChange({ sources: updated });
+                          }
+                          setManualLeadSource(trimmedName);
+                        }}
+                        className="w-full"
+                      />
                     </div>
 
                     {/* Status */}
@@ -5416,18 +5481,38 @@ export function LeadTable({
                       <label className="text-[11px] text-slate-600 dark:text-zinc-300 font-bold block">
                         Status / Stage
                       </label>
-                      <div className="relative flex items-center">
-                        <select
-                          value={manualLeadStatus}
-                          onChange={(e) => setManualLeadStatus(e.target.value as LeadStatus)}
-                          className="w-full appearance-none bg-white dark:bg-[#121110] border border-[#E8E5DF] dark:border-[#2C2926] px-3.5 py-2.5 pr-8 rounded-xl text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-[#D4AF37] shadow-xs cursor-pointer"
-                        >
-                          {stagesState.map(s => (
-                            <option key={s.id} value={s.id} className="bg-white dark:bg-[#1C1A18] text-slate-900 dark:text-white">{s.name}</option>
-                          ))}
-                        </select>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-3" />
-                      </div>
+                      <CRMDropdown
+                        value={manualLeadStatus}
+                        placeholder="Select status"
+                        customAddTitle="Add Status"
+                        options={stagesState.map((s) => ({
+                          value: s.id,
+                          label: s.name,
+                          color: s.color || '#0866FF',
+                          isCustom: s.is_custom,
+                          created_at: s.created_at,
+                        }))}
+                        onChange={(val) => setManualLeadStatus(val as LeadStatus)}
+                        onAddCustomOption={(name, color) => {
+                          const trimmedName = (name || '').trim();
+                          if (!trimmedName) return;
+                          const newStageObj = {
+                            id: trimmedName.toLowerCase().replace(/[^a-z0-9]/g, '_'),
+                            name: trimmedName,
+                            color: color || '#0866FF',
+                            is_custom: true,
+                            created_at: new Date().toISOString(),
+                            position: stagesState.length,
+                          };
+                          const updated = [newStageObj, ...stagesState];
+                          setStagesState(updated);
+                          if (onPreferencesChange) {
+                            onPreferencesChange({ stages: updated });
+                          }
+                          setManualLeadStatus(newStageObj.id as LeadStatus);
+                        }}
+                        className="w-full"
+                      />
                     </div>
 
                     {/* Assign Lead */}
@@ -5451,33 +5536,44 @@ export function LeadTable({
                   </span>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {/* Event Type */}
+                    {/* Event Type (3D Colored Dropdown synced with Settings) */}
                     <div className="space-y-1">
                       <label className="text-[11px] text-slate-600 dark:text-zinc-300 font-bold block">
                         Event Type
                       </label>
-                      <div className="relative flex items-center">
-                        <select
-                          value={manualEventType}
-                          onChange={(e) => setManualEventType(e.target.value)}
-                          className="w-full appearance-none bg-white dark:bg-[#121110] border border-[#E8E5DF] dark:border-[#2C2926] px-3.5 py-2.5 pr-8 rounded-xl text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:border-[#D4AF37] shadow-xs cursor-pointer"
-                        >
-                          <option value="Wedding Photography">Wedding Photography</option>
-                          <option value="Pre-Wedding Shoot">Pre-Wedding Shoot</option>
-                          <option value="Engagement & Sangeet">Engagement & Sangeet</option>
-                          <option value="Destination Wedding">Destination Wedding</option>
-                          <option value="Birthday / Anniversary">Birthday / Anniversary</option>
-                          <option value="Commercial Shoot">Commercial Shoot</option>
-                          <option value="Other Event">Other Event</option>
-                        </select>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-3" />
-                      </div>
+                      <CRMDropdown
+                        value={manualEventType}
+                        placeholder="Select event type"
+                        customAddTitle="Add Event Type"
+                        options={settingsEventTypes.map((evt, i) => ({
+                          value: evt.name,
+                          label: evt.name,
+                          color: evt.color || ['#D4AF37', '#EC4899', '#8B5CF6', '#0EA5E9', '#10B981', '#F97316'][i % 6],
+                        }))}
+                        onChange={(val) => setManualEventType(val)}
+                        onAddCustomOption={(name, color) => {
+                          const trimmedName = (name || '').trim();
+                          if (!trimmedName) return;
+                          const next = [
+                            { id: 'evt_' + Date.now(), name: trimmedName, color: color || '#D4AF37' },
+                            ...settingsEventTypes,
+                          ];
+                          setSettingsEventTypes(next);
+                          setManualEventType(trimmedName);
+                        }}
+                        className="w-full"
+                      />
                     </div>
 
-                    {/* Event Date */}
+                    {/* Event Date (DD-MM-YYYY) */}
                     <div className="space-y-1">
-                      <label className="text-[11px] text-slate-600 dark:text-zinc-300 font-bold block">
-                        Event Date
+                      <label className="text-[11px] text-slate-600 dark:text-zinc-300 font-bold flex items-center justify-between">
+                        <span>Event Date</span>
+                        {manualEventDate && /^\d{4}-\d{2}-\d{2}/.test(manualEventDate) && (
+                          <span className="text-[10px] font-mono font-bold text-amber-700 dark:text-amber-400">
+                            {manualEventDate.split('T')[0].split('-').reverse().join('-')}
+                          </span>
+                        )}
                       </label>
                       <input 
                         type="date" 
@@ -5954,9 +6050,7 @@ export function LeadTable({
 
                         await supabase.from('leads').delete().eq('id', targetLeadId);
                         try { await supabase.from('client_leads').delete().eq('id', targetLeadId); } catch {}
-                        
-                        alert('Lead deleted and queued messages purged successfully.');
-                        window.location.reload();
+                        setSelectedLeadIds(prev => prev.filter(id => id !== targetLeadId));
                       } catch (err: any) {
                         alert('Error deleting lead: ' + err.message);
                       }
@@ -6009,18 +6103,20 @@ export function LeadTable({
               <Phone className="w-4 h-4 text-blue-500 shrink-0" />
               <span>Device Dialer Call</span>
             </a>
-            <button 
-              type="button"
-              onClick={() => {
-                const targetLead = phoneActionMenu.lead;
-                setPhoneActionMenu(null);
-                handleWhatsappWelcomeDispatch(targetLead);
-              }}
+            <a
+              href={(() => {
+                const digits = String(phoneActionMenu.lead.phone || '').replace(/\D/g, '');
+                const waDigits = digits.length === 10 ? `91${digits}` : digits;
+                return `https://wa.me/${waDigits}`;
+              })()}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setPhoneActionMenu(null)}
               className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-[#FAF8F5] dark:hover:bg-[#2C2926] rounded-xl text-xs font-bold text-zinc-700 dark:text-zinc-350 hover:text-[#1A1A1A] dark:hover:text-white transition-colors cursor-pointer"
             >
-              <Send className="w-4 h-4 text-green-500 shrink-0" />
-              <span>Baileys WA Welcome</span>
-            </button>
+              <RealWhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>WhatsApp</span>
+            </a>
           </div>
         </>,
         document.body

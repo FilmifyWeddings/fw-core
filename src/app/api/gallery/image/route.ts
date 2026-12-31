@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { galleryB2Client, B2_GALLERY_BUCKET_NAME, getGalleryPresignedDownloadUrl } from '@/lib/storage/galleryB2Client';
 import { fetchGDriveImageBuffer, isGDriveKey, parseGDriveKey } from '@/lib/gallery/googleDriveGallery';
+import { getGalleryWatermarkConfig, applyWatermarkToBuffer } from '@/lib/gallery/applyWatermark';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,10 +110,19 @@ export async function GET(req: NextRequest) {
       if (driveEtag) headers.set('ETag', driveEtag);
 
       if (isDownload) {
+        const galleryIdParam = searchParams.get('gallery_id');
+        if (galleryIdParam) {
+          const wmCfg = await getGalleryWatermarkConfig(galleryIdParam);
+          if (wmCfg?.watermarkEnabled) {
+            outBuffer = await applyWatermarkToBuffer(outBuffer, wmCfg);
+            outContentType = 'image/jpeg';
+          }
+        }
         let dlName = searchParams.get('name') || parsedDrive?.filename || 'photo.jpg';
         if (shouldConvertToJpg && !/\.jpe?g$/i.test(dlName)) {
           dlName = dlName.replace(/\.[a-z0-9]+$/i, '') + '.jpg';
         }
+        headers.set('Content-Length', String(outBuffer.length));
         headers.set('Content-Disposition', `attachment; filename="${dlName.replace(/["\r\n]/g, '').trim()}"`);
       } else {
         headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
@@ -292,6 +302,29 @@ export async function GET(req: NextRequest) {
     }
 
     if (isDownload) {
+      const galleryIdParam = searchParams.get('gallery_id');
+      if (galleryIdParam) {
+        const wmCfg = await getGalleryWatermarkConfig(galleryIdParam);
+        if (wmCfg?.watermarkEnabled) {
+          let buf: Buffer;
+          if (responseBody instanceof Buffer) {
+            buf = responseBody;
+          } else {
+            const chunks: Uint8Array[] = [];
+            const reader = (responseBody as ReadableStream).getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value) chunks.push(value);
+            }
+            buf = Buffer.concat(chunks);
+          }
+          responseBody = await applyWatermarkToBuffer(buf, wmCfg);
+          contentType = 'image/jpeg';
+          headers.set('Content-Type', contentType);
+          headers.set('Content-Length', String(responseBody.length));
+        }
+      }
       let downloadFilename = searchParams.get('name') || cleanKey.split('/').pop() || 'photo.jpg';
       if (shouldConvertToJpg) {
         downloadFilename = downloadFilename.replace(/\.webp$/i, '.jpg');

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import * as XLSX from 'xlsx';
+import WatermarkSettingsPanel, { WatermarkPosition } from '@/components/gallery/WatermarkSettingsPanel';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -477,8 +478,12 @@ function AlbumStudioContent() {
   const [designTheme, setDesignTheme] = useState<'cream' | 'gold' | 'emerald' | 'midnight'>('cream');
   const [designCoverLayout, setDesignCoverLayout] = useState<'hero' | 'split' | 'minimal'>('hero');
   const [watermarkEnabled, setWatermarkEnabled] = useState(false);
+  const [watermarkType, setWatermarkType] = useState<'text' | 'image'>('text');
   const [watermarkText, setWatermarkText] = useState('');
-  const [watermarkOpacity, setWatermarkOpacity] = useState(40);
+  const [watermarkImageUrl, setWatermarkImageUrl] = useState('');
+  const [watermarkPosition, setWatermarkPosition] = useState<WatermarkPosition>('bottom-right');
+  const [watermarkSize, setWatermarkSize] = useState(24);
+  const [watermarkOpacity, setWatermarkOpacity] = useState(55);
   const [designSaved, setDesignSaved] = useState(false);
 
   // Settings Tab State
@@ -647,7 +652,11 @@ function AlbumStudioContent() {
         if (gal.raw_payload.design.theme) setDesignTheme(gal.raw_payload.design.theme);
         if (gal.raw_payload.design.layout) setDesignCoverLayout(gal.raw_payload.design.layout);
         if (gal.raw_payload.design.watermarkEnabled !== undefined) setWatermarkEnabled(gal.raw_payload.design.watermarkEnabled);
+        if (gal.raw_payload.design.watermarkType) setWatermarkType(gal.raw_payload.design.watermarkType);
         if (gal.raw_payload.design.watermarkText) setWatermarkText(gal.raw_payload.design.watermarkText);
+        if (gal.raw_payload.design.watermarkImageUrl) setWatermarkImageUrl(gal.raw_payload.design.watermarkImageUrl);
+        if (gal.raw_payload.design.watermarkPosition) setWatermarkPosition(gal.raw_payload.design.watermarkPosition);
+        if (gal.raw_payload.design.watermarkSize) setWatermarkSize(Number(gal.raw_payload.design.watermarkSize) || 24);
         if (gal.raw_payload.design.watermarkOpacity) setWatermarkOpacity(gal.raw_payload.design.watermarkOpacity);
       }
 
@@ -1211,6 +1220,21 @@ function AlbumStudioContent() {
         pin_code: pinCodeInput.trim() || null,
         allow_downloads: allowDownloadsState,
         is_face_ai_enabled: isFaceAiEnabledState,
+        raw_payload: {
+          ...(gallery.raw_payload || {}),
+          design: {
+            ...((gallery.raw_payload || {}).design || {}),
+            theme: designTheme,
+            layout: designCoverLayout,
+            watermarkEnabled,
+            watermarkType,
+            watermarkText,
+            watermarkImageUrl,
+            watermarkPosition,
+            watermarkSize,
+            watermarkOpacity,
+          },
+        },
       };
 
       const res = await fetch('/api/gallery/events', {
@@ -1241,7 +1265,11 @@ function AlbumStudioContent() {
         theme: designTheme,
         layout: designCoverLayout,
         watermarkEnabled,
+        watermarkType,
         watermarkText,
+        watermarkImageUrl,
+        watermarkPosition,
+        watermarkSize,
         watermarkOpacity,
       };
 
@@ -3913,6 +3941,36 @@ function AlbumStudioContent() {
                       }`} />
                     </button>
                   </div>
+
+                  {/* Per-Event Image Watermark (Text or PNG, 9-Dot Position, Size, Opacity, Live Preview) */}
+                  <WatermarkSettingsPanel
+                    value={{
+                      enabled: watermarkEnabled,
+                      type: watermarkType,
+                      text: watermarkText,
+                      imageUrl: watermarkImageUrl,
+                      position: watermarkPosition,
+                      size: watermarkSize,
+                      opacity: watermarkOpacity,
+                    }}
+                    onChange={(next) => {
+                      setWatermarkEnabled(next.enabled);
+                      setWatermarkType(next.type);
+                      setWatermarkText(next.text);
+                      setWatermarkImageUrl(next.imageUrl);
+                      setWatermarkPosition(next.position);
+                      setWatermarkSize(next.size);
+                      setWatermarkOpacity(next.opacity);
+                    }}
+                    previewImageUrl={
+                      (gallery as any).cover_image_url ||
+                      (gallery as any).cover_url ||
+                      photos[0]?.preview_url ||
+                      photos[0]?.thumbnail_url ||
+                      null
+                    }
+                    studioName={(gallery as any).studio_name || 'Filmify Weddings'}
+                  />
 
                   {/* Face AI Toggle */}
                   <div className="flex items-center justify-between p-4 rounded-2xl bg-[#FAF9F5] border border-[#E7E2D8]">

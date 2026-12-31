@@ -33,8 +33,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // 🔒 Enforce Backend RBAC for Workspace Partners & Freelancers
     const leadWs = existingLead.workspace_id || existingLead.tenant_id;
     const authResult = await verifyMetaAuth(req, leadWs);
+    if (!authResult.authorized) {
+      return authResult.errorResponse!;
+    }
 
-    if (authResult.authorized && leadWs && authResult.userId !== leadWs) {
+    if (leadWs && authResult.userId !== leadWs) {
       const { data: member } = await supabaseAdmin
         .from('workspace_members')
         .select('id, name, email')
@@ -71,9 +74,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
         const isAssigned = (
           (member?.id && assignedId === member.id) ||
-          (authResult.userId && (assignedId === authResult.userId || owner === authResult.userId)) ||
-          (uName && (owner.includes(uName) || uName.includes(owner) || rawOwner.includes(uName))) ||
-          (uEmail && (owner === uEmail || rawOwner === uEmail))
+          (authResult.userId && (assignedId === authResult.userId || (owner && owner === authResult.userId))) ||
+          (uName && ((owner && owner === uName) || (rawOwner && rawOwner === uName))) ||
+          (uEmail && ((owner && owner === uEmail) || (rawOwner && rawOwner === uEmail)))
         );
 
         if (!isAssigned) {
@@ -114,21 +117,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       mergedRaw.phone_number = body.phone;
     }
 
-    const payload: any = { 
-      ...body, 
+    // Whitelist allowed updatable columns to prevent mass assignment (e.g. overwriting workspace_id/tenant_id/id)
+    const ALLOWED_UPDATE_FIELDS = new Set([
+      'name', 'full_name', 'phone', 'phone_number', 'email', 'source',
+      'status', 'stage_id', 'score', 'score_reason', 'budget', 'location',
+      'city', 'venue', 'event_type', 'event_date', 'custom_color',
+      'comments', 'followup_timeline', 'whatsapp_group_id', 'wa_welcome_sent',
+      'google_synced', 'wgl_dispatched', 'assigned_to', 'assigned_to_id',
+      'assigned_member_id', 'lead_owner', 'owner', 'is_archived',
+      'final_quotation_id', 'client_id', 'notes', 'address', 'company'
+    ]);
+    const payload: any = {
       raw_payload: mergedRaw,
-      updated_at: new Date().toISOString() 
+      updated_at: new Date().toISOString()
     };
-
-    // Strip client-side transient fields
-    delete payload.stage;
-    delete payload.stage_name;
-    delete payload.client_name;
-    delete payload.actor_name;
-    delete payload.previous_status;
-    delete payload.previous_source;
-    delete payload.previous_budget;
-    delete payload.previous_stage_id;
+    for (const [k, v] of Object.entries(body || {})) {
+      if (ALLOWED_UPDATE_FIELDS.has(k)) {
+        payload[k] = v;
+      }
+    }
 
     // Resolve stage name and sanitize stage_id if provided
     let resolvedStageName = body.status || null;

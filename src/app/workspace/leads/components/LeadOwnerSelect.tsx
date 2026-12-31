@@ -302,6 +302,22 @@ export default function LeadOwnerSelect({
     }
 
     // Merge fetched members from fw_team_members
+    const freelancerNames = new Set<string>();
+    const markIfFreelancer = (m: any) => {
+      if (!m?.name) return;
+      const pt = String(m.primary_type || '').toUpperCase().trim();
+      const typesArr = Array.isArray(m.member_types)
+        ? m.member_types.map((t: any) => String(t).toUpperCase().trim())
+        : [];
+      if (pt === 'FREELANCER' || typesArr.includes('FREELANCER')) {
+        freelancerNames.add(String(m.name).toLowerCase().trim());
+      }
+    };
+    if (Array.isArray(propTeamMembers)) {
+      propTeamMembers.forEach((m: any) => markIfFreelancer(m));
+    }
+    fetchedMembers.forEach(fm => markIfFreelancer(fm));
+
     fetchedMembers.forEach(fm => {
       const key = fm.name.toLowerCase();
       if (!memberMap.has(key)) {
@@ -311,12 +327,29 @@ export default function LeadOwnerSelect({
         if (fm.is_sales_person) existing.is_sales_person = true;
         if (fm.primary_role && !existing.primary_role) existing.primary_role = fm.primary_role;
         if (fm.avatar_url && !existing.avatar_url) existing.avatar_url = fm.avatar_url;
-        if (fm.primary_type) existing.primary_type = fm.primary_type;
-        if (fm.member_types) existing.member_types = fm.member_types;
+        // Never overwrite an explicit FREELANCER classification with a stale IN_HOUSE duplicate row
+        if (!freelancerNames.has(key.trim())) {
+          if (fm.primary_type) existing.primary_type = fm.primary_type;
+          if (fm.member_types) existing.member_types = fm.member_types;
+        } else {
+          existing.primary_type = 'FREELANCER';
+          existing.member_types = ['FREELANCER'];
+        }
       }
     });
 
-    return Array.from(memberMap.values()).filter(m => m.name.toLowerCase() !== 'unassigned');
+    // Enforce freelancer classification on single-row prop entries too
+    memberMap.forEach((val, key) => {
+      if (freelancerNames.has(key.trim())) {
+        val.primary_type = 'FREELANCER';
+        val.member_types = ['FREELANCER'];
+      }
+    });
+
+    return Array.from(memberMap.values()).filter(m => {
+      const n = m.name.toLowerCase().trim();
+      return n !== 'unassigned' && n !== 'not fixed' && !n.startsWith('not fixed');
+    });
   }, [propTeamMembers, fetchedMembers]);
 
   // Current active value normalized
@@ -339,10 +372,33 @@ export default function LeadOwnerSelect({
       }
     });
 
-    // 2. In-House Team (who aren't already sales)
+    // 2. In-House Team — strictly ONLY members with an explicit In-House tag (who aren't already sales)
+    const hasExplicitInHouseTag = (m: any): boolean => {
+      if (!m) return false;
+      const pt = String(m.primary_type || '').toUpperCase().trim().replace(/[-\s]+/g, '_');
+      const typesArr = Array.isArray(m.member_types)
+        ? m.member_types.map((t: any) => String(t).toUpperCase().trim().replace(/[-\s]+/g, '_'))
+        : [];
+      if (pt === 'FREELANCER' || pt === 'VENDOR' || pt === 'PARTNER' || pt === 'LAB' || pt === 'EXT_VENDOR') {
+        return false;
+      }
+      if (typesArr.includes('FREELANCER') && !typesArr.includes('IN_HOUSE') && !typesArr.includes('INHOUSE')) {
+        return false;
+      }
+      return (
+        pt === 'IN_HOUSE' ||
+        pt === 'INHOUSE' ||
+        typesArr.includes('IN_HOUSE') ||
+        typesArr.includes('INHOUSE') ||
+        m.is_inhouse === true ||
+        m.is_in_house === true ||
+        m.isInHouse === true
+      );
+    };
+
     consolidatedMembers.forEach(m => {
       const id = m.id || m.name;
-      if (!seenIds.has(id) && isInHouseMember(m)) {
+      if (!seenIds.has(id) && hasExplicitInHouseTag(m)) {
         inHouse.push(m);
         seenIds.add(id);
       }

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getMediaUrl } from '@/lib/r2-storage';
 import { getThemeFromKey } from '@/lib/quotation-theme';
@@ -50,7 +51,7 @@ function cleanCoupleName(name?: string | null): string {
   return trimmed;
 }
 
-export async function resolvePublicQuotation(token: string): Promise<PublicQuotationMeta | null> {
+export const resolvePublicQuotation = cache(async (token: string): Promise<PublicQuotationMeta | null> => {
   if (!token) return null;
 
   try {
@@ -278,4 +279,4 @@ export async function resolvePublicQuotation(token: string): Promise<PublicQuota
     console.error('[resolvePublicQuotation error]:', err);
     return null;
   }
-}
+});

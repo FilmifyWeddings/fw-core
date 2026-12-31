@@ -617,18 +617,20 @@ export function LeadDrawerQuotationsTab({
   const handleDownloadPdf = async (q: QuotationVersionItem) => {
     if (downloadingId) return;
     setDownloadingId(q.template_id);
+    const exactId = q.template_id || q.id;
     try {
       const fileName = `${lead.name || 'Client'}-Quotation-V${q.version}.pdf`;
       await downloadServerChromiumPdf({
         templateId: q.template_id,
-        quotationId: q.template_id,
+        quotationId: q.id || q.template_id,
         filename: fileName
       });
     } catch (err) {
       console.error('[Download PDF error]:', err);
-      // Fallback: direct browser binary download
+      // Fallback: direct browser binary download targeting exact quotation version
       try {
-        const res = await fetch(`/api/quotations/pdf?id=${q.template_id}&lead_id=${lead.id}`);
+        const tokenParam = q.public_token ? `&token=${encodeURIComponent(q.public_token)}` : '';
+        const res = await fetch(`/api/quotations/pdf?id=${encodeURIComponent(exactId)}&lead_id=${encodeURIComponent(lead.id)}${tokenParam}`);
         if (res.ok) {
           const blob = await res.blob();
           const url = window.URL.createObjectURL(blob);
@@ -679,7 +681,7 @@ export function LeadDrawerQuotationsTab({
           ) : (
             <Plus className="w-3.5 h-3.5" />
           )}
-          <span>{creating ? 'Creating...' : '+ New Version'}</span>
+          <span>{creating ? 'Creating...' : 'New Version'}</span>
         </button>
       </div>
 
@@ -793,10 +795,11 @@ export function LeadDrawerQuotationsTab({
                   <button
                     type="button"
                     onClick={() => handleBranchAndEdit(q)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs font-bold transition-colors cursor-pointer"
+                    disabled={creating}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <FileText className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Edit in Builder</span>
+                    {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-600" /> : <FileText className="w-3.5 h-3.5 text-amber-600" />}
+                    <span>{creating ? 'Opening...' : 'Edit in Builder'}</span>
                     <ArrowUpRight className="w-3 h-3 text-amber-500" />
                   </button>
 

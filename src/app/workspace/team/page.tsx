@@ -802,19 +802,15 @@ export default function WorkspaceTeamPage() {
 
     const todayIso = new Date().toISOString().split('T')[0];
     aggregateRecords.forEach((rec: any) => {
-      const targetDate = financeViewMode === 'paid_only'
-        ? (rec.payment_date || rec.date || '')
-        : (rec.date || '');
-      const matches = matchesSelectedPeriod(targetDate);
-      if (matches && rec.member_id) {
-        const agreed = Number(rec.agreed_amount) || 0;
-        const paid = Number(rec.paid_amount) || 0;
-        const bal = Math.max(0, agreed - paid);
-        if (financeViewMode === 'paid_only' && paid <= 0) return;
-        if (financeViewMode === 'overdue_past') {
-          const isOverdue = Boolean(rec.is_past_overdue || (rec.date && rec.date < todayIso && bal > 0));
-          if (!isOverdue) return;
-        }
+      if (!rec.member_id) return;
+      const agreed = Number(rec.agreed_amount) || 0;
+      const paid = Number(rec.paid_amount) || 0;
+      const bal = Math.max(0, agreed - paid);
+
+      if (financeViewMode === 'paid_only') {
+        if (paid <= 0) return;
+        const payDate = rec.payment_date || rec.date || '';
+        if (!matchesSelectedPeriod(payDate)) return;
         if (!statsMap[rec.member_id]) {
           statsMap[rec.member_id] = { total_agreed: 0, total_paid: 0, total_balance: 0, count: 0 };
         }
@@ -822,6 +818,40 @@ export default function WorkspaceTeamPage() {
         statsMap[rec.member_id].total_paid += paid;
         statsMap[rec.member_id].total_balance += bal;
         statsMap[rec.member_id].count += 1;
+        return;
+      }
+
+      // Agreed / Due match by event/shoot date
+      const matchesEventDate = matchesSelectedPeriod(rec.date || '');
+      // Paid ALWAYS matches by actual payment_date (falls back to event date only if payment_date missing)
+      const matchesPaidDate = paid > 0 && matchesSelectedPeriod(rec.payment_date || rec.date || '');
+
+      if (financeViewMode === 'overdue_past') {
+        const isOverdue = Boolean(rec.is_past_overdue || (rec.date && rec.date < todayIso && bal > 0));
+        if (!isOverdue || !matchesEventDate) return;
+        if (!statsMap[rec.member_id]) {
+          statsMap[rec.member_id] = { total_agreed: 0, total_paid: 0, total_balance: 0, count: 0 };
+        }
+        statsMap[rec.member_id].total_agreed += agreed;
+        statsMap[rec.member_id].total_paid += paid;
+        statsMap[rec.member_id].total_balance += bal;
+        statsMap[rec.member_id].count += 1;
+        return;
+      }
+
+      if (matchesEventDate || matchesPaidDate) {
+        if (!statsMap[rec.member_id]) {
+          statsMap[rec.member_id] = { total_agreed: 0, total_paid: 0, total_balance: 0, count: 0 };
+        }
+        if (matchesEventDate) {
+          statsMap[rec.member_id].total_agreed += agreed;
+          statsMap[rec.member_id].total_balance += bal;
+          statsMap[rec.member_id].count += 1;
+        }
+        if (matchesPaidDate) {
+          statsMap[rec.member_id].total_paid += paid;
+          if (!matchesEventDate) statsMap[rec.member_id].count += 1;
+        }
       }
     });
 

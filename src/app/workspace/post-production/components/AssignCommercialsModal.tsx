@@ -281,7 +281,7 @@ export default function AssignCommercialsModal({
                   <input
                     type="number"
                     min="0"
-                    step="100"
+                    step="1"
                     value={agreedAmount}
                     onChange={(e) => setAgreedAmount(e.target.value)}
                     placeholder="e.g. 5000"
@@ -296,7 +296,7 @@ export default function AssignCommercialsModal({
                   <input
                     type="number"
                     min="0"
-                    step="100"
+                    step="1"
                     value={paidAmount}
                     onChange={(e) => setPaidAmount(e.target.value)}
                     placeholder="0"

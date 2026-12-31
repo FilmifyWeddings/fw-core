@@ -364,7 +364,7 @@ export default function SettingsPage() {
   }, []);
 
   const [navSearch, setNavSearch] = useState('');
-  const [loading, setLoading] = useState(() => !memCachedHasLoadedSettings);
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [workspaceId, setWorkspaceId] = useState('');
@@ -578,7 +578,7 @@ export default function SettingsPage() {
   // Functions & Crew Roles States
   const [eventTypes, setEventTypes] = useState<WorkspaceEventType[]>(() => memCachedEventTypes.length > 0 ? memCachedEventTypes : DEFAULT_EVENT_TYPES);
   const [crewRoles, setCrewRoles] = useState<WorkspaceCrewRole[]>(() => memCachedCrewRoles);
-  const [loadingCrewRoles, setLoadingCrewRoles] = useState<boolean>(() => !memCachedHasLoadedSettings);
+  const [loadingCrewRoles, setLoadingCrewRoles] = useState<boolean>(false);
   const [newEventName, setNewEventName] = useState('');
   const [newRoleName, setNewRoleName] = useState('');
   const [newRoleCode, setNewRoleCode] = useState('');
@@ -1165,9 +1165,11 @@ export default function SettingsPage() {
     } catch (_) {}
   };
 
-  // Load Settings from Supabase
+  // Load Settings from Supabase (non-blocking: UI renders instantly in 0ms)
   const loadWorkspaceSettings = useCallback(async () => {
-    setLoading(true);
+    if (!memCachedHasLoadedSettings) {
+      setLoading(false);
+    }
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
@@ -1921,8 +1923,8 @@ export default function SettingsPage() {
               </p>
             </div>
 
-            {/* Content Panel */}
-            {loading && !memCachedHasLoadedSettings ? (
+            {/* Content Panel — Instant 0ms render (syncs from Supabase in background) */}
+            {false ? (
               <div className="py-20 text-center text-zinc-500 space-y-3 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200/80 dark:border-zinc-800 shadow-xs">
                 <RefreshCw className="w-8 h-8 animate-spin mx-auto text-[#0F9D58]" />
                 <p className="text-sm font-semibold">Loading user settings from Supabase Database...</p>

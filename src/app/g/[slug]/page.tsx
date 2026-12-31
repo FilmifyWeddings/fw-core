@@ -43,6 +43,11 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { JustifiedGalleryLayout } from '@/components/gallery/JustifiedGalleryLayout';
+import StampFrame from '@/components/gallery/StampFrame';
+import EnvelopeHero from '@/components/gallery/EnvelopeHero';
+import RoyalCameoHero from '@/components/gallery/RoyalCameoHero';
+import PlayingCardHero from '@/components/gallery/PlayingCardHero';
+import CinemaRevealHero from '@/components/gallery/CinemaRevealHero';
 
 function InstagramIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
@@ -1876,7 +1881,7 @@ function GuestSlugGalleryContent() {
   return (
     <div
       style={{
-        backgroundColor: designPalette.canvasBg,
+        backgroundColor: designPalette.galleryBg || (isDarkCanvas ? '#121317' : '#FFFFFF'),
         color: designPalette.textColor,
         fontFamily: bodyFont,
       }}
@@ -1890,9 +1895,9 @@ function GuestSlugGalleryContent() {
       <header
         className="sticky top-0 z-40 shrink-0 transition-all backdrop-blur-xl backdrop-saturate-150 border-b shadow-2xs"
         style={{
-          backgroundColor: `${designPalette.canvasBg}E6`,
-          borderColor: `${designPalette.textColor}15`,
-          color: designPalette.textColor,
+          backgroundColor: `${designPalette.galleryBg || (isDarkCanvas ? '#121317' : '#FFFFFF')}F0`,
+          borderColor: `${isDarkCanvas && !designPalette.galleryBg ? '#F5F5F7' : '#18181B'}18`,
+          color: (designPalette.galleryBg ? (parseInt((designPalette.galleryBg || '#FFFFFF').replace('#', '').slice(0, 2), 16) * 0.299 + parseInt((designPalette.galleryBg || '#FFFFFF').replace('#', '').slice(2, 4), 16) * 0.587 + parseInt((designPalette.galleryBg || '#FFFFFF').replace('#', '').slice(4, 6), 16) * 0.114 > 155) : !isDarkCanvas) ? '#18181B' : '#F5F5F7',
         }}
       >
         <div className="w-full px-4 sm:px-8 py-3 flex items-center justify-between gap-4">
@@ -1972,6 +1977,13 @@ function GuestSlugGalleryContent() {
           'monochrome_portal',
           'vintage_scrapbook',
           'grand_maison',
+          'editorial_poster',
+          'postage_stamp',
+          'heirloom_stamp',
+          'envelope_keepsake',
+          'royal_cameo',
+          'lucky_card',
+          'cinema_reveal',
         ].includes(designPreset))) && (
           <div className={`relative w-full flex flex-col justify-between overflow-hidden ${isGuestPreRegistration ? 'h-full min-h-0 flex-1' : 'min-h-[85vh] sm:min-h-[92vh]'}`}>
             {/* Desktop Hero Image with Auto Cinematic Zoom & Exact Focal Position */}
@@ -2464,6 +2476,484 @@ function GuestSlugGalleryContent() {
           );
         })()}
 
+        {/* PRESET 9: EDITORIAL POSTER (Magazine Print Frame with Monogram, Giant Serif Title & Sharp Portrait) */}
+        {designPreset === 'editorial_poster' && (() => {
+          const bgColor = designPalette.canvasBg || '#F2EFE9';
+          const textColor = designPalette.textColor || '#18181B';
+          const parts = (gallery.title || '').split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+          const initA = (parts[0] || gallery.title || 'A').charAt(0).toUpperCase();
+          const initB = (parts[1] || gallery.title?.slice(1) || 'B').charAt(0).toUpperCase();
+
+          return (
+            <div
+              className={`relative w-full transition-colors duration-500 ${isGuestPreRegistration ? 'p-2 sm:p-4 h-full min-h-0 flex-1 flex' : 'p-3 sm:p-6 md:p-8'}`}
+              style={{ backgroundColor: `${textColor}14` }}
+            >
+              <div
+                className={`relative w-full max-w-6xl mx-auto flex flex-col justify-between items-center overflow-hidden ${isGuestPreRegistration ? 'flex-1 min-h-0 px-4 sm:px-8 py-4 sm:py-6' : 'min-h-[84vh] sm:min-h-[92vh] px-5 sm:px-10 md:px-14 py-6 sm:py-10'}`}
+                style={{ backgroundColor: bgColor, color: textColor }}
+              >
+                {/* Top 3-Column Editorial Metadata Row */}
+                <div className="w-full flex items-center justify-between gap-2 text-[9px] sm:text-[11px] font-mono uppercase tracking-[0.2em] opacity-75">
+                  <span className="truncate">Wedding Collection</span>
+                  <span
+                    className="relative inline-flex items-baseline justify-center opacity-100 select-none shrink-0"
+                    style={{ fontFamily: headingFont }}
+                  >
+                    <span className="text-xl sm:text-3xl italic leading-none">{initA}</span>
+                    <span className="text-xl sm:text-3xl font-normal leading-none -ml-1.5 sm:-ml-2 translate-y-1">{initB}</span>
+                  </span>
+                  <span className="truncate text-right">{formattedDate}</span>
+                </div>
+
+                {/* Giant Serif Headline + Spaced Subtitle */}
+                <div className="w-full text-center pt-4 sm:pt-6 pb-2 sm:pb-4 space-y-2">
+                  <h1
+                    className={`font-normal uppercase tracking-[0.04em] leading-[1.02] break-words animate-in fade-in slide-in-from-bottom-4 duration-1000 ${isGuestPreRegistration ? 'text-3xl sm:text-5xl md:text-6xl' : 'text-4xl sm:text-6xl md:text-7xl lg:text-8xl'}`}
+                    style={{ fontFamily: headingFont }}
+                  >
+                    {gallery.title}
+                  </h1>
+                  <span className="text-[10px] sm:text-xs font-mono uppercase tracking-[0.55em] opacity-75 block pl-[0.55em]">
+                    Gallery
+                  </span>
+                </div>
+
+                {/* Centered Sharp Vertical Portrait Frame */}
+                <div className={`relative ${isGuestPreRegistration ? 'w-48 sm:w-64 md:w-72 max-h-[42vh] aspect-[4/5]' : 'w-60 sm:w-72 md:w-80 lg:w-96 aspect-[4/5]'} overflow-hidden bg-stone-200 my-3 sm:my-5 shrink-0 animate-in fade-in zoom-in-95 duration-1000`}>
+                  {cleanCoverUrl ? (
+                    <>
+                      <img
+                        src={cleanCoverUrl}
+                        alt={gallery.title}
+                        className="hidden sm:block w-full h-full object-cover transition-transform duration-1000 hover:scale-103"
+                        style={{
+                          objectPosition: `${coverPos.desktop.x}% ${coverPos.desktop.y}%`,
+                          transform: `scale(${coverPos.desktop.zoom / 100})`,
+                        }}
+                      />
+                      <img
+                        src={cleanCoverUrl}
+                        alt={gallery.title}
+                        className="block sm:hidden w-full h-full object-cover transition-transform duration-1000 hover:scale-103"
+                        style={{
+                          objectPosition: `${coverPos.mobile.x}% ${coverPos.mobile.y}%`,
+                          transform: `scale(${coverPos.mobile.zoom / 100})`,
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <div className="w-full h-full bg-stone-200" />
+                  )}
+                </div>
+
+                {/* Poetic Italic Tagline + Metadata Line */}
+                <div className="w-full text-center space-y-2 sm:space-y-3 pb-3 sm:pb-5">
+                  <p
+                    className="text-base sm:text-xl md:text-2xl italic font-normal opacity-90"
+                    style={{ fontFamily: headingFont }}
+                  >
+                    relive the way it felt.
+                  </p>
+                  <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.22em] opacity-65 flex items-center justify-center flex-wrap gap-x-3 gap-y-1">
+                    <span>{fullPhotos?.length || 0} Photos</span>
+                    <span>•</span>
+                    <span>Full Resolution</span>
+                    <span>•</span>
+                    <span>Private Archive</span>
+                  </div>
+                </div>
+
+                {/* Hairline Divider + Bottom 3-Column Footer */}
+                <div
+                  className="w-full border-t pt-3 sm:pt-4 flex items-center justify-between gap-2 text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.18em]"
+                  style={{ borderColor: `${textColor}30` }}
+                >
+                  <span
+                    className="text-xs sm:text-sm font-bold italic normal-case tracking-tight truncate max-w-[160px] sm:max-w-xs"
+                    style={{ fontFamily: headingFont }}
+                  >
+                    {studioName}
+                  </span>
+                  <span className="opacity-70 text-center hidden sm:inline truncate">
+                    Curated Wedding Gallery
+                  </span>
+                  <div className="shrink-0">{renderHeroAction()}</div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* PRESET 10: POSTAGE STAMP (Vintage Perforated Stamp Frame on Textured Paper) */}
+        {designPreset === 'postage_stamp' && (() => {
+          const isCustom = designPalette.canvasBg && designPalette.canvasBg !== '#FAF9F5';
+          const bgColor = isCustom ? designPalette.canvasBg : '#42593F';
+          const textColor = isCustom ? designPalette.textColor : '#F5EFE2';
+          const stampBorderColor = isCustom ? (designPalette.cardBg || '#EFE7D6') : '#EFE7D6';
+          const yearLabel = formattedDate.match(/\d{4}/)?.[0] || new Date().getFullYear().toString();
+          const titleParts = (gallery.title || '').split(/\s*(&|and|\+)\s*/i).filter(Boolean);
+          const firstLine = titleParts.length >= 2 ? `${titleParts[0].trim()} &` : gallery.title;
+          const secondLine = titleParts.length >= 3 ? titleParts.slice(2).join(' ').trim() : '';
+          const paperNoise =
+            "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")";
+
+          return (
+            <div
+              className={`relative w-full flex flex-col items-center justify-center overflow-hidden px-5 sm:px-10 transition-colors duration-500 ${isGuestPreRegistration ? 'h-full min-h-0 flex-1 py-6 gap-5' : 'min-h-[88vh] sm:min-h-[94vh] py-12 sm:py-16 gap-8'}`}
+              style={{ backgroundColor: bgColor, color: textColor }}
+            >
+              {/* Authentic Organic Paper / Film Noise Overlay */}
+              <div
+                className="absolute inset-0 opacity-28 mix-blend-overlay pointer-events-none"
+                style={{ backgroundImage: paperNoise, backgroundSize: '180px 180px' }}
+              />
+              <div
+                className="absolute inset-0 opacity-12 pointer-events-none"
+                style={{ backgroundImage: paperNoise, backgroundSize: '260px 260px' }}
+              />
+
+              {/* Centered Vintage Perforated Postage Stamp Frame (Vector SVG Mask — Zero Seams) */}
+              <div className="relative z-10 drop-shadow-[0_20px_32px_rgba(0,0,0,0.30)] animate-in fade-in zoom-in-95 duration-1000">
+                <StampFrame stampColor={stampBorderColor} padding={10} holeRadius={4.6} step={15}>
+                  {/* Inner Stamp Photograph */}
+                  <div className={`relative overflow-hidden bg-stone-800 ${isGuestPreRegistration ? 'w-56 sm:w-64 md:w-72 max-h-[50vh] aspect-[3/4]' : 'w-64 sm:w-80 md:w-96 aspect-[3/4]'}`}>
+                    {cleanCoverUrl ? (
+                      <>
+                        <img
+                          src={cleanCoverUrl}
+                          alt={gallery.title}
+                          className="hidden sm:block w-full h-full object-cover transition-transform duration-1000 hover:scale-103"
+                          style={{
+                            objectPosition: `${coverPos.desktop.x}% ${coverPos.desktop.y}%`,
+                            transform: `scale(${coverPos.desktop.zoom / 100})`,
+                          }}
+                        />
+                        <img
+                          src={cleanCoverUrl}
+                          alt={gallery.title}
+                          className="block sm:hidden w-full h-full object-cover transition-transform duration-1000 hover:scale-103"
+                          style={{
+                            objectPosition: `${coverPos.mobile.x}% ${coverPos.mobile.y}%`,
+                            transform: `scale(${coverPos.mobile.zoom / 100})`,
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <div className="w-full h-full bg-stone-800" />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25 pointer-events-none" />
+
+                    {/* Top Corner Stamp Markings */}
+                    <div
+                      className="absolute top-3 left-4 right-4 flex items-center justify-between text-white/95 font-serif"
+                      style={{ fontFamily: headingFont }}
+                    >
+                      <span className="text-sm sm:text-base tracking-wide">{yearLabel}</span>
+                      <span className="text-[10px] sm:text-xs uppercase tracking-[0.22em]">Wedding</span>
+                    </div>
+
+                    {/* Bottom-Left Stacked Couple Title */}
+                    <div
+                      className="absolute bottom-4 left-4 right-4 text-left text-white drop-shadow-md leading-[1.08]"
+                      style={{ fontFamily: headingFont }}
+                    >
+                      <div className="text-2xl sm:text-3xl md:text-4xl font-normal">{firstLine}</div>
+                      {secondLine && (
+                        <div className="text-2xl sm:text-3xl md:text-4xl font-normal">{secondLine}</div>
+                      )}
+                    </div>
+                  </div>
+                </StampFrame>
+              </div>
+
+              {/* Minimal Studio Signature Below Stamp */}
+              <div className="relative z-10 text-center space-y-1.5">
+                <div className="text-sm sm:text-base tracking-wide">
+                  <span className="opacity-85">gallery </span>
+                  <span className="italic" style={{ fontFamily: headingFont }}>poet</span>
+                  <span className="opacity-85"> collection</span>
+                </div>
+                <div className="text-xs sm:text-sm opacity-75 font-serif">by {studioName}</div>
+                {renderHeroAction()}
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* PRESET 11: HEIRLOOM STAMP (Deep Textured Burgundy Canvas with Tilted B&W Stamp, Woodcut Botanical Seal & Dove) */}
+        {designPreset === 'heirloom_stamp' && (() => {
+          const isCustom = designPalette.canvasBg && designPalette.canvasBg !== '#FAF9F5';
+          const bgColor = isCustom ? designPalette.canvasBg : '#5A2D29';
+          const isLightBg = /^#[0-9A-Fa-f]{6}$/.test(bgColor)
+            ? (0.299 * parseInt(bgColor.slice(1, 3), 16) + 0.587 * parseInt(bgColor.slice(3, 5), 16) + 0.114 * parseInt(bgColor.slice(5, 7), 16)) > 155
+            : false;
+          const textColor = isCustom ? designPalette.textColor : '#F2EAE0';
+          const isAccentLight = /^#[0-9A-Fa-f]{6}$/.test(designPalette.accentColor || '')
+            ? (0.299 * parseInt(designPalette.accentColor.slice(1, 3), 16) + 0.587 * parseInt(designPalette.accentColor.slice(3, 5), 16) + 0.114 * parseInt(designPalette.accentColor.slice(5, 7), 16)) > 155
+            : true;
+          const stampBorderColor = isLightBg
+            ? (!isAccentLight ? designPalette.accentColor : (textColor || '#3A2B1D'))
+            : (designPalette.cardBg && designPalette.cardBg !== '#FFFFFF' ? designPalette.cardBg : '#F2EAE0');
+          const heavyPaperNoise =
+            "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.7' intercept='-0.35'/%3E%3CfeFuncG type='linear' slope='1.7' intercept='-0.35'/%3E%3CfeFuncB type='linear' slope='1.7' intercept='-0.35'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E\")";
+          const paperNoise =
+            "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")";
+
+          const nameParts = (gallery.title || '').split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+          const hasPair = nameParts.length >= 2;
+          const firstName = hasPair ? nameParts[0].trim() : gallery.title;
+          const secondName = hasPair ? nameParts.slice(1).join(' ').trim() : '';
+
+          return (
+            <div
+              className={`relative w-full flex flex-col justify-between overflow-hidden px-5 sm:px-10 md:px-14 transition-colors duration-500 ${isGuestPreRegistration ? 'h-full min-h-0 flex-1 py-4 sm:py-6' : 'min-h-[88vh] sm:min-h-[94vh] py-8 sm:py-12'}`}
+              style={{ backgroundColor: bgColor, color: textColor }}
+            >
+              {/* Heavy Rich Organic Paper / Leather Noise Overlay */}
+              <div
+                className="absolute inset-0 opacity-55 mix-blend-overlay pointer-events-none"
+                style={{ backgroundImage: heavyPaperNoise, backgroundSize: '150px 150px' }}
+              />
+              <div
+                className="absolute inset-0 opacity-24 mix-blend-soft-light pointer-events-none"
+                style={{ backgroundImage: paperNoise, backgroundSize: '210px 210px' }}
+              />
+
+              {/* Top Aesthetic Couple Name: mobile = full name; desktop = "&" centered on top */}
+              <div className="relative z-10 w-full text-center pt-1">
+                {hasPair ? (
+                  <>
+                    <span
+                      className="hidden md:block text-6xl lg:text-7xl italic font-normal leading-none opacity-95"
+                      style={{ fontFamily: headingFont }}
+                    >
+                      &amp;
+                    </span>
+                    <h1
+                      className={`md:hidden font-normal tracking-[0.04em] leading-tight ${isGuestPreRegistration ? 'text-2xl sm:text-4xl' : 'text-3xl sm:text-5xl'}`}
+                      style={{ fontFamily: headingFont }}
+                    >
+                      {gallery.title}
+                    </h1>
+                  </>
+                ) : (
+                  <h1
+                    className={`font-normal tracking-[0.04em] leading-tight ${isGuestPreRegistration ? 'text-2xl sm:text-4xl' : 'text-3xl sm:text-5xl md:text-6xl'}`}
+                    style={{ fontFamily: headingFont }}
+                  >
+                    {gallery.title}
+                  </h1>
+                )}
+              </div>
+
+              {/* Center Tilted Perforated Stamp + Botanical Seal + Flying Dove Collage */}
+              <div className="relative z-10 my-auto flex flex-col items-center justify-center py-6 sm:py-10">
+                <div className="relative w-full flex items-center justify-center">
+                  {/* Desktop Left Side: First Name */}
+                  {hasPair && (
+                    <div className="hidden md:block flex-1 text-right pr-8 lg:pr-12 min-w-0">
+                      <span
+                        className="text-4xl lg:text-6xl font-normal tracking-[0.04em] leading-tight block truncate"
+                        style={{ fontFamily: headingFont }}
+                      >
+                        {firstName}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="relative flex items-center justify-center shrink-0">
+                    {/* Tilted Cream Perforated Stamp Card (Vector SVG Mask — Zero Seams) */}
+                    <div className="-rotate-12 drop-shadow-[0_22px_36px_rgba(0,0,0,0.44)] relative z-10 animate-in fade-in zoom-in-95 duration-1000">
+                      <StampFrame stampColor={stampBorderColor} padding={9} holeRadius={4} step={13}>
+                        <div className={`${isGuestPreRegistration ? 'w-44 sm:w-60 md:w-72 max-h-[44vh]' : 'w-52 sm:w-72 md:w-80'} aspect-[3/4] overflow-hidden bg-zinc-900`}>
+                          {cleanCoverUrl ? (
+                            <>
+                              <img
+                                src={cleanCoverUrl}
+                                alt={gallery.title}
+                                className="hidden sm:block w-full h-full object-cover grayscale contrast-115 transition-transform duration-1000 hover:scale-103"
+                                style={{
+                                  objectPosition: `${coverPos.desktop.x}% ${coverPos.desktop.y}%`,
+                                  transform: `scale(${coverPos.desktop.zoom / 100})`,
+                                }}
+                              />
+                              <img
+                                src={cleanCoverUrl}
+                                alt={gallery.title}
+                                className="block sm:hidden w-full h-full object-cover grayscale contrast-115 transition-transform duration-1000 hover:scale-103"
+                                style={{
+                                  objectPosition: `${coverPos.mobile.x}% ${coverPos.mobile.y}%`,
+                                  transform: `scale(${coverPos.mobile.zoom / 100})`,
+                                }}
+                              />
+                            </>
+                          ) : (
+                            <div className="w-full h-full bg-zinc-900" />
+                          )}
+                        </div>
+                      </StampFrame>
+                    </div>
+
+                    {/* Overlapping Exact Woodcut Botanical Circular Seal */}
+                    <div
+                      className="w-32 h-32 sm:w-44 sm:h-44 md:w-52 md:h-52 -ml-12 sm:-ml-16 relative z-20 pointer-events-none shrink-0 drop-shadow-sm"
+                      aria-hidden="true"
+                      style={{
+                        backgroundColor: stampBorderColor,
+                        WebkitMaskImage: "url('/images/heirloom-floral-seal.png')",
+                        maskImage: "url('/images/heirloom-floral-seal.png')",
+                        WebkitMaskSize: 'contain',
+                        maskSize: 'contain',
+                        WebkitMaskRepeat: 'no-repeat',
+                        maskRepeat: 'no-repeat',
+                        WebkitMaskPosition: 'center',
+                        maskPosition: 'center',
+                      }}
+                    />
+                  </div>
+
+                  {/* Desktop Right Side: Second Name */}
+                  {hasPair && (
+                    <div className="hidden md:block flex-1 text-left pl-4 lg:pl-8 min-w-0">
+                      <span
+                        className="text-4xl lg:text-6xl font-normal tracking-[0.04em] leading-tight block truncate"
+                        style={{ fontFamily: headingFont }}
+                      >
+                        {secondName}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Exact Flying Dove + Clean Tilted Caption Block (No "Private Archive") */}
+                <div className="relative z-10 w-full flex items-start justify-center gap-3 sm:gap-5 mt-4 sm:mt-6">
+                  <div
+                    className="w-20 h-14 sm:w-28 sm:h-20 -mt-2 sm:-mt-3 opacity-90 shrink-0 pointer-events-none"
+                    aria-hidden="true"
+                    style={{
+                      backgroundColor: stampBorderColor,
+                      WebkitMaskImage: "url('/images/heirloom-dove.png')",
+                      maskImage: "url('/images/heirloom-dove.png')",
+                      WebkitMaskSize: 'contain',
+                      maskSize: 'contain',
+                      WebkitMaskRepeat: 'no-repeat',
+                      maskRepeat: 'no-repeat',
+                      WebkitMaskPosition: 'center',
+                      maskPosition: 'center',
+                    }}
+                  />
+                  <div className="-rotate-12 pt-2 sm:pt-4 text-[10px] sm:text-xs font-mono uppercase tracking-[0.2em] text-left opacity-92 leading-relaxed">
+                    <div>{studioName} • Wedding</div>
+                    <div>{formattedDate} • {fullPhotos?.length || 0} Photos</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom 2-Column Signature & Scroll Action */}
+              <div className="relative z-10 w-full flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div
+                    className="text-sm sm:text-base font-medium leading-tight truncate"
+                    style={{ fontFamily: headingFont }}
+                  >
+                    {studioName}
+                  </div>
+                  <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.18em] opacity-75">
+                    Wedding Gallery
+                  </div>
+                </div>
+                <div className="shrink-0">{renderHeroAction()}</div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* PRESET 12: ENVELOPE KEEPSAKE (Scroll-Animated 3D Envelope with B&W Shaking Backdrop) */}
+        {designPreset === 'envelope_keepsake' && (() => {
+          const envColor = designPalette.cardBg && designPalette.cardBg !== '#FFFFFF'
+            ? designPalette.cardBg
+            : '#E8DFD5';
+          return (
+            <EnvelopeHero
+              coverUrl={cleanCoverUrl || '/images/demo-couple-cover.jpg'}
+              coupleName={gallery.title}
+              studioName={studioName}
+              eventDateFormatted={formattedDate}
+              headingFont={headingFont}
+              envelopeColor={envColor}
+              textColor={designPalette.textColor || '#272320'}
+              accentColor={designPalette.accentColor || '#52634F'}
+              bgColor={designPalette.canvasBg || '#1C1C1F'}
+              focalX={coverPos.desktop.x}
+              focalY={coverPos.desktop.y}
+              zoom={coverPos.desktop.zoom}
+              fullViewport={!isGuestPreRegistration}
+              footerAction={renderHeroAction()}
+            />
+          );
+        })()}
+
+        {/* PRESET 13: ROYAL CAMEO (Ornate Baroque Oval Frame with B&W Couple Photo & Interlocking Monogram) */}
+        {designPreset === 'royal_cameo' && (
+          <RoyalCameoHero
+            coverUrl={cleanCoverUrl || '/images/demo-couple-cover.jpg'}
+            coupleName={gallery.title}
+            studioName={studioName}
+            eventDateFormatted={formattedDate}
+            headingFont={headingFont}
+            bgColor={designPalette.canvasBg || '#DEDBD2'}
+            textColor={designPalette.textColor || '#2F2C27'}
+            accentColor={designPalette.accentColor || '#8C7A63'}
+            focalX={coverPos.desktop.x}
+            focalY={coverPos.desktop.y}
+            zoom={coverPos.desktop.zoom}
+            fullViewport={!isGuestPreRegistration}
+            footerAction={renderHeroAction()}
+          />
+        )}
+
+        {/* PRESET 14: LUCKY IN LOVE (Interactive Stacked Vintage Playing Card Deck) */}
+        {designPreset === 'lucky_card' && (
+          <PlayingCardHero
+            coverUrl={cleanCoverUrl || '/images/demo-couple-cover.jpg'}
+            deckPhotos={(fullPhotos || []).slice(0, 6).map((p: any) => p.preview_url || p.thumbnail_url || p.url).filter(Boolean)}
+            coupleName={gallery.title}
+            studioName={studioName}
+            eventDateFormatted={formattedDate}
+            headingFont={headingFont}
+            bgColor={designPalette.canvasBg || '#1A2823'}
+            cardColor={designPalette.cardBg && designPalette.cardBg !== '#FFFFFF' ? designPalette.cardBg : '#E6DDD0'}
+            accentColor={designPalette.accentColor || '#7C1A1F'}
+            textColor={designPalette.textColor || '#F5EFE2'}
+            focalX={coverPos.desktop.x}
+            focalY={coverPos.desktop.y}
+            zoom={coverPos.desktop.zoom}
+            fullViewport={!isGuestPreRegistration}
+            footerAction={renderHeroAction()}
+          />
+        )}
+
+        {/* PRESET 15: CINEMA REVEAL (3-Stage Scroll Zoom -> Full B&W -> Color Stamp Inset) */}
+        {designPreset === 'cinema_reveal' && (
+          <CinemaRevealHero
+            coverUrl={cleanCoverUrl || '/images/demo-couple-cover.jpg'}
+            coupleName={gallery.title}
+            studioName={studioName}
+            eventDateFormatted={formattedDate}
+            headingFont={headingFont}
+            bgColor={designPalette.canvasBg || '#FFFFFF'}
+            textColor={designPalette.textColor || '#FFFFFF'}
+            accentColor={designPalette.accentColor || '#FFFFFF'}
+            stampColor={designPalette.cardBg || '#FFFFFF'}
+            focalX={coverPos.desktop.x}
+            focalY={coverPos.desktop.y}
+            zoom={coverPos.desktop.zoom}
+            fullViewport={!isGuestPreRegistration}
+            footerAction={renderHeroAction()}
+          />
+        )}
+
       </div>
 
       {/* 1.5 STICKY SUB-EVENTS HORIZONTAL BAR & MAIN CONTENT */}
@@ -2475,9 +2965,9 @@ function GuestSlugGalleryContent() {
           <div
             className="sticky top-[52px] sm:top-[57px] z-30 transition-all backdrop-blur-xl border-y shadow-2xs"
             style={{
-              backgroundColor: `${designPalette.canvasBg}F0`,
-              borderColor: `${designPalette.textColor}18`,
-              color: designPalette.textColor,
+              backgroundColor: `${designPalette.galleryBg || (isDarkCanvas ? '#121317' : '#FFFFFF')}F0`,
+              borderColor: `${isDarkCanvas && !designPalette.galleryBg ? '#F5F5F7' : '#18181B'}18`,
+              color: (designPalette.galleryBg ? (parseInt((designPalette.galleryBg || '#FFFFFF').replace('#', '').slice(0, 2), 16) * 0.299 + parseInt((designPalette.galleryBg || '#FFFFFF').replace('#', '').slice(2, 4), 16) * 0.587 + parseInt((designPalette.galleryBg || '#FFFFFF').replace('#', '').slice(4, 6), 16) * 0.114 > 155) : !isDarkCanvas) ? '#18181B' : '#F5F5F7',
             }}
           >
         <div className="w-full px-4 sm:px-8 py-2.5 flex items-center justify-between gap-3 relative">

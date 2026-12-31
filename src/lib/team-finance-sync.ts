@@ -2328,6 +2328,7 @@ export async function fetchMemberDeliverables(
     }
 
     const deliverableMap = new Map<string, TeamDeliverableAssignment>();
+    const isAlbumOrPrintItem = (d: any) => /album|book|print|sheet/i.test(`${d?.category || ''} ${d?.title || ''}`);
 
     // 1. Process post_production_projects.deliverables
     if (ppProjectsRes.status === 'fulfilled' && ppProjectsRes.value.data) {
@@ -2335,6 +2336,7 @@ export async function fetchMemberDeliverables(
         const clientName = clientMap.get(p.client_id) || clientMap.get(p.id) || (p as any).client_name || 'Client Project';
         (p.deliverables || []).forEach((d: any) => {
           if (d.assigned_member_id && targetIds.has(d.assigned_member_id)) {
+            if (isAlbumOrPrintItem(d)) return; // Loaded via fetchPartnerAlbumOrders to prevent double-counting
             const rawAgreed = Number(d.agreed_amount) || 0;
             const rawPaid = Number(d.paid_amount) || 0;
             const bal = Math.max(0, rawAgreed - rawPaid);
@@ -2372,6 +2374,7 @@ export async function fetchMemberDeliverables(
     if (delivsRes.status === 'fulfilled' && delivsRes.value.data) {
       delivsRes.value.data.forEach((d: any) => {
         if (!targetIds.has(d.assigned_member_id)) return;
+        if (isAlbumOrPrintItem(d)) return; // Loaded via fetchPartnerAlbumOrders to prevent double-counting
         const existing = deliverableMap.get(d.id);
         const rawAgreed = Number(d.agreed_amount) || 0;
         const rawPaid = Number(d.paid_amount) || 0;

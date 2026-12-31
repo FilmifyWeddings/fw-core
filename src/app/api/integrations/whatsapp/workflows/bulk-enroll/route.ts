@@ -136,19 +136,19 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      // 5. Update duplicate leads with duplicate_tag: true (assign group, but DO NOT dispatch workflows)
+      // 5. Assign group to skipped leads WITHOUT falsely marking unique leads as "duplicate_tag: true"
       if (duplicateLeadIds.length > 0) {
         for (const dupId of duplicateLeadIds) {
           const lead = leads.find(l => l.id === dupId);
           const existingRaw = lead?.raw_payload || {};
+          const isRealBatchDup = batchDuplicateIds.has(dupId) && Boolean((lead?.phone || '').replace(/[^0-9]/g, ''));
           await supabaseAdmin
             .from('leads')
             .update({
               whatsapp_group_id: groupId,
               raw_payload: {
                 ...existingRaw,
-                duplicate_tag: true,
-                duplicate_detected_at: new Date().toISOString(),
+                duplicate_tag: isRealBatchDup,
                 skip_auto_trigger: true,
                 enrolled_workflow_ids: []
               },

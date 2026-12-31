@@ -1748,11 +1748,12 @@ export default function LeadsPage() {
   };
 
   const handlePreferencesChange = async (newPrefs: any) => {
-    setPreferences(newPrefs);
+    const mergedPrefs = { ...(preferences || {}), ...(newPrefs || {}) };
+    setPreferences(mergedPrefs);
     if (userId) {
       try {
-        localStorage.setItem(`leads_table_preferences_${userId}`, JSON.stringify(newPrefs));
-        localStorage.setItem('leads_table_preferences', JSON.stringify(newPrefs));
+        localStorage.setItem(`leads_table_preferences_${userId}`, JSON.stringify(mergedPrefs));
+        localStorage.setItem('leads_table_preferences', JSON.stringify(mergedPrefs));
       } catch (err) {
         console.warn("Preferences save error:", err);
       }
@@ -1764,7 +1765,7 @@ export default function LeadsPage() {
           .upsert({
             user_id: userId,
             table_key: 'leads_table',
-            preferences: newPrefs,
+            preferences: mergedPrefs,
             updated_at: new Date().toISOString()
           }, { onConflict: 'user_id,table_key' });
       } catch (dbErr) {

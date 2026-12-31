@@ -13,6 +13,7 @@ import {
   AlertCircle,
   Pencil,
   Trash2,
+  RotateCcw,
   Sparkles,
   Film,
   Wallet,
@@ -57,6 +58,16 @@ import {
   recordDeliverablePayment,
 } from '@/lib/team-finance-sync';
 import { supabase } from '@/lib/supabase';
+import {
+  TeamFinanceTrashItem,
+  TeamFinanceTrashItemType,
+  fetchMemberTrashItems,
+  moveItemToTrash,
+  restoreItemFromTrash,
+  permanentlyDeleteTrashItem,
+  makeTrashKey,
+  getAlbumOrderTrashType,
+} from '@/lib/team-finance-trash';
 import { recordCrewPayoutTranche } from '@/lib/services/payoutExpensesSyncService';
 import RecordPaymentModal from './RecordPaymentModal';
 import SalarySlipModal, { SalarySlipData } from './SalarySlipModal';
@@ -64,6 +75,16 @@ import DeleteSlipConfirmModal from './DeleteSlipConfirmModal';
 import SalarySlipPdfTemplate from './SalarySlipPdfTemplate';
 import EventPayoutPdfTemplate from './EventPayoutPdfTemplate';
 import TeamInvoiceStatementModal, { UnifiedInvoiceLineItem } from './TeamInvoiceStatementModal';
+
+function formatShortDate(raw?: string | null): string {
+  if (!raw) return '';
+  const clean = String(raw).split('T')[0];
+  const parts = clean.split('-');
+  if (parts.length === 3 && parts[0].length === 4) {
+    return `${parts[2]}-${parts[1]}-${parts[0]}`;
+  }
+  return clean;
+}
 
 interface TeamMemberFinanceDrawerProps {
   isOpen: boolean;
@@ -366,9 +387,23 @@ export default function TeamMemberFinanceDrawer({
     member?.member_types?.includes('IN_HOUSE') ||
     member?.payout_frequency === 'monthly';
 
-  const [activeTab, setActiveTab] = useState<'bookings' | 'deliverables' | 'album_printing' | 'payroll' | 'analytics'>(
+  const [activeTab, setActiveTab] = useState<'bookings' | 'deliverables' | 'album_printing' | 'payroll' | 'analytics' | 'trash'>(
     initialTab || 'bookings'
   );
+  const [trashItems, setTrashItems] = useState<TeamFinanceTrashItem[]>([]);
+  const [trashBusyId, setTrashBusyId] = useState<string | null>(null);
+  const [trashConfirmTarget, setTrashConfirmTarget] = useState<{
+    item_type: TeamFinanceTrashItemType;
+    item_id: string;
+    title: string;
+    subtitle?: string;
+    event_date?: string;
+    amount: number;
+    paid_amount: number;
+    due_amount: number;
+    snapshot?: Record<string, any>;
+  } | null>(null);
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<TeamFinanceTrashItem | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Data States
@@ -786,7 +821,7 @@ export default function TeamMemberFinanceDrawer({
     if (!member?.id) return;
     setIsRefreshing(true);
     try {
-      const [assignRes, payoutRes, slipsRes, recsRes, ordersRes, delivsRes] = await Promise.allSettled([
+      const [assignRes, payoutRes, slipsRes, recsRes, ordersRes, delivsRes, trashRes] = await Promise.allSettled([
         (() => {
           let q = supabase.from('fw_assignments').select(`
               id,
@@ -838,6 +873,7 @@ export default function TeamMemberFinanceDrawer({
         })(),
         fetchPartnerAlbumOrders(workspaceId || '', member.id, member.name, member.email),
         fetchMemberDeliverables(workspaceId || '', [member.id]),
+        fetchMemberTrashItems(workspaceId || '', member.id),
       ]);
 
       let rawAssigns = assignRes.status === 'fulfilled' && assignRes.value.data ? assignRes.value.data : [];
@@ -1011,16 +1047,26 @@ export default function TeamMemberFinanceDrawer({
         member.salaries.forEach((s: any) => salaries.push(s as TeamSalaryRecord));
       }
 
-      const orders: PartnerAlbumOrder[] = ordersRes.status === 'fulfilled' ? ordersRes.value || [] : [];
-      const memberDeliverables: TeamDeliverableAssignment[] =
+      const rawOrders: PartnerAlbumOrder[] = ordersRes.status === 'fulfilled' ? ordersRes.value || [] : [];
+      const rawMemberDeliverables: TeamDeliverableAssignment[] =
         delivsRes && (delivsRes as any).status === 'fulfilled' ? (delivsRes as any).value || [] : [];
+      const fetchedTrash: TeamFinanceTrashItem[] =
+        trashRes && (trashRes as any).status === 'fulfilled' ? (trashRes as any).value || [] : [];
 
-      setPayouts(eventPayouts);
-      setSalaryRecords(salaries);
-      setAlbumOrders(orders);
-      setDeliverables(memberDeliverables);
+      const trashKeySet = new Set(fetchedTrash.map((t) => makeTrashKey(t.item_type, t.item_id)));
 
-      const computedSummary = recomputeUnifiedSummary(eventPayouts, salaries, orders, memberDeliverables);
+      const activePayouts = eventPayouts.filter((p) => !trashKeySet.has(makeTrashKey('booking', p.id)));
+      const activeSalaries = salaries.filter((s) => !trashKeySet.has(makeTrashKey('payroll', s.id)));
+      const activeOrders = rawOrders.filter((o) => !trashKeySet.has(makeTrashKey(getAlbumOrderTrashType(o), o.id)));
+      const activeDeliverables = rawMemberDeliverables.filter((d) => !trashKeySet.has(makeTrashKey('post_production', d.id)));
+
+      setTrashItems(fetchedTrash);
+      setPayouts(activePayouts);
+      setSalaryRecords(activeSalaries);
+      setAlbumOrders(activeOrders);
+      setDeliverables(activeDeliverables);
+
+      const computedSummary = recomputeUnifiedSummary(activePayouts, activeSalaries, activeOrders, activeDeliverables);
       setSummary(computedSummary);
       onFinancialUpdate?.(member.id, computedSummary);
     } catch (err) {
@@ -1267,15 +1313,33 @@ export default function TeamMemberFinanceDrawer({
     const ordInScope = albumOrders.filter((o) => matchesActiveScope(o.order_date || o.due_date || o.created_at));
     const delInScope = deliverables.filter((d) => matchesActiveScope(d.due_date || d.created_at));
 
+    // Match PAID amounts strictly by actual payment_date / paid_date (falling back to event/order/due date if missing)
+    const paidShootsInScope = payouts.filter((p) => {
+      const pd = Number(p.paid_amount || p.advance_amount) || 0;
+      if (pd <= 0) return false;
+      return matchesActiveScope(p.payment_date || (p as any).paid_date || p.updated_at || p.event_date || p.sub_event?.event_date || p.created_at);
+    });
+    const paidOrdInScope = albumOrders.filter((o) => {
+      const pd = Number(o.paid_amount || 0);
+      if (pd <= 0) return false;
+      return matchesActiveScope((o as any).paid_date || (o as any).payment_date || o.updated_at || o.order_date || o.due_date || o.created_at);
+    });
+    const paidDelInScope = deliverables.filter((d) => {
+      const pd = Number(d.paid_amount || 0);
+      if (pd <= 0) return false;
+      return matchesActiveScope((d as any).paid_date || (d as any).payment_date || (d as any).updated_at || d.due_date || d.created_at);
+    });
+
     const salAmt = salInScope.reduce((a, s) => a + Number(s.net_payable ?? s.base_salary ?? s.paid_amount ?? 0), 0);
     const salPd = salInScope.reduce((a, s) => a + Number(s.paid_amount ?? s.net_payable ?? 0), 0);
     const ordAmt = ordInScope.reduce((a, o) => a + Number(o.total_amount || 0), 0);
-    const ordPd = ordInScope.reduce((a, o) => a + Number(o.paid_amount || 0), 0);
+    const ordPd = paidOrdInScope.reduce((a, o) => a + Number(o.paid_amount || 0), 0);
     const delAmt = delInScope.reduce((a, d) => a + Number(d.agreed_amount || 0), 0);
-    const delPd = delInScope.reduce((a, d) => a + Number(d.paid_amount || 0), 0);
+    const delPd = paidDelInScope.reduce((a, d) => a + Number(d.paid_amount || 0), 0);
+    const shootsPdByPayDate = paidShootsInScope.reduce((a, p) => a + Number(p.paid_amount || p.advance_amount || 0), 0);
 
     const amount = shootsTabTotals.amount + salAmt + ordAmt + delAmt;
-    const paid = shootsTabTotals.paid + salPd + ordPd + delPd;
+    const paid = shootsPdByPayDate + salPd + ordPd + delPd;
     return { amount, paid, due: Math.max(0, amount - paid) };
   }, [shootDateScope, summary, salaryRecords, albumOrders, deliverables, shootsTabTotals, matchesActiveScope]);
 
@@ -1437,6 +1501,96 @@ export default function TeamMemberFinanceDrawer({
         console.error('[TeamMemberFinanceDrawer] Background salary save error:', err);
       }
     })();
+  };
+
+  const handleConfirmMoveToTrash = async () => {
+    if (!trashConfirmTarget || !member?.id) return;
+    setTrashBusyId(trashConfirmTarget.item_id);
+    try {
+      const res = await moveItemToTrash({
+        workspace_id: workspaceId || '',
+        member_id: member.id,
+        item_type: trashConfirmTarget.item_type,
+        item_id: trashConfirmTarget.item_id,
+        title: trashConfirmTarget.title,
+        subtitle: trashConfirmTarget.subtitle,
+        event_date: trashConfirmTarget.event_date,
+        amount: trashConfirmTarget.amount,
+        paid_amount: trashConfirmTarget.paid_amount,
+        due_amount: trashConfirmTarget.due_amount,
+        snapshot: trashConfirmTarget.snapshot,
+      });
+
+      if (!res.ok || !res.item) {
+        showToast(res.error || 'Could not move item to Trash');
+        return;
+      }
+
+      const nextTrash = [res.item, ...trashItems.filter((t) => !(t.item_type === res.item!.item_type && t.item_id === res.item!.item_id))];
+      setTrashItems(nextTrash);
+
+      let nextPayouts = payouts;
+      let nextSalaries = salaryRecords;
+      let nextOrders = albumOrders;
+      let nextDelivs = deliverables;
+
+      if (trashConfirmTarget.item_type === 'booking') {
+        nextPayouts = payouts.filter((p) => p.id !== trashConfirmTarget.item_id);
+        setPayouts(nextPayouts);
+      } else if (trashConfirmTarget.item_type === 'payroll') {
+        nextSalaries = salaryRecords.filter((s) => s.id !== trashConfirmTarget.item_id);
+        setSalaryRecords(nextSalaries);
+      } else if (trashConfirmTarget.item_type === 'album_design' || trashConfirmTarget.item_type === 'album_printing') {
+        nextOrders = albumOrders.filter((o) => o.id !== trashConfirmTarget.item_id);
+        setAlbumOrders(nextOrders);
+      } else if (trashConfirmTarget.item_type === 'post_production') {
+        nextDelivs = deliverables.filter((d) => d.id !== trashConfirmTarget.item_id);
+        setDeliverables(nextDelivs);
+      }
+
+      const updatedSummary = recomputeUnifiedSummary(nextPayouts, nextSalaries, nextOrders, nextDelivs);
+      setSummary(updatedSummary);
+      onFinancialUpdate?.(member.id, updatedSummary);
+
+      showToast(`"${trashConfirmTarget.title}" moved to Trash`);
+      setTrashConfirmTarget(null);
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handleRestoreFromTrash = async (item: TeamFinanceTrashItem) => {
+    if (!member?.id) return;
+    setTrashBusyId(item.id);
+    try {
+      const res = await restoreItemFromTrash(item.id);
+      if (!res.ok) {
+        showToast(res.error || 'Failed to restore item');
+        return;
+      }
+      setTrashItems((prev) => prev.filter((t) => t.id !== item.id));
+      showToast(`"${item.title}" restored`);
+      await loadData();
+    } finally {
+      setTrashBusyId(null);
+    }
+  };
+
+  const handleConfirmPermanentDelete = async () => {
+    if (!permanentDeleteTarget) return;
+    setTrashBusyId(permanentDeleteTarget.id);
+    try {
+      const res = await permanentlyDeleteTrashItem(permanentDeleteTarget);
+      if (!res.ok) {
+        showToast(res.error || 'Failed to delete permanently');
+        return;
+      }
+      setTrashItems((prev) => prev.filter((t) => t.id !== permanentDeleteTarget.id));
+      showToast(`"${permanentDeleteTarget.title}" permanently deleted`);
+      setPermanentDeleteTarget(null);
+    } finally {
+      setTrashBusyId(null);
+    }
   };
 
   const handleDeleteSlipConfirm = async () => {
@@ -2065,6 +2219,7 @@ export default function TeamMemberFinanceDrawer({
               { id: 'album_printing' as const, label: 'Album Lab', full: 'Album Designing & Printing Lab', Icon: BookOpen, count: albumOrders.length, show: albumOrders.length > 0 || isLab },
               { id: 'payroll' as const, label: 'Payroll', full: 'Monthly Payroll & Salary', Icon: Wallet, count: salaryRecords.length, show: true },
               { id: 'analytics' as const, label: 'Analytics', full: 'Analytics Overview', Icon: BarChart3, count: null, show: true },
+              { id: 'trash' as const, label: 'Trash', full: 'Deleted Items Trash (Excluded from Totals)', Icon: Trash2, count: trashItems.length, show: true },
             ]
               .filter((t) => t.show)
               .map((tab) => {
@@ -2500,6 +2655,30 @@ export default function TeamMemberFinanceDrawer({
                                           </HoverIconTip>
                                         )}
 
+                                        {!isReadOnly && (
+                                          <HoverIconTip label="Move to Trash">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setTrashConfirmTarget({
+                                                  item_type: 'booking',
+                                                  item_id: payout.id,
+                                                  title: `${payout.client_name || 'Client'} — ${payout.event_title || 'Shoot'}`,
+                                                  subtitle: payout.role_label || payout.venue_name || 'Booking',
+                                                  event_date: payout.event_date || '',
+                                                  amount: cardAmount,
+                                                  paid_amount: cardPaid,
+                                                  due_amount: cardDue,
+                                                  snapshot: payout as any,
+                                                })
+                                              }
+                                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer transition"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </HoverIconTip>
+                                        )}
+
                                         <HoverIconTip label="Download Shoot Voucher">
                                           <button
                                             type="button"
@@ -2529,6 +2708,11 @@ export default function TeamMemberFinanceDrawer({
                                           <span className="text-xs font-bold text-emerald-600 font-mono">
                                             ₹{cardPaid.toLocaleString('en-IN')}
                                           </span>
+                                          {cardPaid > 0 && (payout.payment_date || (payout as any).paid_date) && (
+                                            <span className="block text-[9.5px] font-semibold text-emerald-700/80 font-mono mt-0.5">
+                                              {formatShortDate(payout.payment_date || (payout as any).paid_date)}
+                                            </span>
+                                          )}
                                         </div>
                                         <div>
                                           <span className="text-[10px] font-medium text-slate-400 block">Due</span>
@@ -2698,15 +2882,38 @@ export default function TeamMemberFinanceDrawer({
                                           <span>{isSettled ? 'Paid' : amt === 0 ? '₹0 Rate' : 'Due'}</span>
                                         </span>
                                         {!isReadOnly && (
-                                          <HoverIconTip label="Edit Amount / Record Payment">
-                                            <button
-                                              type="button"
-                                              onClick={openEdit}
-                                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
-                                            >
-                                              <Pencil className="w-3.5 h-3.5" />
-                                            </button>
-                                          </HoverIconTip>
+                                          <>
+                                            <HoverIconTip label="Edit Amount / Record Payment">
+                                              <button
+                                                type="button"
+                                                onClick={openEdit}
+                                                className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Pencil className="w-3.5 h-3.5" />
+                                              </button>
+                                            </HoverIconTip>
+                                            <HoverIconTip label="Move to Trash">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setTrashConfirmTarget({
+                                                    item_type: 'post_production',
+                                                    item_id: deliv.id,
+                                                    title: `${deliv.client_name || 'Project'} — ${deliv.title || 'Deliverable'}`,
+                                                    subtitle: deliv.category || 'Post-Production',
+                                                    event_date: deliv.due_date || '',
+                                                    amount: amt,
+                                                    paid_amount: pd,
+                                                    due_amount: due,
+                                                    snapshot: deliv as any,
+                                                  })
+                                                }
+                                                className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            </HoverIconTip>
+                                          </>
                                         )}
                                       </div>
                                     </div>
@@ -2720,6 +2927,11 @@ export default function TeamMemberFinanceDrawer({
                                         <div>
                                           <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
                                           <span className="text-xs font-bold text-emerald-600 font-mono">₹{pd.toLocaleString('en-IN')}</span>
+                                          {pd > 0 && ((deliv as any).paid_date || (deliv as any).payment_date) && (
+                                            <span className="block text-[9.5px] font-semibold text-emerald-700/80 font-mono mt-0.5">
+                                              {formatShortDate((deliv as any).paid_date || (deliv as any).payment_date)}
+                                            </span>
+                                          )}
                                         </div>
                                         <div>
                                           <span className="text-[10px] font-medium text-slate-400 block">Due</span>
@@ -3001,15 +3213,38 @@ export default function TeamMemberFinanceDrawer({
                                         </select>
 
                                         {!isReadOnly && (
-                                          <HoverIconTip label="Edit Amount / Record Payment">
-                                            <button
-                                              type="button"
-                                              onClick={openEdit}
-                                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
-                                            >
-                                              <Pencil className="w-3.5 h-3.5" />
-                                            </button>
-                                          </HoverIconTip>
+                                          <>
+                                            <HoverIconTip label="Edit Amount / Record Payment">
+                                              <button
+                                                type="button"
+                                                onClick={openEdit}
+                                                className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-amber-50 text-slate-500 hover:text-amber-700 flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Pencil className="w-3.5 h-3.5" />
+                                              </button>
+                                            </HoverIconTip>
+                                            <HoverIconTip label="Move to Trash">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setTrashConfirmTarget({
+                                                    item_type: getAlbumOrderTrashType(order),
+                                                    item_id: order.id,
+                                                    title: `${order.client_name || 'Client'} — ${order.album_type || (order as any).item_title || 'Album'}`,
+                                                    subtitle: getAlbumOrderTrashType(order) === 'album_printing' ? 'Album Printing' : 'Album Design',
+                                                    event_date: order.due_date || order.order_date || '',
+                                                    amount: amt,
+                                                    paid_amount: pd,
+                                                    due_amount: due,
+                                                    snapshot: order as any,
+                                                  })
+                                                }
+                                                className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-300 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            </HoverIconTip>
+                                          </>
                                         )}
                                       </div>
                                     </div>
@@ -3023,6 +3258,11 @@ export default function TeamMemberFinanceDrawer({
                                         <div>
                                           <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
                                           <span className="text-xs font-bold text-emerald-600 font-mono">₹{pd.toLocaleString('en-IN')}</span>
+                                          {pd > 0 && ((order as any).paid_date || (order as any).payment_date) && (
+                                            <span className="block text-[9.5px] font-semibold text-emerald-700/80 font-mono mt-0.5">
+                                              {formatShortDate((order as any).paid_date || (order as any).payment_date)}
+                                            </span>
+                                          )}
                                         </div>
                                         <div>
                                           <span className="text-[10px] font-medium text-slate-400 block">Due</span>
@@ -3321,13 +3561,22 @@ export default function TeamMemberFinanceDrawer({
                                     </button>
                                   </HoverIconTip>
 
-                                  <HoverIconTip label="Delete Salary Slip">
+                                  <HoverIconTip label="Move to Trash">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        setSlipToDelete(slip);
-                                        setIsDeleteSlipModalOpen(true);
-                                      }}
+                                      onClick={() =>
+                                        setTrashConfirmTarget({
+                                          item_type: 'payroll',
+                                          item_id: slip.id,
+                                          title: `Salary Slip — ${slip.month_year || 'Payroll'}`,
+                                          subtitle: slip.payment_mode || 'Payroll',
+                                          event_date: slip.paid_date || '',
+                                          amount: netAmt,
+                                          paid_amount: paidAmt,
+                                          due_amount: Math.max(0, netAmt - paidAmt),
+                                          snapshot: slip as any,
+                                        })
+                                      }
                                       className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 flex items-center justify-center cursor-pointer"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -3346,6 +3595,11 @@ export default function TeamMemberFinanceDrawer({
                             <div>
                               <span className="text-[10px] font-medium text-slate-400 block">Paid</span>
                               <span className="text-xs font-bold text-emerald-600 font-mono">₹{paidAmt.toLocaleString('en-IN')}</span>
+                              {paidAmt > 0 && (slip.paid_date || (slip as any).payout_date) && (
+                                <span className="block text-[9.5px] font-semibold text-emerald-700/80 font-mono mt-0.5">
+                                  {formatShortDate(slip.paid_date || (slip as any).payout_date)}
+                                </span>
+                              )}
                             </div>
                             <div>
                               <span className="text-[10px] font-medium text-slate-400 block">Due</span>
@@ -3607,6 +3861,106 @@ export default function TeamMemberFinanceDrawer({
                   </div>
                 );
               })()}
+
+            {/* ══════════════════════════════════════════════════════════════
+                TAB 6: TRASH (EXCLUDED FROM ALL AMOUNT / PAID / DUE TOTALS)
+               ══════════════════════════════════════════════════════════════ */}
+            {activeTab === 'trash' && (
+              <div className="space-y-3.5">
+                <div className="p-3.5 rounded-2xl bg-rose-50/60 border border-rose-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                      <Trash2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-extrabold text-slate-900">Trash Bin ({trashItems.length})</h4>
+                      <p className="text-[11px] text-slate-600">
+                        Trash wale items ke Amount, Paid aur Due totals mein count <strong>nahi</strong> hote.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {trashItems.length === 0 ? (
+                  <div className="py-12 px-4 text-center rounded-2xl border border-dashed border-slate-200 bg-white/70">
+                    <Trash2 className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                    <p className="text-xs font-bold text-slate-600">Trash is empty</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Bookings, Post-Production, Album Lab ya Payroll cards se delete kiya hua data yahan dikhega.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {trashItems.map((item) => {
+                      const badgeLabel =
+                        item.item_type === 'booking'
+                          ? 'Booking'
+                          : item.item_type === 'post_production'
+                          ? 'Post-Prod'
+                          : item.item_type === 'payroll'
+                          ? 'Payroll'
+                          : item.item_type === 'album_printing'
+                          ? 'Album Printing'
+                          : 'Album Design';
+                      const badgeCls =
+                        item.item_type === 'booking'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : item.item_type === 'post_production'
+                          ? 'bg-sky-50 text-sky-800 border-sky-200'
+                          : item.item_type === 'payroll'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-purple-50 text-purple-800 border-purple-200';
+                      const isBusy = trashBusyId === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className="p-3.5 rounded-2xl bg-white border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${badgeCls}`}>
+                                {badgeLabel}
+                              </span>
+                              <span className="text-xs font-extrabold text-slate-800 truncate">{item.title}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                              {item.subtitle && <span>{item.subtitle}</span>}
+                              {item.event_date && <span>• {item.event_date}</span>}
+                              <span className="line-through font-mono text-slate-400">
+                                • ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          </div>
+
+                          {!isReadOnly && (
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleRestoreFromTrash(item)}
+                                className="h-8 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>Restore</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setPermanentDeleteTarget(item)}
+                                className="h-8 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete Forever</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </motion.div>
 
@@ -3672,6 +4026,78 @@ export default function TeamMemberFinanceDrawer({
           workspaceId={workspaceId}
           studioName={workspaceName || 'Filmify Weddings'}
         />
+
+        {/* Move to Trash Confirm Modal */}
+        {trashConfirmTarget && (
+          <div className="fixed inset-0 z-[100001] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-slate-900">Move to Trash?</h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    <strong>{trashConfirmTarget.title}</strong> Trash mein chala jayega. Iska Amount, Paid aur Due totals mein show nahi hoga. Aap ise Trash se kabhi bhi Restore ya Delete Forever kar sakte ho.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTrashConfirmTarget(null)}
+                  className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={trashBusyId === trashConfirmTarget.item_id}
+                  onClick={handleConfirmMoveToTrash}
+                  className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {trashBusyId === trashConfirmTarget.item_id ? 'Moving...' : 'Move to Trash'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Permanent Delete Confirm Modal */}
+        {permanentDeleteTarget && (
+          <div className="fixed inset-0 z-[100001] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="w-full max-w-sm bg-white rounded-2xl border border-rose-200 shadow-2xl p-5 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                  <AlertCircle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-slate-900">Delete Permanently?</h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    <strong>{permanentDeleteTarget.title}</strong> permanently delete ho jayega aur wapas restore nahi ho sakega.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPermanentDeleteTarget(null)}
+                  className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={trashBusyId === permanentDeleteTarget.id}
+                  onClick={handleConfirmPermanentDelete}
+                  className="h-9 px-3.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {trashBusyId === permanentDeleteTarget.id ? 'Deleting...' : 'Delete Forever'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <TeamInvoiceStatementModal
           isOpen={isStatementModalOpen}

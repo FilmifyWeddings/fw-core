@@ -892,13 +892,20 @@ export function LeadInsiderDrawer({
 
     try {
       const tenantId = lead.tenant_id || lead.workspace_id;
-      // Log comment event inside live_logs table
+      // Log comment event inside live_logs table with full comment text & author details
       await supabase.from('live_logs').insert({
         workspace_id: tenantId,
         lead_id: lead.id,
         event_type: 'comment_added',
-        message: `${authorProfile.name} added comment for client '${lead.name || lead.phone}'`,
-        metadata: { text: newComment.text, alert_flag: newComment.alert_flag, followup_at: newComment.followup_at }
+        message: `${authorProfile.name} (${authorProfile.role || 'Team'}) added comment: "${newComment.text}"`,
+        metadata: {
+          comment_id: newComment.id,
+          text: newComment.text,
+          actor_name: authorProfile.name,
+          actor_role: authorProfile.role || 'Team',
+          alert_flag: newComment.alert_flag,
+          followup_at: newComment.followup_at
+        }
       });
     } catch (err) {
       console.error('Error logging comment:', err);
@@ -907,11 +914,13 @@ export function LeadInsiderDrawer({
 
   // Edit Comment Text
   const handleUpdateComment = async (commentId: string, currentThread: LeadComment) => {
-    if (!editingCommentText.trim()) return;
+    const nextText = editingCommentText.trim();
+    if (!nextText) return;
+    const oldText = currentThread.text || '';
     
     const updatedComments = commentsList.map(c => {
       if (c.id === commentId) {
-        return { ...c, text: editingCommentText.trim() };
+        return { ...c, text: nextText };
       }
       return c;
     });
@@ -927,8 +936,14 @@ export function LeadInsiderDrawer({
         workspace_id: tenantId,
         lead_id: lead.id,
         event_type: 'comment_edited',
-        message: `${authorProfile.name} edited comment for client '${lead.name || lead.phone}'`,
-        metadata: { comment_id: commentId }
+        message: `${authorProfile.name} (${authorProfile.role || 'Team'}) edited comment: "${oldText}" → "${nextText}"`,
+        metadata: {
+          comment_id: commentId,
+          old_text: oldText,
+          new_text: nextText,
+          actor_name: authorProfile.name,
+          actor_role: authorProfile.role || 'Team',
+        }
       });
     } catch (_) {}
   };
@@ -936,6 +951,8 @@ export function LeadInsiderDrawer({
   // Delete Comment Thread
   const handleDeleteComment = async (commentId: string) => {
     if (!confirm('Are you sure you want to delete this comment?')) return;
+    const deletedComment = commentsList.find(c => c.id === commentId);
+    const deletedText = deletedComment?.text || '';
     
     const updatedComments = commentsList.filter(c => c.id !== commentId);
     handleFieldChange({ comments: updatedComments as any });
@@ -947,8 +964,13 @@ export function LeadInsiderDrawer({
         workspace_id: tenantId,
         lead_id: lead.id,
         event_type: 'comment_deleted',
-        message: `${authorProfile.name} deleted comment for client '${lead.name || lead.phone}'`,
-        metadata: { comment_id: commentId }
+        message: `${authorProfile.name} (${authorProfile.role || 'Team'}) deleted comment: "${deletedText}"`,
+        metadata: {
+          comment_id: commentId,
+          deleted_text: deletedText,
+          actor_name: authorProfile.name,
+          actor_role: authorProfile.role || 'Team',
+        }
       });
     } catch (_) {}
   };
@@ -1588,7 +1610,7 @@ export function LeadInsiderDrawer({
         case 'comment':
           return <MessageSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />;
         case 'lead_created':
-          return <Sparkles className="w-4 h-4 text-amber-500" />;
+          return <Activity className="w-4 h-4 text-slate-500 dark:text-zinc-400" />;
         default:
           return <Activity className="w-4 h-4 text-slate-500 dark:text-zinc-400" />;
       }
@@ -1810,7 +1832,7 @@ export function LeadInsiderDrawer({
 
         {/* Tab Selection */}
         {!commentsOnlyMode && (
-          <div className="flex border-b border-slate-200/80 dark:border-zinc-850 bg-white/50 dark:bg-[#141312]/50 p-1.5 gap-1 shrink-0 px-4">
+          <div className="flex items-center border-b border-slate-200/80 dark:border-zinc-850 bg-white/70 dark:bg-[#141312]/70 px-3 py-2 gap-1.5 shrink-0 overflow-x-auto no-scrollbar">
             {[
               { id: 'overview', label: 'Details', icon: Briefcase },
               { id: 'comments_timeline', label: 'Comments', icon: MessageSquare },
@@ -1823,14 +1845,15 @@ export function LeadInsiderDrawer({
               return (
                 <button
                   key={t.id}
+                  type="button"
                   onClick={() => setActiveTab(t.id as any)}
-                  className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-[11px] font-bold rounded-xl transition-all ${
+                  className={`shrink-0 whitespace-nowrap flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-bold rounded-xl transition-all cursor-pointer ${
                     active 
                       ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white shadow-xs' 
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+                      : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800/80 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.label}</span>
                 </button>
               );
@@ -2323,7 +2346,7 @@ export function LeadInsiderDrawer({
                                 ) : (act.type?.includes('quote') || act.type?.includes('quotation')) ? (
                                   <FileText className="w-4 h-4 text-emerald-600" />
                                 ) : (
-                                  <Sparkles className="w-4 h-4 text-amber-500" />
+                                  <Activity className="w-4 h-4 text-slate-400" />
                                 )}
                               </div>
                               <div className="min-w-0 flex-1">
@@ -2345,8 +2368,8 @@ export function LeadInsiderDrawer({
                           ))
                         ) : (
                           <div className="bg-white dark:bg-[#141312] border border-slate-200/80 dark:border-zinc-800/80 rounded-2xl p-3 flex items-center gap-3 shadow-xs">
-                            <div className="w-8 h-8 rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                              <Sparkles className="w-4 h-4" />
+                            <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 flex items-center justify-center shrink-0">
+                              <Activity className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 flex-1">
                               <span className="block text-xs font-bold text-slate-800 dark:text-zinc-200 truncate">

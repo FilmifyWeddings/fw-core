@@ -30,6 +30,10 @@ import {
 } from 'lucide-react';
 import { parseCoverUrl, buildCoverUrl, compressCoverImageToKB, CoverPositioning } from '@/lib/gallery-cover-utils';
 import { SparkleStar, WashiTape, HandDrawnOval, FaceAiFocusIcon } from '@/components/gallery/CoverPresetEffects';
+import EnvelopeHero from '@/components/gallery/EnvelopeHero';
+import RoyalCameoHero from '@/components/gallery/RoyalCameoHero';
+import PlayingCardHero from '@/components/gallery/PlayingCardHero';
+import CinemaRevealHero from '@/components/gallery/CinemaRevealHero';
 
 export type PresetId =
   | 'cinematic_hero'
@@ -38,7 +42,14 @@ export type PresetId =
   | 'split_atelier'
   | 'monochrome_portal'
   | 'vintage_scrapbook'
-  | 'grand_maison';
+  | 'grand_maison'
+  | 'editorial_poster'
+  | 'postage_stamp'
+  | 'heirloom_stamp'
+  | 'envelope_keepsake'
+  | 'royal_cameo'
+  | 'lucky_card'
+  | 'cinema_reveal';
 
 export interface GalleryLayoutConfig {
   style: 'masonry' | 'justified';
@@ -50,6 +61,7 @@ export interface GalleryDesignConfig {
   preset: PresetId;
   palette: {
     canvasBg: string;
+    galleryBg?: string;
     textColor: string;
     accentColor: string;
     subtextColor?: string;
@@ -152,6 +164,55 @@ const PRESETS: PresetItem[] = [
     subtitle: 'High-Fashion Editorial Cover',
     tag: 'Vogue Haute Couture',
     description: 'Statuesque vertical portrait flanked by fine art quotes and a massive bottom luxury serif headline.',
+  },
+  {
+    id: 'editorial_poster',
+    name: 'Editorial Poster',
+    subtitle: 'Magazine Print Frame',
+    tag: 'Minimalist Luxe',
+    description: 'Framed editorial poster with corner labels, couple monogram, bold serif title, sharp vertical portrait, italic tagline, and minimal footer bar.',
+  },
+  {
+    id: 'postage_stamp',
+    name: 'Postage Stamp',
+    subtitle: 'Keepsake Heirloom Stamp',
+    tag: 'Vintage Artisan',
+    description: 'Centered cream perforated postage stamp over textured paper with corner stamp marks, stacked couple title, and minimal studio signature below.',
+  },
+  {
+    id: 'heirloom_stamp',
+    name: 'Heirloom Stamp',
+    subtitle: 'Tilted Burgundy Botanical',
+    tag: 'French Editorial',
+    description: 'Deep textured burgundy canvas with a tilted black & white perforated stamp, botanical circle emblem, tilted caption, and minimal pill arrow.',
+  },
+  {
+    id: 'envelope_keepsake',
+    name: 'Envelope Keepsake',
+    subtitle: 'Scroll-Close Animated Envelope',
+    tag: 'Interactive Motion',
+    description: '3D cream envelope with couple photo rising inside over a B&W moving backdrop. Scrolling down smoothly tucks the photo in and closes the envelope.',
+  },
+  {
+    id: 'royal_cameo',
+    name: 'Royal Cameo',
+    subtitle: 'Baroque Oval Monogram Frame',
+    tag: 'Heritage Luxury',
+    description: 'Ornate vintage baroque oval cameo framing a B&W animated couple portrait with interlocking initials monogram, couple name & date below.',
+  },
+  {
+    id: 'lucky_card',
+    name: 'Lucky in Love',
+    subtitle: 'Vintage Playing Card Deck',
+    tag: 'Interactive Shuffle',
+    description: 'Stacked vintage playing cards with couple initials, crimson heart, B&W portrait, and scroll/tap card-dealing shuffle animation.',
+  },
+  {
+    id: 'cinema_reveal',
+    name: 'Cinema Reveal',
+    subtitle: '3-Stage Scroll Zoom & Stamp',
+    tag: 'Editorial Motion',
+    description: 'Starts as a small centered portrait sliding through Color/B&W, zooms full-bleed B&W, then reveals a color scalloped stamp with giant couple title.',
   },
 ];
 
@@ -583,6 +644,228 @@ const AESTHETIC_FONTS: AestheticFontItem[] = [
   },
 ];
 
+const DEMO_COUPLE_COVER = '/images/demo-couple-cover.jpg';
+
+const PRESET_DEFAULT_PALETTES: Record<PresetId, GalleryDesignConfig['palette']> = {
+  cinematic_hero: { canvasBg: '#FAF9F5', galleryBg: '#FFFFFF', textColor: '#18181B', accentColor: '#D97706', subtextColor: '#71717A', cardBg: '#FFFFFF' },
+  monochrome_portal: { canvasBg: '#0D0E11', galleryBg: '#121317', textColor: '#F5F5F7', accentColor: '#D4AF37', subtextColor: '#9CA3AF', cardBg: '#18191E' },
+  editorial_canvas: { canvasBg: '#F4EFEA', galleryBg: '#FFFFFF', textColor: '#1C1917', accentColor: '#9B5F19', subtextColor: '#73614F', cardBg: '#FCFAF6' },
+  faded_luxe: { canvasBg: '#FAF9F5', galleryBg: '#FFFFFF', textColor: '#18181B', accentColor: '#745840', subtextColor: '#71717A', cardBg: '#FFFFFF' },
+  split_atelier: { canvasBg: '#F4EFEA', galleryBg: '#FFFFFF', textColor: '#1C1917', accentColor: '#9B5F19', subtextColor: '#73614F', cardBg: '#FCFAF6' },
+  vintage_scrapbook: { canvasBg: '#FAF7F2', galleryBg: '#FFFFFF', textColor: '#18181B', accentColor: '#8B1E1E', subtextColor: '#71717A', cardBg: '#FFFFFF' },
+  grand_maison: { canvasBg: '#540B13', galleryBg: '#FAF7F2', textColor: '#FAF7F2', accentColor: '#D4AF37', subtextColor: '#D6C7C7', cardBg: '#6B131D' },
+  editorial_poster: { canvasBg: '#F2EFE9', galleryBg: '#FFFFFF', textColor: '#18181B', accentColor: '#745840', subtextColor: '#71717A', cardBg: '#FFFFFF' },
+  postage_stamp: { canvasBg: '#42593F', galleryBg: '#FFFFFF', textColor: '#F5EFE2', accentColor: '#42593F', subtextColor: '#D8DFD4', cardBg: '#EFE7D6' },
+  heirloom_stamp: { canvasBg: '#5A2D29', galleryBg: '#FFFFFF', textColor: '#F2EAE0', accentColor: '#5A2D29', subtextColor: '#D6C4BE', cardBg: '#F2EAE0' },
+  envelope_keepsake: { canvasBg: '#1C1C1F', galleryBg: '#FFFFFF', textColor: '#272320', accentColor: '#52634F', subtextColor: '#71717A', cardBg: '#969B86' },
+  royal_cameo: { canvasBg: '#DEDBD2', galleryBg: '#FFFFFF', textColor: '#2F2C27', accentColor: '#8C7A63', subtextColor: '#6B655B', cardBg: '#F4F2EC' },
+  lucky_card: { canvasBg: '#1A2823', galleryBg: '#FFFFFF', textColor: '#F5EFE2', accentColor: '#7C1A1F', subtextColor: '#C9C2B6', cardBg: '#E6DDD0' },
+  cinema_reveal: { canvasBg: '#FFFFFF', galleryBg: '#FFFFFF', textColor: '#FFFFFF', accentColor: '#FFFFFF', subtextColor: '#71717A', cardBg: '#FFFFFF' },
+};
+
+function isHexLight(hex?: string): boolean {
+  if (!hex || !/^#[0-9A-Fa-f]{6}$/.test(hex)) return false;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 155;
+}
+
+const PAPER_NOISE_SVG =
+  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")";
+
+const HEAVY_PAPER_NOISE_SVG =
+  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.78' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='1.7' intercept='-0.35'/%3E%3CfeFuncG type='linear' slope='1.7' intercept='-0.35'/%3E%3CfeFuncB type='linear' slope='1.7' intercept='-0.35'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E\")";
+
+function HeirloomFloralSeal({ color, className }: { color: string; className?: string }) {
+  return (
+    <div
+      className={className}
+      aria-hidden="true"
+      style={{
+        backgroundColor: color,
+        WebkitMaskImage: "url('/images/heirloom-floral-seal.png')",
+        maskImage: "url('/images/heirloom-floral-seal.png')",
+        WebkitMaskSize: 'contain',
+        maskSize: 'contain',
+        WebkitMaskRepeat: 'no-repeat',
+        maskRepeat: 'no-repeat',
+        WebkitMaskPosition: 'center',
+        maskPosition: 'center',
+      }}
+    />
+  );
+}
+
+function HeirloomDove({ color, className }: { color: string; className?: string }) {
+  return (
+    <div
+      className={className}
+      aria-hidden="true"
+      style={{
+        backgroundColor: color,
+        WebkitMaskImage: "url('/images/heirloom-dove.png')",
+        maskImage: "url('/images/heirloom-dove.png')",
+        WebkitMaskSize: 'contain',
+        maskSize: 'contain',
+        WebkitMaskRepeat: 'no-repeat',
+        maskRepeat: 'no-repeat',
+        WebkitMaskPosition: 'center',
+        maskPosition: 'center',
+      }}
+    />
+  );
+}
+
+function StampFrame({
+  stampColor,
+  padding = 12,
+  holeRadius = 4,
+  step = 13,
+  children,
+}: {
+  stampColor: string;
+  padding?: number;
+  holeRadius?: number;
+  step?: number;
+  children: React.ReactNode;
+}) {
+  const maskId = React.useId().replace(/:/g, '');
+  const innerRef = React.useRef<HTMLDivElement>(null);
+  const [size, setSize] = React.useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const totalPad = padding + holeRadius;
+
+  React.useLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      // Measure un-scaled offsetWidth/offsetHeight so CSS transforms (Desktop zoom / tilt) never distort perforations
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (w > 0 && h > 0) setSize({ w, h });
+      else if (r.width > 0 && r.height > 0) setSize({ w: Math.round(r.width), h: Math.round(r.height) });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const W = size.w;
+  const H = size.h;
+
+  // Compute exact symmetric perforation positions so all 4 corners are solid crisp square teeth
+  const holesX: number[] = [];
+  if (W > step * 1.5) {
+    const innerSpan = W - step * 1.2;
+    const count = Math.max(2, Math.round(innerSpan / step));
+    const actualStep = innerSpan / (count - 1);
+    const startX = (W - innerSpan) / 2;
+    for (let i = 0; i < count; i++) holesX.push(startX + i * actualStep);
+  }
+
+  const holesY: number[] = [];
+  if (H > step * 1.5) {
+    const innerSpan = H - step * 1.2;
+    const count = Math.max(2, Math.round(innerSpan / step));
+    const actualStep = innerSpan / (count - 1);
+    const startY = (H - innerSpan) / 2;
+    for (let i = 0; i < count; i++) holesY.push(startY + i * actualStep);
+  }
+
+  return (
+    <div
+      ref={innerRef}
+      className="relative inline-block"
+      style={{ padding: `${totalPad}px` }}
+    >
+      {W > 0 && H > 0 ? (
+        <svg
+          width={W}
+          height={H}
+          viewBox={`0 0 ${W} ${H}`}
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          aria-hidden="true"
+        >
+          <defs>
+            <mask id={`stamp-mask-${maskId}`}>
+              <rect x="0" y="0" width={W} height={H} fill="white" />
+              {holesX.map((cx, i) => (
+                <React.Fragment key={`hx-${i}`}>
+                  <circle cx={cx} cy={0} r={holeRadius} fill="black" />
+                  <circle cx={cx} cy={H} r={holeRadius} fill="black" />
+                </React.Fragment>
+              ))}
+              {holesY.map((cy, i) => (
+                <React.Fragment key={`hy-${i}`}>
+                  <circle cx={0} cy={cy} r={holeRadius} fill="black" />
+                  <circle cx={W} cy={cy} r={holeRadius} fill="black" />
+                </React.Fragment>
+              ))}
+            </mask>
+          </defs>
+          <rect
+            x="0"
+            y="0"
+            width={W}
+            height={H}
+            fill={stampColor}
+            mask={`url(#stamp-mask-${maskId})`}
+          />
+        </svg>
+      ) : (
+        <div className="absolute inset-0 pointer-events-none" style={{ backgroundColor: stampColor }} />
+      )}
+      <div className="relative z-10">{children}</div>
+    </div>
+  );
+}
+
+function DesktopScaledViewport({ children }: { children: React.ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.55);
+  const DESKTOP_W = 1024;
+  const DESKTOP_H = 620;
+
+  useEffect(() => {
+    const outer = outerRef.current;
+    if (!outer) return;
+    const update = () => {
+      const w = outer.clientWidth;
+      const nextScale = w > 0 ? Math.min(1, w / DESKTOP_W) : 0.55;
+      setScale(nextScale);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(outer);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <div ref={outerRef} className="w-full overflow-hidden">
+      <div
+        className="relative overflow-hidden mx-auto"
+        style={{ width: `${DESKTOP_W * scale}px`, height: `${Math.round(DESKTOP_H * scale)}px` }}
+      >
+        <div
+          ref={innerRef}
+          className="origin-top-left"
+          style={{
+            width: `${DESKTOP_W}px`,
+            height: `${DESKTOP_H}px`,
+            transform: `scale(${scale})`,
+            overflowY: 'auto',
+          }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface GalleryDesignStudioProps {
   gallery?: any;
   photos?: any[];
@@ -603,6 +886,7 @@ export default function GalleryDesignStudio({
   // Top 4 Tabs: Presets, Palette, Fonts, Layout
   const [activeTab, setActiveTab] = useState<'presets' | 'palette' | 'fonts' | 'layout'>('presets');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [mobileStudioPane, setMobileStudioPane] = useState<'controls' | 'preview'>('controls');
   const [paletteMode, setPaletteMode] = useState<'light' | 'dark'>('light');
   const [saving, setSaving] = useState(false);
   const [isCoverModalOpen, setIsCoverModalOpen] = useState(false);
@@ -639,6 +923,13 @@ export default function GalleryDesignStudio({
         'monochrome_portal',
         'vintage_scrapbook',
         'grand_maison',
+        'editorial_poster',
+        'postage_stamp',
+        'heirloom_stamp',
+        'envelope_keepsake',
+        'royal_cameo',
+        'lucky_card',
+        'cinema_reveal',
       ].includes(raw.preset)) {
         presetKey = raw.preset;
       } else if (raw.preset === 'cinematic_bleed' || raw.preset === 'torn_paper_edge' || raw.preset === 'flowing_silk_veil') {
@@ -677,6 +968,25 @@ export default function GalleryDesignStudio({
   }, [gallery]);
 
   const [design, setDesign] = useState<GalleryDesignConfig>(initialDesign);
+
+  // Per-preset palette isolation: changing palette on one preset never leaks to another preset
+  const presetPalettesRef = useRef<Partial<Record<PresetId, GalleryDesignConfig['palette']>>>({
+    [initialDesign.preset]: initialDesign.palette,
+  });
+
+  const handleSelectPreset = (nextPreset: PresetId) => {
+    setDesign((prev) => {
+      // Save current preset's palette before switching
+      presetPalettesRef.current[prev.preset] = prev.palette;
+      const nextPalette =
+        presetPalettesRef.current[nextPreset] || PRESET_DEFAULT_PALETTES[nextPreset];
+      return {
+        ...prev,
+        preset: nextPreset,
+        palette: { ...nextPalette },
+      };
+    });
+  };
 
   // Studio branding details
   const studioBranding = gallery?.studio_branding;
@@ -793,10 +1103,29 @@ export default function GalleryDesignStudio({
     }
 
     setIsUploadingCover(true);
-    showToast('Uploading high-resolution cover photo...', 'loading');
+    showToast(
+      isGlobalDefault ? 'Loading demo photo for preview...' : 'Uploading high-resolution cover photo...',
+      'loading'
+    );
 
     try {
       const compressedFile = await compressCoverImageToKB(file, { maxWidth: 1600, quality: 0.82 });
+
+      // Global Defaults mode: local temporary demo preview only (never uploaded to server/storage)
+      if (isGlobalDefault) {
+        const localBlobUrl = URL.createObjectURL(compressedFile);
+        const compositeUrl = buildCoverUrl(localBlobUrl, { x: 50, y: 25, zoom: 100 }, { x: 50, y: 25, zoom: 100 });
+        setDesign((prev) => ({
+          ...prev,
+          cover: {
+            ...(prev.cover || { overlayOpacity: 45, focalPoint: { x: 50, y: 25 } }),
+            url: compositeUrl,
+          },
+        }));
+        showToast('Demo photo loaded! Temporary preview only — not saved to storage.', 'success');
+        return;
+      }
+
       const filename = `cover_${Date.now()}_${compressedFile.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
 
       // 1. Request upload authorization URL (accepts both galleryId and gallery_id)
@@ -910,12 +1239,19 @@ export default function GalleryDesignStudio({
 
     try {
       if (isGlobalDefault) {
+        // Never persist temporary demo blob URLs to backend storage/database
+        const safeDesign = {
+          ...design,
+          cover: design.cover?.url?.startsWith('blob:')
+            ? { ...design.cover, url: '' }
+            : design.cover,
+        };
         const res = await fetch('/api/gallery/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             settings: {
-              gallery_design: design,
+              gallery_design: safeDesign,
             },
           }),
         });
@@ -972,6 +1308,12 @@ export default function GalleryDesignStudio({
       return;
     }
 
+    const resolvedGalleryBg =
+      design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317');
+    const resolvedGalleryText = isHexLight(resolvedGalleryBg)
+      ? (isHexLight(design.palette.textColor) ? '#18181B' : design.palette.textColor)
+      : (isHexLight(design.palette.textColor) ? design.palette.textColor : '#F5F5F7');
+
     // Open a blank tab immediately to avoid popup blocker after async await
     const previewWindow = typeof window !== 'undefined' ? window.open('about:blank', '_blank') : null;
     if (previewWindow) {
@@ -1007,7 +1349,7 @@ export default function GalleryDesignStudio({
   };
 
   return (
-    <div className="w-full bg-[#FAF9F5] text-zinc-900 select-none">
+    <div className="w-full bg-[#FAF9F5] text-zinc-900 select-none rounded-3xl">
       <input
         type="file"
         ref={fileInputRef}
@@ -1017,7 +1359,7 @@ export default function GalleryDesignStudio({
       />
 
       {/* ── TOP HEADER ACTION BAR ── */}
-      <div className="border-b border-[#E7E2D8] bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs">
+      <div className="border-b border-[#E7E2D8] bg-white px-6 py-4 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs rounded-t-3xl">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-2xl bg-amber-500/10 text-amber-700 flex items-center justify-center font-bold">
             <Palette className="w-5 h-5" />
@@ -1064,16 +1406,45 @@ export default function GalleryDesignStudio({
       </div>
 
       {/* ── 2-COLUMN MAIN STUDIO WORKSPACE ── */}
-      <div className="max-w-[1720px] mx-auto p-4 sm:p-6 lg:p-8">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="max-w-[1720px] mx-auto p-3 sm:p-5 lg:p-8 rounded-b-3xl">
+        {/* Mobile / Tablet Pane Switcher (hidden on Desktop lg+) */}
+        <div className="lg:hidden grid grid-cols-2 p-1 bg-[#F4F1EA] rounded-2xl border border-[#E7E2D8] gap-1 mb-4">
+          <button
+            type="button"
+            onClick={() => setMobileStudioPane('controls')}
+            className={`py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              mobileStudioPane === 'controls'
+                ? 'bg-white text-zinc-950 shadow-sm border border-black/5'
+                : 'text-zinc-500'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5 text-amber-600" />
+            <span>Customize</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileStudioPane('preview')}
+            className={`py-2 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              mobileStudioPane === 'preview'
+                ? 'bg-white text-zinc-950 shadow-sm border border-black/5'
+                : 'text-zinc-500'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5 text-amber-600" />
+            <span>Live Preview</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
           
           {/* ═════════════════════════════════════════════════════════════
               LEFT COLUMN: DESIGN CONTROLS (INDEPENDENT SCROLL)
           ═════════════════════════════════════════════════════════════ */}
-          <div className="lg:col-span-6 xl:col-span-5 overflow-y-auto max-h-[calc(100vh-140px)] pr-2 space-y-6 scrollbar-thin">
+          <div className={`${mobileStudioPane === 'controls' ? 'block' : 'hidden lg:block'} lg:col-span-6 xl:col-span-5 lg:sticky lg:top-[96px] lg:self-start lg:overflow-y-auto lg:max-h-[calc(100vh-130px)] lg:pr-2 space-y-5 scrollbar-thin`}>
             
-            {/* 4 Main Tabs: Presets, Palette, Fonts, Layout */}
-            <div className="grid grid-cols-4 p-1.5 bg-[#F4F1EA] rounded-2xl border border-[#E7E2D8] gap-1">
+            {/* 4 Main Tabs: Presets, Palette, Fonts, Layout (Sticky / Frozen while scrolling below) */}
+            <div className="sticky top-0 z-20 -mt-1 pt-1 pb-2 bg-[#FAF9F5]">
+              <div className="grid grid-cols-4 p-1.5 bg-[#F4F1EA] rounded-2xl border border-[#E7E2D8] gap-1 shadow-2xs">
               <button
                 type="button"
                 onClick={() => setActiveTab('presets')}
@@ -1125,6 +1496,7 @@ export default function GalleryDesignStudio({
                 <Grid className="w-3.5 h-3.5 text-amber-600" />
                 <span>Layout</span>
               </button>
+              </div>
             </div>
 
             {/* ─────────────────────────────────────────────────────────
@@ -1133,19 +1505,25 @@ export default function GalleryDesignStudio({
             {activeTab === 'presets' && (
               <div className="space-y-6">
                 
-                {/* Cover Photo Status & Event Cover Customizer Card */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#E7E2D8] shadow-xs space-y-3">
+                {/* Cover Photo Status & Event Cover Customizer Card (Compact) */}
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-white border border-[#E7E2D8] shadow-xs space-y-2">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <ImageIcon className="w-4 h-4 text-amber-600" />
-                      <span className="text-xs font-bold text-zinc-900">Event Cover Photograph</span>
+                    <div className="flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
+                      <span className="text-[11px] font-bold text-zinc-900">
+                        {isGlobalDefault ? 'Demo Cover Photograph' : 'Event Cover Photograph'}
+                      </span>
                     </div>
-                    {coverPositioning.url ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                    {isGlobalDefault ? (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-bold">
+                        For Demo
+                      </span>
+                    ) : coverPositioning.url ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold">
                         Focal Set
                       </span>
                     ) : (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[9px] font-bold">
                         No Cover Set
                       </span>
                     )}
@@ -1188,15 +1566,23 @@ export default function GalleryDesignStudio({
                   ) : (
                     <div
                       onClick={() => setIsCoverModalOpen(true)}
-                      className="border-2 border-dashed border-amber-300 hover:border-amber-500 rounded-xl p-5 text-center bg-amber-50/40 hover:bg-amber-50/70 transition-all cursor-pointer space-y-1.5"
+                      className="border border-dashed border-amber-300 hover:border-amber-500 rounded-xl px-3 py-2.5 bg-amber-50/40 hover:bg-amber-50/70 transition-all cursor-pointer flex items-center gap-3"
                     >
-                      <div className="w-9 h-9 rounded-full bg-amber-500/20 text-amber-700 flex items-center justify-center mx-auto">
-                        <Upload className="w-4 h-4" />
+                      <div className="w-8 h-8 rounded-full bg-amber-500/20 text-amber-700 flex items-center justify-center shrink-0">
+                        <Upload className="w-3.5 h-3.5" />
                       </div>
-                      <p className="text-xs font-bold text-amber-950">Upload &amp; Customize Event Cover Photo</p>
-                      <p className="text-[10px] text-amber-700/80">
-                        Adjust focal centers &amp; zoom independently for Desktop and Mobile
-                      </p>
+                      <div className="min-w-0 text-left">
+                        <p className="text-[11px] font-bold text-amber-950 truncate">
+                          {isGlobalDefault
+                            ? 'Upload Photo to Test Preview (For Demo Only)'
+                            : 'Upload & Customize Event Cover Photo'}
+                        </p>
+                        <p className="text-[9.5px] text-amber-700/80 leading-tight">
+                          {isGlobalDefault
+                            ? 'Temporary local preview only — not saved to backend storage.'
+                            : 'Adjust focal centers & zoom for Desktop and Mobile'}
+                        </p>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1209,44 +1595,50 @@ export default function GalleryDesignStudio({
                   </p>
                 </div>
 
-                {/* 4 Handcrafted Presets Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {PRESETS.map((preset) => {
+                {/* Presets Cards (Compact 2-col on mobile/desktop; Cinematic Hero & Monochrome Portal hidden) */}
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  {PRESETS.filter(
+                    (preset) => preset.id !== 'cinematic_hero' && preset.id !== 'monochrome_portal'
+                  ).map((preset) => {
                     const isSelected = design.preset === preset.id;
+                    const presetThumbUrl = coverPositioning.url || DEMO_COUPLE_COVER;
+                    const thumbFocalX = coverPositioning.url ? coverPositioning.desktop.x : 50;
+                    const thumbFocalY = coverPositioning.url ? coverPositioning.desktop.y : 22;
 
                     return (
                       <div
                         key={preset.id}
-                        onClick={() => setDesign((prev) => ({ ...prev, preset: preset.id }))}
-                        className={`p-4 rounded-2xl border-2 transition-all cursor-pointer relative flex flex-col justify-between space-y-3 ${
+                        onClick={() => handleSelectPreset(preset.id)}
+                        className={`p-2.5 rounded-2xl border-2 transition-all cursor-pointer relative flex flex-col justify-between space-y-2 ${
                           isSelected
                             ? 'border-amber-600 bg-amber-50/30 shadow-md ring-2 ring-amber-600/20'
                             : 'border-[#E7E2D8] bg-white hover:border-zinc-400'
                         }`}
                       >
                         {/* Mini Visual Diagram Representation */}
-                        <div className="w-full h-32 rounded-xl bg-zinc-950 overflow-hidden relative flex flex-col justify-between p-2.5 text-white">
-                          {coverPositioning.url && (
-                            <img
-                              src={coverPositioning.url}
-                              alt={preset.name}
-                              className={`absolute inset-0 w-full h-full object-cover transition-opacity ${
-                                preset.id === 'faded_luxe' ? 'opacity-40 filter brightness-110' : 'opacity-70'
-                              }`}
-                              style={{
-                                objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                              }}
-                            />
+                        <div className="w-full h-24 sm:h-28 rounded-xl bg-zinc-950 overflow-hidden relative flex flex-col justify-between p-2 text-white">
+                          <img
+                            src={presetThumbUrl}
+                            alt={preset.name}
+                            className={`absolute inset-0 w-full h-full object-cover transition-opacity ${
+                              preset.id === 'faded_luxe' ? 'opacity-70 filter brightness-105' : 'opacity-85'
+                            }`}
+                            style={{
+                              objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                            }}
+                          />
+                          {preset.id === 'cinematic_hero' && (
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-black/10 pointer-events-none" />
                           )}
 
                           {/* Center / Layout Representation */}
                           {preset.id === 'cinematic_hero' && (
-                            <div className="relative z-10 text-center pb-1 space-y-0.5 my-auto">
-                              <span className="text-[7px] uppercase font-mono tracking-widest text-amber-300">
+                            <div className="relative z-10 text-center pb-1 space-y-0.5 mt-auto">
+                              <span className="text-[7px] uppercase font-mono tracking-widest text-amber-300 block">
                                 GALLERY BY
                               </span>
-                              <div className="text-[11px] font-serif font-normal capitalize">{coupleName}</div>
-                              <span className="text-[7px] font-mono opacity-60">{eventDateFormatted}</span>
+                              <div className="text-[11px] font-serif font-normal capitalize drop-shadow-sm">{coupleName}</div>
+                              <span className="text-[7px] font-mono opacity-80 block">{eventDateFormatted}</span>
                             </div>
                           )}
 
@@ -1255,29 +1647,27 @@ export default function GalleryDesignStudio({
                               <span className="text-[6px] font-mono uppercase tracking-widest opacity-60">TERRE VERDE</span>
                               <div className="text-[10px] font-serif tracking-[0.2em] uppercase font-bold">{coupleName}</div>
                               <div className="w-12 h-16 rounded-xs bg-zinc-800 overflow-hidden shadow-xs">
-                                {coverPositioning.url && (
-                                  <img
-                                    src={coverPositioning.url}
-                                    alt=""
-                                    className="w-full h-full object-cover"
-                                    style={{
-                                      objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                                    }}
-                                  />
-                                )}
+                                <img
+                                  src={presetThumbUrl}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                  style={{
+                                    objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                                  }}
+                                />
                               </div>
                               <span className="text-[6px] font-mono opacity-50">{eventDateFormatted}</span>
                             </div>
                           )}
 
                           {preset.id === 'faded_luxe' && (
-                            <div className="absolute inset-0 bg-gradient-to-t from-white via-white/80 to-transparent flex flex-col justify-end p-2 text-zinc-900">
+                            <div className="absolute inset-0 bg-gradient-to-t from-white via-white/75 to-white/10 flex flex-col justify-end p-2 text-zinc-900">
                               <div className="space-y-0.5 text-center">
-                                <span className="text-[5.5px] font-mono uppercase tracking-widest text-zinc-500 block">
+                                <span className="text-[5.5px] font-mono uppercase tracking-widest text-zinc-600 block">
                                   GALLERY BY
                                 </span>
                                 <div className="text-[8.5px] font-serif font-bold uppercase leading-tight truncate">{coupleName}</div>
-                                <span className="text-[5.5px] font-mono text-zinc-400 block">{eventDateFormatted}</span>
+                                <span className="text-[5.5px] font-mono text-zinc-500 block">{eventDateFormatted}</span>
                               </div>
                             </div>
                           )}
@@ -1292,44 +1682,38 @@ export default function GalleryDesignStudio({
                                 <span className="text-[5px] font-mono opacity-50">{eventDateFormatted}</span>
                               </div>
                               <div className="bg-zinc-800 overflow-hidden">
-                                {coverPositioning.url && (
-                                  <img
-                                    src={coverPositioning.url}
-                                    alt=""
-                                    className="w-full h-full object-cover"
-                                    style={{
-                                      objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                                    }}
-                                  />
-                                )}
+                                <img
+                                  src={presetThumbUrl}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                  style={{
+                                    objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                                  }}
+                                />
                               </div>
                             </div>
                           )}
 
                           {preset.id === 'monochrome_portal' && (
                             <div className="absolute inset-0 bg-zinc-950 flex flex-col items-center justify-between p-1.5">
-                              {coverPositioning.url && (
-                                <img
-                                  src={coverPositioning.url}
-                                  alt=""
-                                  className="absolute inset-0 w-full h-full object-cover filter grayscale contrast-125 brightness-50"
-                                  style={{
-                                    objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                                  }}
-                                />
-                              )}
+                              <img
+                                src={presetThumbUrl}
+                                alt=""
+                                className="absolute inset-0 w-full h-full object-cover filter grayscale contrast-125 brightness-50"
+                                style={{
+                                  objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                                }}
+                              />
                               <span className="relative z-10 text-[6px] font-mono uppercase tracking-widest text-white/80">✦ {studioName.slice(0, 8)} ✦</span>
                               <div className="w-14 h-18 rounded-t-full rounded-b-xs border border-white/50 overflow-hidden shadow-lg relative z-10 bg-zinc-900">
-                                {coverPositioning.url && (
-                                  <img
-                                    src={coverPositioning.url}
-                                    alt=""
-                                    className="w-full h-full object-cover"
-                                    style={{
-                                      objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                                    }}
-                                  />
-                                )}
+                                <img
+                                  src={presetThumbUrl}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                  style={{
+                                    objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                                  }}
+                                />
                               </div>
                               <span className="relative z-10 text-[7px] font-serif text-white capitalize font-semibold drop-shadow-sm">{coupleName}</span>
                             </div>
@@ -1338,14 +1722,17 @@ export default function GalleryDesignStudio({
                           {preset.id === 'vintage_scrapbook' && (
                             <div
                               className="absolute inset-0 p-2 flex flex-col justify-between overflow-hidden transition-colors duration-300"
-                              style={{ backgroundColor: design.palette.canvasBg, color: design.palette.textColor }}
+                              style={{
+                                backgroundColor: isSelected ? design.palette.canvasBg : '#FAF7F2',
+                                color: isSelected ? design.palette.textColor : '#18181B',
+                              }}
                             >
                               <div className="flex justify-end items-start">
                                 <div className="text-right">
                                   <span className="text-[5px] font-mono block opacity-50">OUR</span>
                                   <span
                                     className="text-[7px] font-serif italic leading-none block"
-                                    style={{ color: design.palette.accentColor }}
+                                    style={{ color: isSelected ? design.palette.accentColor : '#8B1E1E' }}
                                   >
                                     Forever
                                   </span>
@@ -1356,7 +1743,10 @@ export default function GalleryDesignStudio({
                                   <span>Timeless vows</span>
                                   <div
                                     className="mt-1 px-1 py-0.5 rounded-full border text-[5px] font-mono inline-block font-semibold"
-                                    style={{ borderColor: design.palette.accentColor, color: design.palette.accentColor }}
+                                    style={{
+                                      borderColor: isSelected ? design.palette.accentColor : '#8B1E1E',
+                                      color: isSelected ? design.palette.accentColor : '#8B1E1E',
+                                    }}
                                   >
                                     {eventDateFormatted.slice(0, 6)}
                                   </div>
@@ -1364,16 +1754,14 @@ export default function GalleryDesignStudio({
                                 <div className="relative w-14 h-18 bg-white p-1 pb-2 shadow-md rotate-3 border border-stone-200/60 shrink-0">
                                   <div className="absolute -top-1 left-1 w-5 h-1.5 bg-amber-100/90 -rotate-12 border-t border-amber-200/50" />
                                   <div className="w-full h-full bg-stone-900 overflow-hidden">
-                                    {coverPositioning.url && (
-                                      <img
-                                        src={coverPositioning.url}
-                                        alt=""
-                                        className="w-full h-full object-cover"
-                                        style={{
-                                          objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                                        }}
-                                      />
-                                    )}
+                                    <img
+                                      src={presetThumbUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover"
+                                      style={{
+                                        objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                                      }}
+                                    />
                                   </div>
                                 </div>
                               </div>
@@ -1387,16 +1775,14 @@ export default function GalleryDesignStudio({
                               <div className="relative my-auto flex items-center justify-center w-full">
                                 <span className="text-[5px] opacity-60 tracking-widest uppercase mr-1">fine art •</span>
                                 <div className="w-12 h-16 bg-stone-900 overflow-hidden border border-white/20 shrink-0">
-                                  {coverPositioning.url && (
-                                    <img
-                                      src={coverPositioning.url}
-                                      alt=""
-                                      className="w-full h-full object-cover"
-                                      style={{
-                                        objectPosition: `${coverPositioning.desktop.x}% ${coverPositioning.desktop.y}%`,
-                                      }}
-                                    />
-                                  )}
+                                  <img
+                                    src={presetThumbUrl}
+                                    alt=""
+                                    className="w-full h-full object-cover"
+                                    style={{
+                                      objectPosition: `${thumbFocalX}% ${thumbFocalY}%`,
+                                    }}
+                                  />
                                 </div>
                                 <span className="text-[5px] opacity-60 tracking-widest uppercase ml-1">• cinema</span>
                               </div>
@@ -1406,6 +1792,438 @@ export default function GalleryDesignStudio({
                               </div>
                             </div>
                           )}
+
+                          {preset.id === 'editorial_poster' && (() => {
+                            const parts = coupleName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+                            const initA = (parts[0] || coupleName || 'A').charAt(0).toUpperCase();
+                            const initB = (parts[1] || coupleName.slice(1) || 'B').charAt(0).toUpperCase();
+                            return (
+                              <div
+                                className="absolute inset-0 p-1.5 flex flex-col justify-between items-center overflow-hidden"
+                                style={{
+                                  backgroundColor: isSelected ? (design.palette.canvasBg || '#F2EFE9') : '#F2EFE9',
+                                  color: isSelected ? (design.palette.textColor || '#18181B') : '#18181B',
+                                }}
+                              >
+                                <div className="w-full flex items-center justify-between text-[3.5px] font-mono uppercase tracking-[0.14em] opacity-70 px-0.5">
+                                  <span>Wedding</span>
+                                  <span className="font-serif italic text-[5.5px] leading-none tracking-[-0.12em] opacity-100">{initA}{initB}</span>
+                                  <span>Archive</span>
+                                </div>
+                                <div className="text-center leading-none w-full px-0.5">
+                                  <div
+                                    className="text-[7.5px] uppercase tracking-[0.06em] font-normal truncate"
+                                    style={{ fontFamily: design.typography.headingFont }}
+                                  >
+                                    {coupleName}
+                                  </div>
+                                  <span className="text-[3.5px] font-mono uppercase tracking-[0.35em] opacity-65 block mt-0.5">Gallery</span>
+                                </div>
+                                <div className="w-11 h-14 overflow-hidden bg-stone-200 shrink-0 my-0.5">
+                                  <img
+                                    src={presetThumbUrl}
+                                    alt=""
+                                    className="w-full h-full object-cover"
+                                    style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                  />
+                                </div>
+                                <div className="text-center w-full space-y-0.5">
+                                  <div className="text-[4.5px] font-serif italic opacity-80">relive the way it felt.</div>
+                                  <div className="border-t border-current/20 pt-0.5 flex items-center justify-between text-[3px] font-mono uppercase tracking-wider opacity-60 px-0.5">
+                                    <span className="truncate max-w-[38px]">{studioName}</span>
+                                    <span>{eventDateFormatted}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {preset.id === 'postage_stamp' && (() => {
+                            const isCustom = isSelected && design.palette.canvasBg && design.palette.canvasBg !== '#FAF9F5';
+                            const stampBg = isCustom ? design.palette.canvasBg : '#42593F';
+                            const stampText = isCustom ? design.palette.textColor : '#F5EFE2';
+                            const stampBorderColor = isCustom ? (design.palette.cardBg || '#EFE7D6') : '#EFE7D6';
+                            const yearLabel = eventDateFormatted.match(/\d{4}/)?.[0] || '2026';
+                            return (
+                              <div
+                                className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 overflow-hidden p-2"
+                                style={{ backgroundColor: stampBg, color: stampText }}
+                              >
+                                <div
+                                  className="absolute inset-0 opacity-20 mix-blend-overlay pointer-events-none"
+                                  style={{ backgroundImage: PAPER_NOISE_SVG, backgroundSize: '140px 140px' }}
+                                />
+                                <div className="relative z-10 drop-shadow-md">
+                                  <StampFrame stampColor={stampBorderColor} padding={3} holeRadius={1.8} step={6}>
+                                    <div className="relative w-12 h-16 overflow-hidden bg-stone-800">
+                                      <img
+                                        src={presetThumbUrl}
+                                        alt=""
+                                        className="w-full h-full object-cover"
+                                        style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                      />
+                                      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/20" />
+                                      <div className="absolute top-0.5 left-1 right-1 flex items-center justify-between text-[3.5px] font-serif text-white/95">
+                                        <span>{yearLabel}</span>
+                                        <span className="uppercase tracking-wider">Wedding</span>
+                                      </div>
+                                      <div
+                                        className="absolute bottom-0.5 left-1 right-1 text-[5px] text-white leading-tight font-serif drop-shadow-xs truncate"
+                                        style={{ fontFamily: design.typography.headingFont }}
+                                      >
+                                        {coupleName}
+                                      </div>
+                                    </div>
+                                  </StampFrame>
+                                </div>
+                                <div className="relative z-10 text-center leading-tight">
+                                  <span className="text-[4px] font-serif italic opacity-85 block">gallery by</span>
+                                  <span className="text-[4.5px] font-serif block truncate max-w-[90px]">{studioName}</span>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {preset.id === 'heirloom_stamp' && (() => {
+                            const isCustom = isSelected && design.palette.canvasBg && design.palette.canvasBg !== '#FAF9F5';
+                            const hBg = isCustom ? design.palette.canvasBg : '#5A2D29';
+                            const lightBg = isHexLight(hBg);
+                            const hText = isCustom
+                              ? design.palette.textColor
+                              : '#F2EAE0';
+                            const hVectorColor = lightBg
+                              ? (design.palette.accentColor && !isHexLight(design.palette.accentColor)
+                                  ? design.palette.accentColor
+                                  : (design.palette.textColor || '#3A2B1D'))
+                              : (isCustom && design.palette.cardBg && design.palette.cardBg !== '#FFFFFF' && isHexLight(design.palette.cardBg)
+                                  ? design.palette.cardBg
+                                  : '#F2EAE0');
+                            const hStampColor = lightBg
+                              ? (design.palette.accentColor && !isHexLight(design.palette.accentColor)
+                                  ? design.palette.accentColor
+                                  : (design.palette.textColor || '#3A2B1D'))
+                              : (isCustom && design.palette.cardBg && design.palette.cardBg !== '#FFFFFF'
+                                  ? design.palette.cardBg
+                                  : '#F2EAE0');
+                            const tParts = coupleName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+                            const tFirst = tParts.length >= 2 ? tParts[0].trim() : coupleName;
+                            const tSecond = tParts.length >= 2 ? tParts.slice(1).join(' ').trim() : '';
+                            return (
+                              <div
+                                className="absolute inset-0 p-2 flex flex-col justify-between overflow-hidden"
+                                style={{ backgroundColor: hBg, color: hText }}
+                              >
+                                {/* Heavy Paper Noise matching live preview */}
+                                <div
+                                  className="absolute inset-0 opacity-55 mix-blend-overlay pointer-events-none"
+                                  style={{ backgroundImage: HEAVY_PAPER_NOISE_SVG, backgroundSize: '120px 120px' }}
+                                />
+                                <div
+                                  className="absolute inset-0 opacity-24 mix-blend-soft-light pointer-events-none"
+                                  style={{ backgroundImage: PAPER_NOISE_SVG, backgroundSize: '160px 160px' }}
+                                />
+                                {/* Top "&" */}
+                                <div className="relative z-10 text-center leading-none">
+                                  <span
+                                    className="text-[10px] italic opacity-95"
+                                    style={{ fontFamily: design.typography.headingFont }}
+                                  >
+                                    {tSecond ? '&' : coupleName}
+                                  </span>
+                                </div>
+                                {/* Center: Left Name + Tilted Stamp + Exact Floral Seal + Right Name */}
+                                <div className="relative z-10 flex items-center justify-center my-auto gap-1.5">
+                                  {tSecond && (
+                                    <span
+                                      className="text-[6.5px] font-normal tracking-[0.04em] truncate max-w-[38px] text-right"
+                                      style={{ fontFamily: design.typography.headingFont }}
+                                    >
+                                      {tFirst}
+                                    </span>
+                                  )}
+                                  <div className="relative flex items-center justify-center shrink-0">
+                                    <div className="-rotate-12 drop-shadow-md relative z-10">
+                                      <StampFrame stampColor={hStampColor} padding={2.5} holeRadius={1.6} step={5.5}>
+                                        <div className="w-9 h-12 overflow-hidden bg-zinc-900">
+                                          <img
+                                            src={presetThumbUrl}
+                                            alt=""
+                                            className="w-full h-full object-cover grayscale contrast-115"
+                                            style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                          />
+                                        </div>
+                                      </StampFrame>
+                                    </div>
+                                    <HeirloomFloralSeal
+                                      color={hStampColor}
+                                      className="w-8 h-8 -ml-3 relative z-20 pointer-events-none shrink-0"
+                                    />
+                                  </div>
+                                  {tSecond && (
+                                    <span
+                                      className="text-[6.5px] font-normal tracking-[0.04em] truncate max-w-[38px] text-left"
+                                      style={{ fontFamily: design.typography.headingFont }}
+                                    >
+                                      {tSecond}
+                                    </span>
+                                  )}
+                                </div>
+                                {/* Bottom Dove + Signature */}
+                                <div className="relative z-10 flex items-center justify-between text-[3.5px] font-mono uppercase tracking-wider opacity-85">
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <HeirloomDove color={hStampColor} className="w-4 h-3 shrink-0 pointer-events-none" />
+                                    <span className="truncate max-w-[55px]">{studioName}</span>
+                                  </div>
+                                  <span className="px-1.5 py-0.5 rounded-full border border-current/60 leading-none shrink-0">→</span>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {preset.id === 'envelope_keepsake' && (() => {
+                            const envCol = isSelected && design.palette.cardBg && design.palette.cardBg !== '#FFFFFF'
+                              ? design.palette.cardBg
+                              : '#969B86';
+                            const envTxt = isSelected && isHexLight(envCol) ? design.palette.textColor : '#F7F3EC';
+                            return (
+                              <div className="absolute inset-0 bg-zinc-900 overflow-hidden flex flex-col items-center justify-center">
+                                <img
+                                  src={presetThumbUrl}
+                                  alt=""
+                                  className="absolute inset-0 w-full h-full object-cover grayscale blur-[1.5px] opacity-80 scale-110"
+                                  style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                />
+                                <div className="absolute inset-0 bg-gradient-to-b from-black/25 via-black/10 to-black/45 pointer-events-none" />
+                                <div className="relative z-10 w-[86px] h-[56px] mt-3 drop-shadow-lg">
+                                  {/* Open Rounded Euro-Flap with Calla-Lily Inner Liner */}
+                                  <div
+                                    className="absolute left-0 right-0 -top-[42px] h-[42px]"
+                                    style={{
+                                      backgroundColor: envCol,
+                                      clipPath: 'polygon(0% 100%, 4% 88%, 45% 28%, 50% 24%, 55% 28%, 96% 88%, 100% 100%)',
+                                    }}
+                                  >
+                                    <div
+                                      className="absolute inset-0 overflow-hidden"
+                                      style={{
+                                        clipPath: 'polygon(6% 100%, 10% 87%, 46% 35%, 50% 31%, 54% 35%, 90% 87%, 94% 100%)',
+                                      }}
+                                    >
+                                      <img
+                                        src="/images/envelope-lily-liner.jpg"
+                                        alt=""
+                                        className="w-full h-full object-cover object-center"
+                                      />
+                                    </div>
+                                  </div>
+                                  {/* Envelope Back Wall */}
+                                  <div
+                                    className="absolute inset-0 rounded-[2px]"
+                                    style={{ backgroundColor: envCol, filter: 'brightness(0.84)' }}
+                                  />
+                                  {/* Clean Couple Photo Card (no date overlay) */}
+                                  <div className="absolute left-[7%] right-[7%] -top-[30px] bottom-[8%] bg-[#FCFBF9] p-[2px] shadow-sm overflow-hidden z-10">
+                                    <img
+                                      src={presetThumbUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover"
+                                      style={{ objectPosition: `${thumbFocalX}% ${Math.min(thumbFocalY, 24)}%` }}
+                                    />
+                                  </div>
+                                  {/* Left & Right side fold flaps */}
+                                  <div
+                                    className="absolute inset-0 z-20"
+                                    style={{
+                                      backgroundColor: envCol,
+                                      clipPath: 'polygon(0% 0%, 52% 56%, 0% 100%)',
+                                      filter: 'brightness(0.94)',
+                                    }}
+                                  />
+                                  <div
+                                    className="absolute inset-0 z-20"
+                                    style={{
+                                      backgroundColor: envCol,
+                                      clipPath: 'polygon(100% 0%, 100% 100%, 48% 56%)',
+                                      filter: 'brightness(0.91)',
+                                    }}
+                                  />
+                                  {/* Rounded Front Trapezoid Pocket with Couple Name + Date */}
+                                  <div
+                                    className="absolute inset-0 z-20 flex flex-col items-center justify-end pb-1.5 px-1 text-center"
+                                    style={{
+                                      backgroundColor: envCol,
+                                      clipPath: 'polygon(0% 100%, 0% 88%, 32% 46%, 40% 41%, 60% 41%, 68% 46%, 100% 88%, 100% 100%)',
+                                      color: envTxt,
+                                    }}
+                                  >
+                                    <span
+                                      className="text-[5.5px] leading-tight truncate max-w-[74px]"
+                                      style={{ fontFamily: design.typography.headingFont }}
+                                    >
+                                      {coupleName}
+                                    </span>
+                                    <span className="text-[3px] font-mono uppercase tracking-[0.16em] opacity-75 truncate max-w-[74px]">
+                                      {eventDateFormatted}
+                                    </span>
+                                  </div>
+                                </div>
+                                <span
+                                  className="relative z-10 text-[4px] text-white/85 tracking-[0.06em] mt-1.5 truncate max-w-[100px]"
+                                  style={{ fontFamily: design.typography.headingFont }}
+                                >
+                                  {studioName}
+                                </span>
+                              </div>
+                            );
+                          })()}
+
+                          {preset.id === 'royal_cameo' && (() => {
+                            const bg = isSelected ? design.palette.canvasBg : '#DEDBD2';
+                            const txt = isSelected ? design.palette.textColor : '#2F2C27';
+                            const parts = coupleName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+                            const iA = (parts[0] || coupleName || 'P').charAt(0).toUpperCase();
+                            const iB = (parts[1] || coupleName.slice(1) || 'P').charAt(0).toUpperCase();
+                            return (
+                              <div
+                                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 overflow-hidden p-1.5"
+                                style={{ backgroundColor: bg, color: txt }}
+                              >
+                                <div className="relative w-14 h-17 flex items-center justify-center">
+                                  <div
+                                    className="absolute overflow-hidden rounded-[50%] bg-zinc-900"
+                                    style={{ top: '18.5%', bottom: '18.5%', left: '17.5%', right: '17.5%' }}
+                                  >
+                                    <img
+                                      src={presetThumbUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover grayscale contrast-115"
+                                      style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                    />
+                                    <div className="absolute inset-0 bg-black/20" />
+                                  </div>
+                                  <img
+                                    src="/images/royal-cameo-frame.png"
+                                    alt=""
+                                    className="absolute inset-0 w-full h-full object-contain pointer-events-none z-10"
+                                  />
+                                  <span
+                                    className="relative z-20 text-white text-[10px] font-light tracking-[-0.08em] drop-shadow-xs"
+                                    style={{ fontFamily: design.typography.headingFont }}
+                                  >
+                                    {iA}
+                                    <span className="italic">{iB}</span>
+                                  </span>
+                                </div>
+                                <span
+                                  className="text-[4.5px] uppercase tracking-[0.12em] truncate max-w-[92px]"
+                                  style={{ fontFamily: design.typography.headingFont }}
+                                >
+                                  {coupleName}
+                                </span>
+                                <span className="text-[3px] font-mono opacity-65">{eventDateFormatted}</span>
+                              </div>
+                            );
+                          })()}
+
+                          {preset.id === 'lucky_card' && (() => {
+                            const bg = isSelected ? design.palette.canvasBg : '#1A2823';
+                            const cCol = isSelected && design.palette.cardBg && design.palette.cardBg !== '#FFFFFF'
+                              ? design.palette.cardBg
+                              : '#E6DDD0';
+                            const sCol = isSelected ? design.palette.accentColor : '#7C1A1F';
+                            const parts = coupleName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+                            const iA = (parts[0] || coupleName || 'P').charAt(0).toUpperCase();
+                            const iB = (parts[1] || coupleName.slice(1) || 'P').charAt(0).toUpperCase();
+                            return (
+                              <div
+                                className="absolute inset-0 flex items-center justify-center overflow-hidden p-1.5"
+                                style={{ backgroundColor: bg }}
+                              >
+                                {/* Back fanned card */}
+                                <div
+                                  className="absolute w-12 h-17 rounded-[4px] -rotate-12 -translate-x-2 opacity-80 shadow-sm"
+                                  style={{ backgroundColor: cCol }}
+                                />
+                                {/* Back fanned card 2 */}
+                                <div
+                                  className="absolute w-12 h-17 rounded-[4px] rotate-12 translate-x-2 opacity-85 shadow-sm"
+                                  style={{ backgroundColor: cCol }}
+                                />
+                                {/* Front Vintage Playing Card */}
+                                <div
+                                  className="relative z-10 w-13 h-18 rounded-[4px] shadow-md overflow-hidden"
+                                  style={{ backgroundColor: cCol }}
+                                >
+                                  <div
+                                    className="absolute top-0.5 left-1 text-[5px] font-bold leading-none flex flex-col items-center"
+                                    style={{ color: sCol, fontFamily: design.typography.headingFont }}
+                                  >
+                                    <span>{iA}</span>
+                                    <span className="text-[4px]">♥</span>
+                                  </div>
+                                  <div
+                                    className="absolute bottom-0.5 right-1 text-[5px] font-bold leading-none flex flex-col items-center rotate-180"
+                                    style={{ color: sCol, fontFamily: design.typography.headingFont }}
+                                  >
+                                    <span>{iB}</span>
+                                    <span className="text-[4px]">♥</span>
+                                  </div>
+                                  <div className="absolute top-[16%] bottom-[24%] left-[18%] right-[18%] overflow-hidden bg-zinc-900">
+                                    <img
+                                      src={presetThumbUrl}
+                                      alt=""
+                                      className="w-full h-full object-cover grayscale contrast-110"
+                                      style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                    />
+                                  </div>
+                                  <div
+                                    className="absolute bottom-1.5 left-1 right-2.5 text-center text-[4px] truncate"
+                                    style={{ color: sCol, fontFamily: design.typography.headingFont }}
+                                  >
+                                    {coupleName}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
+
+                          {preset.id === 'cinema_reveal' && (() => {
+                            const txt = isSelected ? (design.palette.textColor || '#FFFFFF') : '#FFFFFF';
+                            const stamp = isSelected && design.palette.cardBg ? design.palette.cardBg : '#FFFFFF';
+                            return (
+                              <div className="absolute inset-0 bg-zinc-900 overflow-hidden flex flex-col items-center justify-between p-1.5 pt-2.5">
+                                <img
+                                  src={presetThumbUrl}
+                                  alt=""
+                                  className="absolute inset-0 w-full h-full object-cover grayscale contrast-115 opacity-85"
+                                  style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                />
+                                <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/15 to-black/55 pointer-events-none" />
+                                <div
+                                  className="relative z-10 text-[7px] uppercase tracking-[0.06em] truncate max-w-full drop-shadow-xs"
+                                  style={{ fontFamily: design.typography.headingFont, color: txt }}
+                                >
+                                  {coupleName}
+                                </div>
+                                <div className="relative z-10 drop-shadow-md">
+                                  <StampFrame stampColor={stamp} padding={2} holeRadius={1.3} step={4.8}>
+                                    <div className="w-8 h-10 overflow-hidden bg-stone-800">
+                                      <img
+                                        src={presetThumbUrl}
+                                        alt=""
+                                        className="w-full h-full object-cover"
+                                        style={{ objectPosition: `${thumbFocalX}% ${thumbFocalY}%` }}
+                                      />
+                                    </div>
+                                  </StampFrame>
+                                </div>
+                                <div className="relative z-10 text-center text-white leading-tight">
+                                  <div className="text-[4px]" style={{ fontFamily: design.typography.headingFont }}>{eventDateFormatted}</div>
+                                  <div className="text-[3px] font-mono uppercase tracking-[0.2em] opacity-80">{studioName}</div>
+                                </div>
+                              </div>
+                            );
+                          })()}
 
                           {/* Selected Checkmark Badge */}
                           {isSelected && (
@@ -1561,82 +2379,127 @@ export default function GalleryDesignStudio({
                     Pick a canvas, a body text color, and an accent. We derive the muted tones, hairlines, and overlays from these three via color-mix in oklch space so they stay tonally linked.
                   </p>
 
-                  <div className="grid grid-cols-3 gap-3">
-                    {/* 1. Background */}
-                    <div className="space-y-1.5">
-                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center cursor-pointer group">
-                        <div
-                          className="absolute inset-0 w-full h-full transition-transform group-hover:scale-105"
-                          style={{ backgroundColor: design.palette.canvasBg }}
-                        />
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 select-auto">
+                    {/* 1. Cover Background */}
+                    <label className="space-y-1.5 block cursor-pointer">
+                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center group">
                         <input
                           type="color"
-                          value={design.palette.canvasBg}
+                          value={/^#[0-9A-Fa-f]{6}$/.test(design.palette.canvasBg) ? design.palette.canvasBg : '#FAF9F5'}
                           onChange={(e) =>
                             setDesign((prev) => ({
                               ...prev,
                               palette: { ...prev.palette, canvasBg: e.target.value },
                             }))
                           }
-                          className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                          className="w-[140%] h-[140%] -m-[20%] cursor-pointer border-0 p-0 bg-transparent shrink-0"
+                          aria-label="Pick cover background color"
                         />
                       </div>
                       <div className="text-center">
-                        <span className="text-[11px] font-medium text-zinc-700 block">Background</span>
+                        <span className="text-[11px] font-medium text-zinc-700 block">Cover BG</span>
                         <span className="text-[10px] font-mono text-zinc-400 uppercase">{design.palette.canvasBg}</span>
                       </div>
-                    </div>
+                    </label>
 
-                    {/* 2. Foreground */}
-                    <div className="space-y-1.5">
-                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center cursor-pointer group">
-                        <div
-                          className="absolute inset-0 w-full h-full transition-transform group-hover:scale-105"
-                          style={{ backgroundColor: design.palette.textColor }}
-                        />
+                    {/* 2. Gallery Photos Background (separate from Cover) */}
+                    <label className="space-y-1.5 block cursor-pointer">
+                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center group">
                         <input
                           type="color"
-                          value={design.palette.textColor}
+                          value={
+                            /^#[0-9A-Fa-f]{6}$/.test(design.palette.galleryBg || '')
+                              ? (design.palette.galleryBg as string)
+                              : (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317')
+                          }
+                          onChange={(e) =>
+                            setDesign((prev) => ({
+                              ...prev,
+                              palette: { ...prev.palette, galleryBg: e.target.value },
+                            }))
+                          }
+                          className="w-[140%] h-[140%] -m-[20%] cursor-pointer border-0 p-0 bg-transparent shrink-0"
+                          aria-label="Pick gallery photos background color"
+                        />
+                      </div>
+                      <div className="text-center">
+                        <span className="text-[11px] font-medium text-zinc-700 block">Gallery BG</span>
+                        <span className="text-[10px] font-mono text-zinc-400 uppercase">
+                          {design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317')}
+                        </span>
+                      </div>
+                    </label>
+
+                    {/* 3. Foreground / Text */}
+                    <label className="space-y-1.5 block cursor-pointer">
+                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center group">
+                        <input
+                          type="color"
+                          value={/^#[0-9A-Fa-f]{6}$/.test(design.palette.textColor) ? design.palette.textColor : '#18181B'}
                           onChange={(e) =>
                             setDesign((prev) => ({
                               ...prev,
                               palette: { ...prev.palette, textColor: e.target.value },
                             }))
                           }
-                          className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                          className="w-[140%] h-[140%] -m-[20%] cursor-pointer border-0 p-0 bg-transparent shrink-0"
+                          aria-label="Pick text color"
                         />
                       </div>
                       <div className="text-center">
-                        <span className="text-[11px] font-medium text-zinc-700 block">Foreground</span>
+                        <span className="text-[11px] font-medium text-zinc-700 block">Text</span>
                         <span className="text-[10px] font-mono text-zinc-400 uppercase">{design.palette.textColor}</span>
                       </div>
-                    </div>
+                    </label>
 
-                    {/* 3. Accent */}
-                    <div className="space-y-1.5">
-                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center cursor-pointer group">
-                        <div
-                          className="absolute inset-0 w-full h-full transition-transform group-hover:scale-105"
-                          style={{ backgroundColor: design.palette.accentColor }}
-                        />
+                    {/* 4. Accent */}
+                    <label className="space-y-1.5 block cursor-pointer">
+                      <div className="relative h-14 sm:h-16 rounded-xl border border-zinc-200 shadow-2xs overflow-hidden flex items-center justify-center group">
                         <input
                           type="color"
-                          value={design.palette.accentColor}
+                          value={/^#[0-9A-Fa-f]{6}$/.test(design.palette.accentColor) ? design.palette.accentColor : '#D97706'}
                           onChange={(e) =>
                             setDesign((prev) => ({
                               ...prev,
                               palette: { ...prev.palette, accentColor: e.target.value },
                             }))
                           }
-                          className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                          className="w-[140%] h-[140%] -m-[20%] cursor-pointer border-0 p-0 bg-transparent shrink-0"
+                          aria-label="Pick accent color"
                         />
                       </div>
                       <div className="text-center">
                         <span className="text-[11px] font-medium text-zinc-700 block">Accent</span>
                         <span className="text-[10px] font-mono text-zinc-400 uppercase">{design.palette.accentColor}</span>
                       </div>
-                    </div>
+                    </label>
                   </div>
+
+                  {/* 4. Stamp Border Color (shown when Postage Stamp / Heirloom Stamp preset is selected) */}
+                  {(design.preset === 'postage_stamp' || design.preset === 'heirloom_stamp') && (
+                    <label className="pt-3 border-t border-[#E7E2D8] flex items-center justify-between gap-3 cursor-pointer select-auto">
+                      <div>
+                        <span className="text-[11px] font-bold text-zinc-800 block">Stamp Border Color</span>
+                        <span className="text-[10px] text-zinc-400 font-mono uppercase">
+                          {design.palette.cardBg || '#EFE7D6'}
+                        </span>
+                      </div>
+                      <div className="relative w-12 h-9 rounded-lg border border-zinc-300 shadow-2xs overflow-hidden shrink-0">
+                        <input
+                          type="color"
+                          value={/^#[0-9A-Fa-f]{6}$/.test(design.palette.cardBg || '') ? (design.palette.cardBg as string) : '#EFE7D6'}
+                          onChange={(e) =>
+                            setDesign((prev) => ({
+                              ...prev,
+                              palette: { ...prev.palette, cardBg: e.target.value },
+                            }))
+                          }
+                          className="w-[160%] h-[160%] -m-[30%] cursor-pointer border-0 p-0 bg-transparent"
+                          aria-label="Pick stamp border color"
+                        />
+                      </div>
+                    </label>
+                  )}
                 </div>
 
               </div>
@@ -1945,7 +2808,7 @@ export default function GalleryDesignStudio({
           {/* ═════════════════════════════════════════════════════════════
               RIGHT COLUMN: LIVE DUAL SIMULATOR (STICKY & RESPONSIVE)
           ═════════════════════════════════════════════════════════════ */}
-          <div className="lg:col-span-6 xl:col-span-7 sticky top-4 self-start">
+          <div className={`${mobileStudioPane === 'preview' ? 'block' : 'hidden lg:block'} lg:col-span-6 xl:col-span-7 lg:sticky lg:top-[96px] self-start`}>
             
             {/* Simulator Header with Embedded Device Toggle */}
             <div className="bg-[#18181B] text-white rounded-t-3xl px-6 py-3.5 flex items-center justify-between border-t border-x border-zinc-700 shadow-lg">
@@ -2005,24 +2868,31 @@ export default function GalleryDesignStudio({
                     <span className="text-[10px] text-zinc-400 font-bold uppercase">Official Guest Portal</span>
                   </div>
 
-                  {/* Desktop Content Scroll Area */}
+                  {/* Desktop Content Scroll Area (True 1024px Viewport Scaled Down) */}
+                  <DesktopScaledViewport>
                   <div
-                    className="overflow-y-auto max-h-[620px] select-none transition-colors duration-500"
+                    className="select-none transition-colors duration-500 min-h-full"
                     style={{
                       backgroundColor: design.palette.canvasBg,
                       color: design.palette.textColor,
                       fontFamily: design.typography.bodyFont,
                     }}
                   >
-                    {/* 1. Header Bar (Glassmorphic Blur matching Palette Canvas) */}
-                    <div
-                      className="border-b px-6 py-3.5 flex items-center justify-between backdrop-blur-xl backdrop-saturate-150 sticky top-0 z-20 transition-all shadow-2xs"
-                      style={{
-                        backgroundColor: `${design.palette.canvasBg}E6`,
-                        borderColor: `${design.palette.textColor}18`,
-                        color: design.palette.textColor,
-                      }}
-                    >
+                    {/* 1. Header Bar (Synced with Gallery BG + Auto-Contrast Text) */}
+                    {(() => {
+                      const gBg = design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317');
+                      const gTxt = isHexLight(gBg)
+                        ? (isHexLight(design.palette.textColor) ? '#18181B' : design.palette.textColor)
+                        : (isHexLight(design.palette.textColor) ? design.palette.textColor : '#F5F5F7');
+                      return (
+                        <div
+                          className="border-b px-6 py-3.5 flex items-center justify-between backdrop-blur-xl backdrop-saturate-150 sticky top-0 z-40 transition-all shadow-2xs"
+                          style={{
+                            backgroundColor: `${gBg}F2`,
+                            borderColor: `${gTxt}18`,
+                            color: gTxt,
+                          }}
+                        >
                       <div className="flex items-center gap-3">
                         {studioLogo ? (
                           <img
@@ -2051,7 +2921,9 @@ export default function GalleryDesignStudio({
                       <span className="text-[10px] font-mono font-bold opacity-65">
                         {photos.length > 0 ? `${photos.length} PHOTOS` : '114 PHOTOS'}
                       </span>
-                    </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* 2. Hero Preset Rendered with Exact Focal Point & Zoom */}
                     {renderPresetContent(
@@ -2064,13 +2936,19 @@ export default function GalleryDesignStudio({
                       false
                     )}
 
-                    {/* 3. Sub-Events Bar (Dynamically Colored by Selected Palette with Glassmorphism) */}
+                    {/* 3. Sub-Events Bar (Synced with Gallery BG + Auto-Contrast Text) */}
+                    {(() => {
+                      const gBg = design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317');
+                      const gTxt = isHexLight(gBg)
+                        ? (isHexLight(design.palette.textColor) ? '#18181B' : design.palette.textColor)
+                        : (isHexLight(design.palette.textColor) ? design.palette.textColor : '#F5F5F7');
+                      return (
                     <div
-                      className="px-6 py-2.5 border-y flex items-center justify-between text-xs font-bold transition-all shadow-2xs sticky top-[53px] z-10 backdrop-blur-xl"
+                      className="px-6 py-2.5 border-y flex items-center justify-between text-xs font-bold transition-all shadow-2xs sticky top-[53px] z-30 backdrop-blur-xl"
                       style={{
-                        backgroundColor: `${design.palette.canvasBg}F0`,
-                        borderColor: `${design.palette.textColor}18`,
-                        color: design.palette.textColor,
+                        backgroundColor: `${gBg}F2`,
+                        borderColor: `${gTxt}18`,
+                        color: gTxt,
                       }}
                     >
                       <div className="flex items-center gap-3 overflow-x-auto py-0.5">
@@ -2090,8 +2968,8 @@ export default function GalleryDesignStudio({
                           type="button"
                           className="px-2.5 py-1 rounded-full hover:bg-black/5 transition cursor-pointer border flex items-center gap-1.5 text-[11px] font-semibold"
                           style={{
-                            color: design.palette.textColor,
-                            borderColor: `${design.palette.textColor}25`,
+                            color: gTxt,
+                            borderColor: `${gTxt}25`,
                           }}
                           title="Search by Face AI"
                         >
@@ -2102,8 +2980,8 @@ export default function GalleryDesignStudio({
                           type="button"
                           className="px-2.5 py-1 rounded-full hover:bg-black/5 transition cursor-pointer border flex items-center gap-1.5 text-[11px] font-semibold"
                           style={{
-                            color: design.palette.textColor,
-                            borderColor: `${design.palette.textColor}25`,
+                            color: gTxt,
+                            borderColor: `${gTxt}25`,
                           }}
                           title="Download Gallery"
                         >
@@ -2112,9 +2990,17 @@ export default function GalleryDesignStudio({
                         </button>
                       </div>
                     </div>
+                      );
+                    })()}
 
-                    {/* 4. Real Photos Grid in Preview (20 Photos with Dynamic Layout & Spacing) */}
-                    <div className="p-6">
+                    {/* 4. Real Photos Grid in Preview (Separate Gallery BG from Cover Hero) */}
+                    <div
+                      className="p-6 transition-colors duration-500"
+                      style={{
+                        backgroundColor:
+                          design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317'),
+                      }}
+                    >
                       {previewPhotos.length > 0 ? (
                         design.layout?.style === 'justified' ? (
                           <div
@@ -2176,49 +3062,68 @@ export default function GalleryDesignStudio({
                     </div>
 
                   </div>
+                  </DesktopScaledViewport>
                 </div>
               )}
 
-              {/* ── MOBILE PHONE FRAME (iPhone 16 Pro Style) ── */}
+              {/* ── MOBILE PHONE FRAME (iPhone 16 Pro Style, Responsive on small screens) ── */}
               {previewDevice === 'mobile' && (
-                <div className="w-[340px] h-[680px] bg-black rounded-[48px] p-3 shadow-2xl border-4 border-zinc-800 relative flex flex-col transition-all duration-300">
+                <div className="w-full max-w-[340px] h-[600px] sm:h-[680px] bg-black rounded-[42px] sm:rounded-[48px] p-2.5 sm:p-3 shadow-2xl border-4 border-zinc-800 relative flex flex-col transition-all duration-300">
                   {/* Dynamic Island */}
                   <div className="absolute top-4 left-1/2 -translate-x-1/2 w-24 h-5 bg-black rounded-full z-40 flex items-center justify-center">
                     <div className="w-2.5 h-2.5 rounded-full bg-zinc-900 border border-zinc-800" />
                   </div>
 
+                  {/* Mobile Status Bar Mask (synced with Gallery BG) */}
+                  <div
+                    className="w-full h-8 rounded-t-[38px] shrink-0 transition-colors duration-500 z-30"
+                    style={{
+                      backgroundColor:
+                        design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317'),
+                    }}
+                  />
+
                   {/* Mobile Screen Area */}
                   <div
-                    className="w-full h-full rounded-[38px] overflow-y-auto select-none flex flex-col relative transition-colors duration-500 pt-7 scrollbar-none"
+                    className="w-full flex-1 rounded-b-[38px] overflow-y-auto select-none flex flex-col relative transition-colors duration-500 scrollbar-none"
                     style={{
-                      backgroundColor: design.palette.canvasBg,
+                      backgroundColor:
+                        design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317'),
                       color: design.palette.textColor,
                       fontFamily: design.typography.bodyFont,
                     }}
                   >
-                    {/* Mobile Header Bar (Glassmorphic Blur matching Palette Canvas) */}
-                    <div
-                      className="border-b px-4 py-2.5 flex items-center justify-between backdrop-blur-xl backdrop-saturate-150 sticky top-0 z-20 shadow-2xs"
-                      style={{
-                        backgroundColor: `${design.palette.canvasBg}E6`,
-                        borderColor: `${design.palette.textColor}18`,
-                        color: design.palette.textColor,
-                      }}
-                    >
-                      <div className="flex items-center gap-2">
-                        {studioLogo ? (
-                          <img src={studioLogo} alt={studioName} className="w-5 h-5 rounded-full object-cover" />
-                        ) : (
-                          <div className="w-5 h-5 rounded-full bg-amber-600 text-white text-[9px] font-black flex items-center justify-center">
-                            {studioName.charAt(0)}
+                    {/* Mobile Header Bar (Synced with Gallery BG + Auto-Contrast Text) */}
+                    {(() => {
+                      const gBg = design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317');
+                      const gTxt = isHexLight(gBg)
+                        ? (isHexLight(design.palette.textColor) ? '#18181B' : design.palette.textColor)
+                        : (isHexLight(design.palette.textColor) ? design.palette.textColor : '#F5F5F7');
+                      return (
+                        <div
+                          className="border-b px-4 py-2.5 flex items-center justify-between backdrop-blur-xl backdrop-saturate-150 sticky top-0 z-40 shadow-2xs shrink-0"
+                          style={{
+                            backgroundColor: gBg,
+                            borderColor: `${gTxt}18`,
+                            color: gTxt,
+                          }}
+                        >
+                          <div className="flex items-center gap-2">
+                            {studioLogo ? (
+                              <img src={studioLogo} alt={studioName} className="w-5 h-5 rounded-full object-cover" />
+                            ) : (
+                              <div className="w-5 h-5 rounded-full bg-amber-600 text-white text-[9px] font-black flex items-center justify-center">
+                                {studioName.charAt(0)}
+                              </div>
+                            )}
+                            <span className="text-[11px] font-bold truncate max-w-[140px]" style={{ fontFamily: design.typography.headingFont }}>{studioName}</span>
                           </div>
-                        )}
-                        <span className="text-[11px] font-bold truncate max-w-[120px]" style={{ fontFamily: design.typography.headingFont }}>{studioName}</span>
-                      </div>
-                      <span className="text-[9px] font-mono opacity-60">
-                        {photos.length > 0 ? `${photos.length}P` : '114P'}
-                      </span>
-                    </div>
+                          <span className="text-[9px] font-mono font-semibold opacity-65 whitespace-nowrap">
+                            {photos.length > 0 ? `${photos.length} Photos` : '114 Photos'}
+                          </span>
+                        </div>
+                      );
+                    })()}
 
                     {/* Mobile Hero Content with Mobile Focal Positioning */}
                     {renderPresetContent(
@@ -2231,53 +3136,67 @@ export default function GalleryDesignStudio({
                       true
                     )}
 
-                    {/* Mobile Sub-Events Bar */}
+                    {/* Mobile Sub-Events Bar (Synced with Gallery BG + Auto-Contrast Text) */}
+                    {(() => {
+                      const gBg = design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317');
+                      const gTxt = isHexLight(gBg)
+                        ? (isHexLight(design.palette.textColor) ? '#18181B' : design.palette.textColor)
+                        : (isHexLight(design.palette.textColor) ? design.palette.textColor : '#F5F5F7');
+                      return (
+                        <div
+                          className="px-3 py-2 border-y flex items-center justify-between text-[10px] font-bold shrink-0 sticky top-[41px] z-30 backdrop-blur-xl"
+                          style={{
+                            backgroundColor: `${gBg}F2`,
+                            borderColor: `${gTxt}1A`,
+                            color: gTxt,
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-none">
+                            <span
+                              className="px-2.5 py-1 rounded-full text-[9px] font-bold shadow-xs whitespace-nowrap"
+                              style={{ backgroundColor: design.palette.accentColor, color: '#FFFFFF' }}
+                            >
+                              All ({photos.length > 0 ? photos.length : 18})
+                            </span>
+                            <span className="opacity-70 whitespace-nowrap">Highlights</span>
+                            <span className="opacity-70 whitespace-nowrap">Sangeet</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              className="p-1 rounded-full hover:bg-black/5 transition cursor-pointer border"
+                              style={{
+                                color: gTxt,
+                                borderColor: `${gTxt}25`,
+                              }}
+                              title="Search by Face AI"
+                            >
+                              <FaceAiFocusIcon className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              className="p-1 rounded-full hover:bg-black/5 transition cursor-pointer border"
+                              style={{
+                                color: gTxt,
+                                borderColor: `${gTxt}25`,
+                              }}
+                              title="Download Gallery"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Mobile Photo Grid (Separate Gallery BG from Cover Hero) */}
                     <div
-                      className="px-3 py-2 border-y flex items-center justify-between text-[10px] font-bold"
+                      className="p-3 transition-colors duration-500"
                       style={{
-                        backgroundColor: `${design.palette.cardBg || design.palette.canvasBg}F0`,
-                        borderColor: `${design.palette.textColor}1A`,
-                        color: design.palette.textColor,
+                        backgroundColor:
+                          design.palette.galleryBg || (isHexLight(design.palette.canvasBg) ? '#FFFFFF' : '#121317'),
                       }}
                     >
-                      <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-none">
-                        <span
-                          className="px-2.5 py-1 rounded-full text-[9px] font-bold shadow-xs whitespace-nowrap"
-                          style={{ backgroundColor: design.palette.accentColor, color: '#FFFFFF' }}
-                        >
-                          All ({photos.length > 0 ? photos.length : 18})
-                        </span>
-                        <span className="opacity-70 whitespace-nowrap">Highlights</span>
-                        <span className="opacity-70 whitespace-nowrap">Sangeet</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          className="p-1 rounded-full hover:bg-black/5 transition cursor-pointer border"
-                          style={{
-                            color: design.palette.textColor,
-                            borderColor: `${design.palette.textColor}25`,
-                          }}
-                          title="Search by Face AI"
-                        >
-                          <FaceAiFocusIcon className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          className="p-1 rounded-full hover:bg-black/5 transition cursor-pointer border"
-                          style={{
-                            color: design.palette.textColor,
-                            borderColor: `${design.palette.textColor}25`,
-                          }}
-                          title="Download Gallery"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Mobile Photo Grid (20 Photos with Dynamic Layout & Spacing) */}
-                    <div className="p-3">
                       {previewPhotos.length > 0 ? (
                         design.layout?.style === 'justified' ? (
                           <div
@@ -2629,38 +3548,38 @@ function renderPresetContent(
 ) {
   const headingFont = design.typography.headingFont;
   const countLabel = photoCount > 0 ? `${photoCount} PHOTOS` : '114 PHOTOS';
-  const focalX = isMobile ? coverPos.mobile.x : coverPos.desktop.x;
-  const focalY = isMobile ? coverPos.mobile.y : coverPos.desktop.y;
-  const zoom = isMobile ? coverPos.mobile.zoom : coverPos.desktop.zoom;
+  const displayCoverUrl = coverPos.url || DEMO_COUPLE_COVER;
+  const focalX = coverPos.url ? (isMobile ? coverPos.mobile.x : coverPos.desktop.x) : 50;
+  const focalY = coverPos.url ? (isMobile ? coverPos.mobile.y : coverPos.desktop.y) : 22;
+  const zoom = coverPos.url ? (isMobile ? coverPos.mobile.zoom : coverPos.desktop.zoom) : 100;
 
   switch (design.preset) {
     case 'cinematic_hero':
     default:
       return (
         <div
-          className={`relative ${
+          className={`relative isolate z-0 shrink-0 ${
             isMobile ? 'h-72' : 'h-96'
           } w-full flex flex-col justify-between overflow-hidden text-center`}
         >
-          {coverPos.url ? (
-            <img
-              src={coverPos.url}
-              alt="Hero"
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-1000 ease-out"
-              style={{
-                objectPosition: `${focalX}% ${focalY}%`,
-                transformOrigin: `${focalX}% ${focalY}%`,
-                transform: `scale(${zoom / 100})`,
-              }}
-            />
-          ) : (
-            <div className="absolute inset-0 bg-zinc-900" />
-          )}
+          <img
+            src={displayCoverUrl}
+            alt="Hero"
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-1000 ease-out"
+            style={{
+              objectPosition: `${focalX}% ${focalY}%`,
+              transformOrigin: `${focalX}% ${focalY}%`,
+              transform: `scale(${zoom / 100})`,
+            }}
+          />
           <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/80" />
 
           {/* Bottom Typography with Slide Animation */}
           <div className="relative z-10 p-4 space-y-1 text-white">
-            <span className="text-[8px] font-mono uppercase tracking-[0.25em] text-amber-200 block font-semibold animate-in fade-in slide-in-from-bottom-2 duration-500">
+            <span
+              className="text-[8px] font-mono uppercase tracking-[0.25em] block font-semibold animate-in fade-in slide-in-from-bottom-2 duration-500"
+              style={{ color: design.palette.accentColor || '#FDE68A' }}
+            >
               GALLERY BY {studioName.toUpperCase()}
             </span>
             <h2
@@ -2683,7 +3602,16 @@ function renderPresetContent(
 
     case 'editorial_canvas':
       return (
-        <div className={`p-6 text-center flex flex-col items-center justify-center space-y-4`}>
+        <div
+          className="shrink-0 p-6 text-center flex flex-col items-center justify-center space-y-4 transition-colors duration-500"
+          style={{ backgroundColor: design.palette.canvasBg, color: design.palette.textColor }}
+        >
+          <span
+            className="text-[9px] font-mono uppercase tracking-[0.25em] font-semibold"
+            style={{ color: design.palette.accentColor }}
+          >
+            {studioName}
+          </span>
           <h2
             className={`${
               isMobile ? 'text-2xl tracking-[0.15em]' : 'text-5xl tracking-[0.2em]'
@@ -2696,19 +3624,18 @@ function renderPresetContent(
           <div
             className={`${
               isMobile ? 'w-40 aspect-[3/4]' : 'w-56 aspect-[3/4]'
-            } rounded-xs overflow-hidden shadow-xl border-2 border-white bg-black`}
+            } rounded-xs overflow-hidden shadow-xl border-2 bg-black`}
+            style={{ borderColor: design.palette.cardBg || '#FFFFFF' }}
           >
-            {coverPos.url && (
-              <img
-                src={coverPos.url}
-                alt="Artwork"
-                className="w-full h-full object-cover"
-                style={{
-                  objectPosition: `${focalX}% ${focalY}%`,
-                  transform: `scale(${zoom / 100})`,
-                }}
-              />
-            )}
+            <img
+              src={displayCoverUrl}
+              alt="Artwork"
+              className="w-full h-full object-cover"
+              style={{
+                objectPosition: `${focalX}% ${focalY}%`,
+                transform: `scale(${zoom / 100})`,
+              }}
+            />
           </div>
 
           <div className="text-[9px] font-mono tracking-widest uppercase opacity-60">
@@ -2723,23 +3650,21 @@ function renderPresetContent(
 
       return (
         <div
-          className={`relative ${
+          className={`relative isolate z-0 shrink-0 ${
             isMobile ? 'h-[420px]' : 'h-[480px]'
           } w-full flex flex-col justify-end overflow-hidden transition-colors duration-500`}
           style={{ backgroundColor: canvasBg, color: textColor }}
         >
           {/* Clear Background Photo */}
-          {coverPos.url && (
-            <img
-              src={coverPos.url}
-              alt="Misty"
-              className="absolute inset-0 w-full h-full object-cover opacity-85 sm:opacity-90 filter contrast-[1.02] brightness-[1.02]"
-              style={{
-                objectPosition: `${focalX}% ${focalY}%`,
-                transform: `scale(${zoom / 100})`,
-              }}
-            />
-          )}
+          <img
+            src={displayCoverUrl}
+            alt="Misty"
+            className="absolute inset-0 w-full h-full object-cover opacity-85 sm:opacity-90 filter contrast-[1.02] brightness-[1.02]"
+            style={{
+              objectPosition: `${focalX}% ${focalY}%`,
+              transform: `scale(${zoom / 100})`,
+            }}
+          />
 
           {/* Bottom-Up Gradient Fade (strictly 40%-50% from bottom per user request) */}
           <div
@@ -2775,7 +3700,7 @@ function renderPresetContent(
     case 'split_atelier':
       return (
         <div
-          className={`grid ${isMobile ? 'grid-cols-1' : 'grid-cols-2'} ${
+          className={`shrink-0 grid ${isMobile ? 'grid-cols-1' : 'grid-cols-2'} ${
             isMobile ? 'min-h-[440px]' : 'min-h-[480px]'
           } w-full border-b border-black/10 transition-colors duration-500`}
           style={{ backgroundColor: design.palette.canvasBg, color: design.palette.textColor }}
@@ -2783,7 +3708,10 @@ function renderPresetContent(
           <div className="p-6 sm:p-8 flex flex-col justify-between space-y-4">
             {/* Gallery by {studioName} subtitle */}
             <div className="pt-2">
-              <span className="text-[8px] sm:text-[9px] font-mono uppercase tracking-[0.25em] opacity-60 block font-bold">
+              <span
+                className="text-[8px] sm:text-[9px] font-mono uppercase tracking-[0.25em] block font-bold"
+                style={{ color: design.palette.accentColor }}
+              >
                 GALLERY BY {studioName.toUpperCase()}
               </span>
             </div>
@@ -2806,17 +3734,15 @@ function renderPresetContent(
           </div>
 
           <div className="overflow-hidden bg-zinc-900 min-h-[220px] sm:min-h-full">
-            {coverPos.url && (
-              <img
-                src={coverPos.url}
-                alt="Artwork"
-                className="w-full h-full object-cover"
-                style={{
-                  objectPosition: `${focalX}% ${focalY}%`,
-                  transform: `scale(${zoom / 100})`,
-                }}
-              />
-            )}
+            <img
+              src={displayCoverUrl}
+              alt="Artwork"
+              className="w-full h-full object-cover"
+              style={{
+                objectPosition: `${focalX}% ${focalY}%`,
+                transform: `scale(${zoom / 100})`,
+              }}
+            />
           </div>
         </div>
       );
@@ -2824,62 +3750,60 @@ function renderPresetContent(
     case 'monochrome_portal':
       return (
         <div
-          className={`relative ${
+          className={`relative isolate z-0 shrink-0 ${
             isMobile ? 'h-[460px]' : 'h-[520px]'
-          } w-full flex flex-col justify-between items-center overflow-hidden text-center bg-zinc-950 p-4`}
+          } w-full flex flex-col justify-between items-center overflow-hidden text-center p-4 transition-colors duration-500`}
+          style={{ backgroundColor: design.palette.canvasBg || '#09090B', color: design.palette.textColor || '#FFFFFF' }}
         >
           {/* Grayscale Wide Panorama Background with 40% Opacity */}
-          {coverPos.url && (
-            <img
-              src={coverPos.url}
-              alt="Monochrome Backdrop"
-              className="absolute inset-0 w-full h-full object-cover filter grayscale contrast-125 opacity-40 transition-transform duration-1000 ease-out"
-              style={{
-                objectPosition: `${focalX}% ${focalY}%`,
-                transform: `scale(${zoom / 100})`,
-              }}
-            />
-          )}
+          <img
+            src={displayCoverUrl}
+            alt="Monochrome Backdrop"
+            className="absolute inset-0 w-full h-full object-cover filter grayscale contrast-125 opacity-40 transition-transform duration-1000 ease-out"
+            style={{
+              objectPosition: `${focalX}% ${focalY}%`,
+              transform: `scale(${zoom / 100})`,
+            }}
+          />
           <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/20 to-black/85" />
 
           {/* Top Spacing (Brand name and fine art visuals removed per user request) */}
           <div className="h-4 w-full" />
 
           {/* Centerpiece Color Arch Portal Window (From User Photo 2) */}
-          <div className="relative z-20 my-auto flex items-center justify-center">
+          <div className="relative z-10 my-auto flex items-center justify-center">
             {/* Flanking Hairlines & Pill Badges */}
-            <div className="absolute -left-16 sm:-left-24 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-1.5 text-[8px] font-mono tracking-widest text-white/70 uppercase">
-              <span className="w-8 h-px bg-white/40" />
-              <span className="px-2 py-0.5 rounded-full border border-white/20 bg-black/40 backdrop-blur-xs">STORY</span>
+            <div className="absolute -left-16 sm:-left-24 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-1.5 text-[8px] font-mono tracking-widest text-white/80 uppercase">
+              <span className="w-8 h-px" style={{ backgroundColor: design.palette.accentColor }} />
+              <span className="px-2 py-0.5 rounded-full border border-white/25 bg-black/40 backdrop-blur-xs">STORY</span>
             </div>
-            <div className="absolute -right-16 sm:-right-24 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-1.5 text-[8px] font-mono tracking-widest text-white/70 uppercase">
-              <span className="px-2 py-0.5 rounded-full border border-white/20 bg-black/40 backdrop-blur-xs">GALLERY</span>
-              <span className="w-8 h-px bg-white/40" />
+            <div className="absolute -right-16 sm:-right-24 top-1/2 -translate-y-1/2 hidden sm:flex items-center gap-1.5 text-[8px] font-mono tracking-widest text-white/80 uppercase">
+              <span className="px-2 py-0.5 rounded-full border border-white/25 bg-black/40 backdrop-blur-xs">GALLERY</span>
+              <span className="w-8 h-px" style={{ backgroundColor: design.palette.accentColor }} />
             </div>
 
             {/* The Vibrant Color Arch Window Frame */}
             <div
               className={`${
                 isMobile ? 'w-44 h-56' : 'w-56 h-72'
-              } rounded-t-[100px] sm:rounded-t-[140px] rounded-b-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.85)] border-2 border-white/40 relative bg-zinc-900 group`}
+              } rounded-t-[100px] sm:rounded-t-[140px] rounded-b-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.85)] border-2 relative bg-zinc-900 group`}
+              style={{ borderColor: design.palette.accentColor || 'rgba(255,255,255,0.45)' }}
             >
-              {coverPos.url && (
-                <img
-                  src={coverPos.url}
-                  alt="Color Arch Portrait"
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                  style={{
-                    objectPosition: `${focalX}% ${focalY}%`,
-                    transform: `scale(${zoom / 100})`,
-                  }}
-                />
-              )}
+              <img
+                src={displayCoverUrl}
+                alt="Color Arch Portrait"
+                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                style={{
+                  objectPosition: `${focalX}% ${focalY}%`,
+                  transform: `scale(${zoom / 100})`,
+                }}
+              />
               <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
             </div>
           </div>
 
           {/* Bottom Romantic Flourish Typography (Enlarged font, star icons removed per user request) */}
-          <div className="relative z-20 pb-2 space-y-1 text-white">
+          <div className="relative z-10 pb-2 space-y-1 text-white">
             <h2
               className={`${
                 isMobile ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl md:text-6xl'
@@ -2907,7 +3831,7 @@ function renderPresetContent(
 
       return (
         <div
-          className={`relative ${
+          className={`relative isolate z-0 shrink-0 ${
             isMobile ? 'min-h-[480px] p-4' : 'min-h-[540px] p-8'
           } w-full flex flex-col justify-between overflow-hidden border-b border-black/10 transition-colors duration-500`}
           style={{ backgroundColor: canvasBg, color: textColor }}
@@ -2968,20 +3892,16 @@ function renderPresetContent(
 
                 {/* Artwork Photo */}
                 <div className="w-full aspect-[4/5] bg-stone-900 overflow-hidden relative">
-                  {coverPos.url ? (
-                    <img
-                      src={coverPos.url}
-                      alt="Scrapbook Memory"
-                      className="w-full h-full object-cover"
-                      style={{
-                        objectPosition: `${focalX}% ${focalY}%`,
-                        transformOrigin: `${focalX}% ${focalY}%`,
-                        transform: `scale(${zoom / 100})`,
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-stone-200" />
-                  )}
+                  <img
+                    src={displayCoverUrl}
+                    alt="Scrapbook Memory"
+                    className="w-full h-full object-cover"
+                    style={{
+                      objectPosition: `${focalX}% ${focalY}%`,
+                      transformOrigin: `${focalX}% ${focalY}%`,
+                      transform: `scale(${zoom / 100})`,
+                    }}
+                  />
                 </div>
 
                 {/* Polaroid Bottom Caption */}
@@ -3014,7 +3934,7 @@ function renderPresetContent(
 
       return (
         <div
-          className={`relative ${
+          className={`relative isolate z-0 shrink-0 ${
             isMobile ? 'min-h-[500px] p-4' : 'min-h-[580px] p-8'
           } w-full flex flex-col justify-between items-center overflow-hidden transition-colors duration-500`}
           style={{ backgroundColor: bgColor, color: textColor }}
@@ -3046,20 +3966,16 @@ function renderPresetContent(
                 isMobile ? 'w-48 aspect-[3/4]' : 'w-56 sm:w-64 aspect-[3/4]'
               } overflow-hidden bg-stone-900 border border-white/20 shadow-md`}
             >
-              {coverPos.url ? (
-                <img
-                  src={coverPos.url}
-                  alt="Editorial Portrait"
-                  className="w-full h-full object-cover transition-transform duration-1000 ease-out"
-                  style={{
-                    objectPosition: `${focalX}% ${focalY}%`,
-                    transformOrigin: `${focalX}% ${focalY}%`,
-                    transform: `scale(${zoom / 100})`,
-                  }}
-                />
-              ) : (
-                <div className="w-full h-full bg-zinc-800" />
-              )}
+              <img
+                src={displayCoverUrl}
+                alt="Editorial Portrait"
+                className="w-full h-full object-cover transition-transform duration-1000 ease-out"
+                style={{
+                  objectPosition: `${focalX}% ${focalY}%`,
+                  transformOrigin: `${focalX}% ${focalY}%`,
+                  transform: `scale(${zoom / 100})`,
+                }}
+              />
               <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
             </div>
 
@@ -3090,6 +4006,439 @@ function renderPresetContent(
             </div>
           </div>
         </div>
+      );
+    }
+
+    case 'editorial_poster': {
+      const bgColor = design.palette.canvasBg || '#F2EFE9';
+      const textColor = design.palette.textColor || '#18181B';
+      const parts = coupleName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+      const initA = (parts[0] || coupleName || 'A').charAt(0).toUpperCase();
+      const initB = (parts[1] || coupleName.slice(1) || 'B').charAt(0).toUpperCase();
+
+      return (
+        <div
+          className={`relative isolate z-0 shrink-0 w-full ${
+            isMobile ? 'p-2.5' : 'p-5'
+          } transition-colors duration-500`}
+          style={{ backgroundColor: `${textColor}14` }}
+        >
+          <div
+            className={`relative w-full flex flex-col justify-between items-center overflow-hidden ${
+              isMobile ? 'min-h-[480px] px-4 py-5' : 'min-h-[600px] px-10 py-8'
+            }`}
+            style={{ backgroundColor: bgColor, color: textColor }}
+          >
+            {/* Top 3-Column Editorial Metadata Row */}
+            <div className="w-full flex items-center justify-between gap-2 text-[8px] font-mono uppercase tracking-[0.2em] opacity-75">
+              <span className="truncate">Wedding Collection</span>
+              <span
+                className="relative inline-flex items-baseline justify-center opacity-100 select-none shrink-0"
+                style={{ fontFamily: headingFont }}
+              >
+                <span className={`${isMobile ? 'text-lg' : 'text-2xl'} italic leading-none`}>{initA}</span>
+                <span className={`${isMobile ? 'text-lg' : 'text-2xl'} font-normal leading-none -ml-1.5 translate-y-1`}>{initB}</span>
+              </span>
+              <span className="truncate text-right">{eventDateFormatted}</span>
+            </div>
+
+            {/* Giant Serif Headline + Spaced Subtitle */}
+            <div className="w-full text-center pt-3 pb-2 space-y-1.5">
+              <h2
+                className={`${
+                  isMobile ? 'text-[30px]' : 'text-6xl'
+                } font-normal uppercase tracking-[0.04em] leading-[1.02] break-words`}
+                style={{ fontFamily: headingFont }}
+              >
+                {coupleName}
+              </h2>
+              <span className="text-[9px] font-mono uppercase tracking-[0.55em] opacity-75 block pl-[0.55em]">
+                Gallery
+              </span>
+            </div>
+
+            {/* Centered Sharp Vertical Portrait Frame */}
+            <div
+              className={`${
+                isMobile ? 'w-52 aspect-[4/5]' : 'w-72 aspect-[4/5]'
+              } overflow-hidden bg-stone-200 my-3 shrink-0`}
+            >
+              <img
+                src={displayCoverUrl}
+                alt={coupleName}
+                className="w-full h-full object-cover"
+                style={{
+                  objectPosition: `${focalX}% ${focalY}%`,
+                  transformOrigin: `${focalX}% ${focalY}%`,
+                  transform: `scale(${zoom / 100})`,
+                }}
+              />
+            </div>
+
+            {/* Poetic Italic Tagline + Metadata Line */}
+            <div className="w-full text-center space-y-2 pb-3">
+              <p
+                className={`${isMobile ? 'text-sm' : 'text-lg'} italic font-normal opacity-90`}
+                style={{ fontFamily: headingFont }}
+              >
+                relive the way it felt.
+              </p>
+              <div className="text-[8px] font-mono uppercase tracking-[0.22em] opacity-65 flex items-center justify-center flex-wrap gap-x-2.5 gap-y-1">
+                <span>{countLabel}</span>
+                <span>•</span>
+                <span>Full Resolution</span>
+                <span>•</span>
+                <span>Private Archive</span>
+              </div>
+            </div>
+
+            {/* Hairline Divider + Bottom 3-Column Footer */}
+            <div
+              className="w-full border-t pt-3 flex items-center justify-between gap-2 text-[8px] font-mono uppercase tracking-[0.18em]"
+              style={{ borderColor: `${textColor}30` }}
+            >
+              <span
+                className={`${isMobile ? 'text-[10px]' : 'text-xs'} font-bold italic normal-case tracking-tight truncate max-w-[140px]`}
+                style={{ fontFamily: headingFont }}
+              >
+                {studioName}
+              </span>
+              <span className="opacity-70 text-center hidden sm:inline truncate">
+                Curated Wedding Gallery
+              </span>
+              <ArrowDown className="w-3.5 h-3.5 opacity-60 animate-bounce shrink-0" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    case 'postage_stamp': {
+      const isCustom = design.palette.canvasBg && design.palette.canvasBg !== '#FAF9F5';
+      const bgColor = isCustom ? design.palette.canvasBg : '#42593F';
+      const textColor = isCustom ? design.palette.textColor : '#F5EFE2';
+      const stampBorderColor = design.palette.cardBg && design.palette.cardBg !== '#FFFFFF'
+        ? design.palette.cardBg
+        : '#EFE7D6';
+      const yearLabel = eventDateFormatted.match(/\d{4}/)?.[0] || '2026';
+      const parts = coupleName.split(/\s*(&|and|\+)\s*/i).filter(Boolean);
+      const firstLine = parts.length >= 2 ? `${parts[0].trim()} &` : coupleName;
+      const secondLine = parts.length >= 3 ? parts.slice(2).join(' ').trim() : '';
+
+      return (
+        <div
+          className={`relative isolate z-0 shrink-0 w-full flex flex-col items-center justify-center overflow-hidden transition-colors duration-500 ${
+            isMobile ? 'min-h-[500px] px-5 py-10 gap-6' : 'min-h-[600px] px-10 py-14 gap-8'
+          }`}
+          style={{ backgroundColor: bgColor, color: textColor }}
+        >
+          {/* Authentic Organic Paper / Film Noise Overlay */}
+          <div
+            className="absolute inset-0 opacity-28 mix-blend-overlay pointer-events-none"
+            style={{ backgroundImage: PAPER_NOISE_SVG, backgroundSize: '180px 180px' }}
+          />
+          <div
+            className="absolute inset-0 opacity-12 pointer-events-none"
+            style={{ backgroundImage: PAPER_NOISE_SVG, backgroundSize: '260px 260px' }}
+          />
+
+          {/* Centered Vintage Perforated Postage Stamp Frame (Truly Transparent Holes) */}
+          <div className="relative z-10 drop-shadow-[0_18px_28px_rgba(0,0,0,0.28)]">
+            <StampFrame
+              stampColor={stampBorderColor}
+              padding={isMobile ? 8 : 11}
+              holeRadius={isMobile ? 3.8 : 4.6}
+              step={isMobile ? 13 : 16}
+            >
+              {/* Inner Stamp Photograph */}
+              <div
+                className={`relative overflow-hidden bg-stone-800 ${
+                  isMobile ? 'w-[220px] aspect-[3/4]' : 'w-[300px] aspect-[3/4]'
+                }`}
+              >
+                <img
+                  src={displayCoverUrl}
+                  alt={coupleName}
+                  className="w-full h-full object-cover"
+                  style={{
+                    objectPosition: `${focalX}% ${focalY}%`,
+                    transformOrigin: `${focalX}% ${focalY}%`,
+                    transform: `scale(${zoom / 100})`,
+                  }}
+                />
+                {/* Soft Top & Bottom Scrim for Crisp White Stamp Typography */}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/25 pointer-events-none" />
+
+                {/* Top Corner Stamp Markings */}
+                <div
+                  className="absolute top-2.5 left-3 right-3 flex items-center justify-between text-white/95 font-serif"
+                  style={{ fontFamily: headingFont }}
+                >
+                  <span className={`${isMobile ? 'text-xs' : 'text-sm'} tracking-wide`}>{yearLabel}</span>
+                  <span className={`${isMobile ? 'text-[9px]' : 'text-[11px]'} uppercase tracking-[0.22em]`}>
+                    Wedding
+                  </span>
+                </div>
+
+                {/* Bottom-Left Stacked Couple Title */}
+                <div
+                  className="absolute bottom-3 left-3 right-3 text-left text-white drop-shadow-md leading-[1.08]"
+                  style={{ fontFamily: headingFont }}
+                >
+                  <div className={`${isMobile ? 'text-xl' : 'text-2xl'} font-normal`}>{firstLine}</div>
+                  {secondLine && (
+                    <div className={`${isMobile ? 'text-xl' : 'text-2xl'} font-normal`}>{secondLine}</div>
+                  )}
+                </div>
+              </div>
+            </StampFrame>
+          </div>
+
+          {/* Minimal Studio Signature Below Stamp */}
+          <div className="relative z-10 text-center space-y-1">
+            <div className={`${isMobile ? 'text-xs' : 'text-sm'} tracking-wide`}>
+              <span className="opacity-85">gallery </span>
+              <span className="italic" style={{ fontFamily: headingFont }}>poet</span>
+              <span className="opacity-85"> collection</span>
+            </div>
+            <div className="text-[11px] opacity-75 font-serif">by {studioName}</div>
+            <div className="pt-2">
+              <ArrowDown className="w-3.5 h-3.5 mx-auto opacity-65 animate-bounce" />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    case 'heirloom_stamp': {
+      const isCustom = design.palette.canvasBg && design.palette.canvasBg !== '#FAF9F5';
+      const bgColor = isCustom ? design.palette.canvasBg : '#5A2D29';
+      const lightBg = isHexLight(bgColor);
+      const textColor = isCustom ? design.palette.textColor : '#F2EAE0';
+      const accentOrText = design.palette.accentColor && !isHexLight(design.palette.accentColor)
+        ? design.palette.accentColor
+        : (textColor || '#3A2B1D');
+      const stampBorderColor = lightBg
+        ? accentOrText
+        : (design.palette.cardBg && design.palette.cardBg !== '#FFFFFF' ? design.palette.cardBg : '#F2EAE0');
+      const nameParts = coupleName.split(/\s*(?:&|and|\+)\s*/i).filter(Boolean);
+      const hasPair = nameParts.length >= 2;
+      const firstName = hasPair ? nameParts[0].trim() : coupleName;
+      const secondName = hasPair ? nameParts.slice(1).join(' ').trim() : '';
+
+      return (
+        <div
+          className={`relative isolate z-0 shrink-0 w-full flex flex-col justify-between overflow-hidden transition-colors duration-500 ${
+            isMobile ? 'min-h-[520px] px-5 py-6' : 'min-h-[620px] px-10 py-8'
+          }`}
+          style={{ backgroundColor: bgColor, color: textColor }}
+        >
+          {/* Heavy Rich Organic Paper / Leather Noise (works on ANY selected color) */}
+          <div
+            className="absolute inset-0 opacity-55 mix-blend-overlay pointer-events-none"
+            style={{ backgroundImage: HEAVY_PAPER_NOISE_SVG, backgroundSize: '150px 150px' }}
+          />
+          <div
+            className="absolute inset-0 opacity-24 mix-blend-soft-light pointer-events-none"
+            style={{ backgroundImage: PAPER_NOISE_SVG, backgroundSize: '210px 210px' }}
+          />
+
+          {/* Top Aesthetic Couple Name: mobile = full name; desktop = "&" centered on top */}
+          <div className="relative z-10 w-full text-center pt-1">
+            {!isMobile && hasPair ? (
+              <span
+                className="text-5xl italic font-normal leading-none opacity-95 block"
+                style={{ fontFamily: headingFont }}
+              >
+                &amp;
+              </span>
+            ) : (
+              <h2
+                className={`${isMobile ? 'text-2xl' : 'text-4xl'} font-normal tracking-[0.04em] leading-tight`}
+                style={{ fontFamily: headingFont }}
+              >
+                {coupleName}
+              </h2>
+            )}
+          </div>
+
+          {/* Center Tilted Perforated Stamp + Botanical Seal + Flying Dove Collage */}
+          <div className="relative z-10 my-auto flex flex-col items-center justify-center py-5">
+            <div className="relative w-full flex items-center justify-center">
+              {/* Desktop Left Side: First Name */}
+              {!isMobile && hasPair && (
+                <div className="flex-1 text-right pr-8 min-w-0">
+                  <span
+                    className="text-4xl font-normal tracking-[0.04em] leading-tight block truncate"
+                    style={{ fontFamily: headingFont }}
+                  >
+                    {firstName}
+                  </span>
+                </div>
+              )}
+
+              <div className="relative flex items-center justify-center shrink-0">
+                {/* Tilted Cream Perforated Stamp Card (Vector SVG Mask — Zero Seams) */}
+                <div className="-rotate-12 drop-shadow-[0_20px_30px_rgba(0,0,0,0.4)] relative z-10">
+                  <StampFrame
+                    stampColor={stampBorderColor}
+                    padding={isMobile ? 6 : 9}
+                    holeRadius={isMobile ? 3.2 : 4}
+                    step={isMobile ? 11 : 14}
+                  >
+                    <div className={`${isMobile ? 'w-[165px]' : 'w-[235px]'} aspect-[3/4] overflow-hidden bg-zinc-900`}>
+                      <img
+                        src={displayCoverUrl}
+                        alt={coupleName}
+                        className="w-full h-full object-cover grayscale contrast-115"
+                        style={{
+                          objectPosition: `${focalX}% ${focalY}%`,
+                          transformOrigin: `${focalX}% ${focalY}%`,
+                          transform: `scale(${zoom / 100})`,
+                        }}
+                      />
+                    </div>
+                  </StampFrame>
+                </div>
+
+                {/* Overlapping Exact Woodcut Botanical Circular Seal */}
+                <HeirloomFloralSeal
+                  color={stampBorderColor}
+                  className={`${isMobile ? 'w-28 h-28 -ml-11' : 'w-40 h-40 -ml-16'} relative z-20 pointer-events-none shrink-0 drop-shadow-sm`}
+                />
+              </div>
+
+              {/* Desktop Right Side: Second Name */}
+              {!isMobile && hasPair && (
+                <div className="flex-1 text-left pl-4 min-w-0">
+                  <span
+                    className="text-4xl font-normal tracking-[0.04em] leading-tight block truncate"
+                    style={{ fontFamily: headingFont }}
+                  >
+                    {secondName}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Dove + Clean Tilted Caption Block (No "Private Archive") */}
+            <div className="relative z-10 w-full flex items-start justify-center gap-2 mt-3">
+              <HeirloomDove
+                color={stampBorderColor}
+                className={`${isMobile ? 'w-16 h-11 -mt-2' : 'w-24 h-16 -mt-3'} opacity-90 shrink-0 pointer-events-none`}
+              />
+              <div
+                className={`-rotate-12 ${isMobile ? 'text-[8px] pt-2' : 'text-[10.5px] pt-3'} font-mono uppercase tracking-[0.18em] text-left opacity-92 leading-relaxed`}
+              >
+                <div>{studioName} • Wedding</div>
+                <div>{eventDateFormatted} • {countLabel}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom 2-Column Signature & Rounded Pill Arrow */}
+          <div className="relative z-10 w-full flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div
+                className={`${isMobile ? 'text-xs' : 'text-sm'} font-medium leading-tight truncate`}
+                style={{ fontFamily: headingFont }}
+              >
+                {studioName}
+              </div>
+              <div className="text-[8px] font-mono uppercase tracking-[0.18em] opacity-75">
+                Wedding Gallery
+              </div>
+            </div>
+            <div
+              className={`${isMobile ? 'px-3 py-1' : 'px-4 py-1.5'} rounded-full border flex items-center justify-center shrink-0`}
+              style={{ borderColor: `${textColor}B3` }}
+            >
+              <span className="text-xs leading-none">→</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    case 'envelope_keepsake': {
+      const envColor = design.palette.cardBg && design.palette.cardBg !== '#FFFFFF'
+        ? design.palette.cardBg
+        : '#E8DFD5';
+      return (
+        <EnvelopeHero
+          coverUrl={displayCoverUrl}
+          coupleName={coupleName}
+          studioName={studioName}
+          eventDateFormatted={eventDateFormatted}
+          headingFont={headingFont}
+          envelopeColor={envColor}
+          textColor={design.palette.textColor || '#272320'}
+          accentColor={design.palette.accentColor || '#52634F'}
+          bgColor={design.palette.canvasBg || '#1C1C1F'}
+          focalX={focalX}
+          focalY={focalY}
+          zoom={zoom}
+          isMobile={isMobile}
+        />
+      );
+    }
+
+    case 'royal_cameo': {
+      return (
+        <RoyalCameoHero
+          coverUrl={displayCoverUrl}
+          coupleName={coupleName}
+          studioName={studioName}
+          eventDateFormatted={eventDateFormatted}
+          headingFont={headingFont}
+          bgColor={design.palette.canvasBg || '#DEDBD2'}
+          textColor={design.palette.textColor || '#2F2C27'}
+          accentColor={design.palette.accentColor || '#8C7A63'}
+          focalX={focalX}
+          focalY={focalY}
+          zoom={zoom}
+          isMobile={isMobile}
+        />
+      );
+    }
+
+    case 'lucky_card': {
+      return (
+        <PlayingCardHero
+          coverUrl={displayCoverUrl}
+          coupleName={coupleName}
+          studioName={studioName}
+          eventDateFormatted={eventDateFormatted}
+          headingFont={headingFont}
+          bgColor={design.palette.canvasBg || '#1A2823'}
+          cardColor={design.palette.cardBg && design.palette.cardBg !== '#FFFFFF' ? design.palette.cardBg : '#E6DDD0'}
+          accentColor={design.palette.accentColor || '#7C1A1F'}
+          textColor={design.palette.textColor || '#F5EFE2'}
+          focalX={focalX}
+          focalY={focalY}
+          zoom={zoom}
+          isMobile={isMobile}
+        />
+      );
+    }
+
+    case 'cinema_reveal': {
+      return (
+        <CinemaRevealHero
+          coverUrl={displayCoverUrl}
+          coupleName={coupleName}
+          studioName={studioName}
+          eventDateFormatted={eventDateFormatted}
+          headingFont={headingFont}
+          bgColor={design.palette.canvasBg || '#FFFFFF'}
+          textColor={design.palette.textColor || '#FFFFFF'}
+          accentColor={design.palette.accentColor || '#FFFFFF'}
+          stampColor={design.palette.cardBg || '#FFFFFF'}
+          focalX={focalX}
+          focalY={focalY}
+          zoom={zoom}
+          isMobile={isMobile}
+        />
       );
     }
   }

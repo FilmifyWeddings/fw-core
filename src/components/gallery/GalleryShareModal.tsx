@@ -22,6 +22,14 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { toPng } from 'html-to-image';
+import {
+  GalleryShareTemplates,
+  GalleryShareTemplateType,
+  DEFAULT_GALLERY_SHARE_TEMPLATES,
+  loadGalleryShareTemplates,
+  renderGalleryShareMessage,
+} from '@/lib/gallery/shareMessageTemplates';
+import GalleryShareTemplatesEditor, { GALLERY_SHARE_TEMPLATES_EVENT } from '@/components/gallery/GalleryShareTemplatesEditor';
 
 interface EventGallery {
   id: string;
@@ -129,6 +137,28 @@ export default function GalleryShareModal({
 
   // Copy Feedback
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyMenuFor, setCopyMenuFor] = useState<GalleryShareTemplateType | null>(null);
+  const [shareTemplates, setShareTemplates] = useState<GalleryShareTemplates>(() => ({ ...DEFAULT_GALLERY_SHARE_TEMPLATES }));
+  const [showTemplateEditor, setShowTemplateEditor] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setShareTemplates(loadGalleryShareTemplates(gallery?.workspace_id));
+      setCopyMenuFor(null);
+    }
+    const handleSync = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.templates) setShareTemplates(detail.templates);
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener(GALLERY_SHARE_TEMPLATES_EVENT, handleSync);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener(GALLERY_SHARE_TEMPLATES_EVENT, handleSync);
+      }
+    };
+  }, [isOpen, gallery?.workspace_id]);
   const standeeCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -374,11 +404,45 @@ export default function GalleryShareModal({
     ? `${origin}/${eventName}/${studioSlug}/selection/${eventId}?pass_key=${passKey}`
     : `${origin}/${eventName}/${studioSlug}/selection/${eventId}`;
 
-  const guestWhatsAppMessage = `Hello!\nWe're excited to share your personal photo gallery from the event. This link will take you directly to your own photos, so you can relive and enjoy the special moments captured just for you:\n\n${guestAccessUrl}\n\nThank you for being a part of our event – we hope these memories bring a smile to your face!`;
+  const coupleDisplayName = gallery.title || 'Couple';
+  const eventTypeDisplay = (gallery as any).event_type || 'Wedding';
+  const studioDisplayName = (gallery as any).studio_name || 'Our Studio';
 
-  const fullAccessWhatsAppMessage = `Hi there!\nWe're delighted to share the complete gallery from the event with you. Please use the link below to view and enjoy all the photos captured during the celebration:\n\n${fullAccessUrl}\n\nFeel free to revisit these memories anytime and share your favorite moments with friends and family.`;
+  const guestWhatsAppMessage = renderGalleryShareMessage(shareTemplates.guest, {
+    coupleName: coupleDisplayName,
+    eventType: eventTypeDisplay,
+    link: guestAccessUrl,
+    pin: guestAskPin ? guestPin : '',
+    passkey: guestAskPin ? guestPin : '',
+    studioName: studioDisplayName,
+  });
 
-  const photoSelectionWhatsAppMessage = `Hello!\nHere's your exclusive access to the full event photo gallery. You can also select and mark your favorite photos directly within the gallery:\n\n${photoSelectionUrl}\n\nWe hope you enjoy browsing through the collection and finding the moments that mean the most to you.`;
+  const fullAccessWhatsAppMessage = renderGalleryShareMessage(shareTemplates.full, {
+    coupleName: coupleDisplayName,
+    eventType: eventTypeDisplay,
+    link: fullAccessUrl,
+    pin: fullAccessDoNotAskPin ? '' : passKey,
+    passkey: fullAccessDoNotAskPin ? '' : passKey,
+    studioName: studioDisplayName,
+  });
+
+  const photoSelectionWhatsAppMessage = renderGalleryShareMessage(shareTemplates.selection, {
+    coupleName: coupleDisplayName,
+    eventType: eventTypeDisplay,
+    link: photoSelectionUrl,
+    pin: selectionDoNotAskPin ? '' : passKey,
+    passkey: selectionDoNotAskPin ? '' : passKey,
+    maxLimit: selectionMaxLimit,
+    studioName: studioDisplayName,
+  });
+
+  const openWhatsAppShare = (message: string) => {
+    // Use api.whatsapp.com/send so UTF-8 emojis survive cleanly on both desktop & mobile WhatsApp
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
+    if (typeof window !== 'undefined') {
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[100000] flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
@@ -416,15 +480,39 @@ export default function GalleryShareModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleClose}
-            className="p-2 rounded-2xl bg-white border border-[#E7E2D8] text-zinc-500 hover:text-zinc-900 hover:bg-[#F2EEE6] transition cursor-pointer shadow-2xs"
-            title="Close Share Modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowTemplateEditor((v) => !v)}
+              className={`px-3 py-2 rounded-2xl border text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                showTemplateEditor
+                  ? 'bg-amber-500 text-white border-amber-500'
+                  : 'bg-white border-[#E7E2D8] text-zinc-700 hover:bg-[#F2EEE6]'
+              }`}
+              title="Customize Message Templates"
+            >
+              <Edit2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Message Templates</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="p-2 rounded-2xl bg-white border border-[#E7E2D8] text-zinc-500 hover:text-zinc-900 hover:bg-[#F2EEE6] transition cursor-pointer shadow-2xs"
+              title="Close Share Modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
+
+        {/* Custom Message Template Editor (Auto-resizing + 2-way synced with Gallery Settings & Supabase) */}
+        {showTemplateEditor && (
+          <GalleryShareTemplatesEditor
+            workspaceId={gallery?.workspace_id}
+            onTemplatesChange={(next) => setShareTemplates(next)}
+            compact
+          />
+        )}
 
         {/* ─────────────────────────────────────────────────────────────
             THE 3 DYNAMIC ACCESS CARDS (RESPONSIVE GRID)
@@ -521,22 +609,42 @@ export default function GalleryShareModal({
             {/* Action Buttons */}
             <div className="space-y-2 pt-3 border-t border-zinc-100">
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(guestAccessUrl, 'guest_url')}
-                  className="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  {copiedKey === 'guest_url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedKey === 'guest_url' ? 'Copied Link' : 'Copy Link'}</span>
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setCopyMenuFor(copyMenuFor === 'guest' ? null : 'guest')}
+                    className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    {copiedKey === 'guest_url' || copiedKey === 'guest_msg' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'guest_url' ? 'Link Copied' : copiedKey === 'guest_msg' ? 'Msg Copied' : 'Copy Link'}</span>
+                  </button>
+                  {copyMenuFor === 'guest' && (
+                    <div className="absolute bottom-full left-0 right-0 mb-1.5 bg-white border border-[#E7E2D8] rounded-xl shadow-xl p-1 z-30 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => { copyToClipboard(guestAccessUrl, 'guest_url'); setCopyMenuFor(null); }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-bold text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                      >
+                        Copy Link Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { copyToClipboard(guestWhatsAppMessage, 'guest_msg'); setCopyMenuFor(null); }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-bold text-amber-800 hover:bg-amber-50 cursor-pointer"
+                      >
+                        Copy Link + Message
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(guestWhatsAppMessage, 'guest_wa')}
+                  onClick={() => openWhatsAppShare(guestWhatsAppMessage)}
                   className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-600/20 cursor-pointer"
                 >
-                  {copiedKey === 'guest_wa' ? <Check className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />}
-                  <span>{copiedKey === 'guest_wa' ? 'Copied!' : 'WhatsApp'}</span>
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
                 </button>
               </div>
 
@@ -647,22 +755,42 @@ export default function GalleryShareModal({
             {/* Action Buttons */}
             <div className="space-y-2 pt-3 border-t border-zinc-100">
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(fullAccessUrl, 'full_url')}
-                  className="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  {copiedKey === 'full_url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedKey === 'full_url' ? 'Copied Link' : 'Copy Link'}</span>
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setCopyMenuFor(copyMenuFor === 'full' ? null : 'full')}
+                    className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    {copiedKey === 'full_url' || copiedKey === 'full_msg' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'full_url' ? 'Link Copied' : copiedKey === 'full_msg' ? 'Msg Copied' : 'Copy Link'}</span>
+                  </button>
+                  {copyMenuFor === 'full' && (
+                    <div className="absolute bottom-full left-0 right-0 mb-1.5 bg-white border border-[#E7E2D8] rounded-xl shadow-xl p-1 z-30 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => { copyToClipboard(fullAccessUrl, 'full_url'); setCopyMenuFor(null); }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-bold text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                      >
+                        Copy Link Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { copyToClipboard(fullAccessWhatsAppMessage, 'full_msg'); setCopyMenuFor(null); }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-bold text-amber-800 hover:bg-amber-50 cursor-pointer"
+                      >
+                        Copy Link + Message
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(fullAccessWhatsAppMessage, 'full_wa')}
+                  onClick={() => openWhatsAppShare(fullAccessWhatsAppMessage)}
                   className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-600/20 cursor-pointer"
                 >
-                  {copiedKey === 'full_wa' ? <Check className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />}
-                  <span>{copiedKey === 'full_wa' ? 'Copied!' : 'WhatsApp'}</span>
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
                 </button>
               </div>
 
@@ -794,22 +922,42 @@ export default function GalleryShareModal({
             {/* Action Buttons */}
             <div className="space-y-2 pt-3 border-t border-zinc-100">
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(photoSelectionUrl, 'selection_url')}
-                  className="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  {copiedKey === 'selection_url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedKey === 'selection_url' ? 'Copied Link' : 'Copy Link'}</span>
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setCopyMenuFor(copyMenuFor === 'selection' ? null : 'selection')}
+                    className="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    {copiedKey === 'selection_url' || copiedKey === 'selection_msg' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedKey === 'selection_url' ? 'Link Copied' : copiedKey === 'selection_msg' ? 'Msg Copied' : 'Copy Link'}</span>
+                  </button>
+                  {copyMenuFor === 'selection' && (
+                    <div className="absolute bottom-full left-0 right-0 mb-1.5 bg-white border border-[#E7E2D8] rounded-xl shadow-xl p-1 z-30 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => { copyToClipboard(photoSelectionUrl, 'selection_url'); setCopyMenuFor(null); }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-bold text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                      >
+                        Copy Link Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { copyToClipboard(photoSelectionWhatsAppMessage, 'selection_msg'); setCopyMenuFor(null); }}
+                        className="w-full text-left px-2.5 py-2 rounded-lg text-[11px] font-bold text-amber-800 hover:bg-amber-50 cursor-pointer"
+                      >
+                        Copy Link + Message
+                      </button>
+                    </div>
+                  )}
+                </div>
 
                 <button
                   type="button"
-                  onClick={() => copyToClipboard(photoSelectionWhatsAppMessage, 'selection_wa')}
+                  onClick={() => openWhatsAppShare(photoSelectionWhatsAppMessage)}
                   className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-sm shadow-emerald-600/20 cursor-pointer"
                 >
-                  {copiedKey === 'selection_wa' ? <Check className="w-3.5 h-3.5" /> : <MessageCircle className="w-3.5 h-3.5" />}
-                  <span>{copiedKey === 'selection_wa' ? 'Copied!' : 'WhatsApp'}</span>
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
                 </button>
               </div>
 

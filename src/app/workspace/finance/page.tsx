@@ -25,6 +25,7 @@ import { FinanceAnalyticsView } from '@/app/workspace/finance/components/Finance
 import { FinanceFiltersModal } from '@/app/workspace/finance/components/FinanceFiltersModal';
 import { ClientFinanceCard, isAdvanceMilestone } from '@/app/workspace/finance/components/ClientFinanceCard';
 import RecordExpenseModal, { ExpenseFormData } from '@/app/workspace/finance/components/RecordExpenseModal';
+import PaymentProofUploader from '@/components/finance/PaymentProofUploader';
 import { exportCurrentFinanceToExcel } from '@/lib/excel-finance-migration';
 import type { 
   WorkspaceClient, ClientFinanceRecord, FinanceMilestoneItem, FinanceExpenseItem, 
@@ -469,7 +470,8 @@ export default function FinancePage() {
     payment_date: new Date().toISOString().split('T')[0],
     payment_mode: 'UPI',
     reference_id: '',
-    notes: ''
+    notes: '',
+    proof_image_urls: [] as string[]
   });
 
   // ─────────────────────────────────────────────────────────────
@@ -1499,13 +1501,19 @@ export default function FinancePage() {
   // ─────────────────────────────────────────────────────────────
   const handleOpenCompletePaymentModal = (record: ClientFinanceRecord, milestone: FinanceMilestoneItem) => {
     const isCompleted = milestone.status === 'completed' || milestone.status === 'paid' || (milestone.status as string) === 'Completed';
+    const existingUrls: string[] = Array.isArray((milestone as any).proof_image_urls)
+      ? (milestone as any).proof_image_urls
+      : (milestone as any).proof_image_url
+      ? [(milestone as any).proof_image_url]
+      : [];
     setCompletePaymentFormData({
       amount: String(milestone.amount || 0),
       status: isCompleted ? 'completed' : 'completed',
       payment_date: milestone.paid_date || new Date().toISOString().split('T')[0],
       payment_mode: milestone.payment_mode || 'UPI',
       reference_id: milestone.reference_id || '',
-      notes: milestone.notes || ''
+      notes: milestone.notes || '',
+      proof_image_urls: existingUrls
     });
     setShowCompletePaymentModal({
       open: true,
@@ -1538,8 +1546,17 @@ export default function FinancePage() {
             paid_date: isComp ? (completePaymentFormData.payment_date || new Date().toISOString().split('T')[0]) : undefined,
             payment_mode: isComp ? completePaymentFormData.payment_mode : undefined,
             reference_id: completePaymentFormData.reference_id || null,
-            notes: completePaymentFormData.notes || null
-          };
+            notes: completePaymentFormData.notes || null,
+            ...(completePaymentFormData.proof_image_urls.length > 0
+              ? {
+                  proof_image_urls: completePaymentFormData.proof_image_urls,
+                  proof_image_url: completePaymentFormData.proof_image_urls[0],
+                }
+              : {
+                  proof_image_urls: [],
+                  proof_image_url: null,
+                }),
+          } as any;
 
           // Automatic Partial Rollover: Difference is added to the subsequent milestone
           if (diff !== 0 && mIndex + 1 < updatedMilestones.length) {
@@ -4310,7 +4327,14 @@ export default function FinancePage() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="font-bold text-slate-700 block mb-1">Payment Received Date</label>
+                    <label className="font-bold text-slate-700 flex items-center justify-between mb-1">
+                      <span>Payment Received Date</span>
+                      {completePaymentFormData.payment_date && /^\d{4}-\d{2}-\d{2}/.test(completePaymentFormData.payment_date) && (
+                        <span className="text-[10px] font-mono font-bold text-amber-700">
+                          {completePaymentFormData.payment_date.split('T')[0].split('-').reverse().join('-')}
+                        </span>
+                      )}
+                    </label>
                     <input
                       type="date"
                       value={completePaymentFormData.payment_date}
@@ -4345,6 +4369,14 @@ export default function FinancePage() {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900"
                   />
                 </div>
+
+                <PaymentProofUploader
+                  value={completePaymentFormData.proof_image_urls}
+                  onChange={(urls) => setCompletePaymentFormData(prev => ({ ...prev, proof_image_urls: urls }))}
+                  maxImages={5}
+                  folder="finance-receipts"
+                  label="Upload Photo (Optional)"
+                />
 
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                   <button

@@ -16,6 +16,31 @@ import AttachLinksModal, { DeliverableAttachedLink } from '@/components/common/A
 import ThreeDStatusSelect from '@/components/common/ThreeDStatusSelect';
 import { detectDeliverableCategory, saveVendorAlbumOrder } from '@/lib/services/vendorDeliverablesService';
 import { syncTeamPaymentToFinanceExpense } from '@/lib/team-finance-sync';
+import { supabase } from '@/lib/supabase';
+
+const removeStalePartnerOrder = async (
+  deliverableId: string,
+  category: string,
+  keepPartnerId?: string | null
+) => {
+  if (!deliverableId) return;
+  try {
+    let query = supabase
+      .from('partner_album_orders')
+      .delete()
+      .eq('deliverable_id', deliverableId)
+      .eq('category', category);
+    if (keepPartnerId) {
+      query = query.neq('partner_id', keepPartnerId);
+    }
+    const { error } = await query;
+    if (error) {
+      console.warn('[DeliverableRowItem] Failed to remove stale partner_album_orders:', error.message);
+    }
+  } catch (err) {
+    console.warn('[DeliverableRowItem] Error removing stale partner_album_orders:', err);
+  }
+};
 
 interface DeliverableRowItemProps {
   item: PostProductionDeliverable;
@@ -509,6 +534,7 @@ export default function DeliverableRowItem({
                 onSelect={(mem) => {
                   if (!canManage) return;
                   if (!mem.id && !mem.name) {
+                    removeStalePartnerOrder(item.id, 'album_design');
                     if (onUpdateItemFields) {
                       onUpdateItemFields(item.id, { 
                         assigned_member_id: null, 
@@ -524,6 +550,10 @@ export default function DeliverableRowItem({
                   } else {
                     const assigned_member_id = mem.id || null;
                     const assigned_to = mem.name || null;
+
+                    if (assigned_member_id) {
+                      removeStalePartnerOrder(item.id, 'album_design', assigned_member_id);
+                    }
 
                     if (onUpdateItemFields) {
                       onUpdateItemFields(item.id, { assigned_member_id, assigned_to });
@@ -722,6 +752,7 @@ export default function DeliverableRowItem({
                 onSelect={(mem) => {
                   if (!canManage) return;
                   if (!mem.id && !mem.name) {
+                    removeStalePartnerOrder(item.id, 'album_printing');
                     if (onUpdateItemFields) {
                       onUpdateItemFields(item.id, { 
                         printer_id: null, 
@@ -737,6 +768,10 @@ export default function DeliverableRowItem({
                   } else {
                     const printer_id = mem.id || null;
                     const printer_name = mem.name || null;
+
+                    if (printer_id) {
+                      removeStalePartnerOrder(item.id, 'album_printing', printer_id);
+                    }
 
                     if (onUpdateItemFields) {
                       onUpdateItemFields(item.id, { printer_id, printer_name });
@@ -891,7 +926,9 @@ export default function DeliverableRowItem({
               variant="select-input"
               onSelect={(mem) => {
                 if (!canManage) return;
+                const cat = detectDeliverableCategory(item.category, item.title);
                 if (!mem.id && !mem.name) {
+                  removeStalePartnerOrder(item.id, cat);
                   if (onUpdateItemFields) {
                     onUpdateItemFields(item.id, { 
                       assigned_member_id: null, 
@@ -907,6 +944,10 @@ export default function DeliverableRowItem({
                 } else {
                   const assigned_member_id = mem.id || null;
                   const assigned_to = mem.name || null;
+
+                  if (assigned_member_id) {
+                    removeStalePartnerOrder(item.id, cat, assigned_member_id);
+                  }
 
                   if (onUpdateItemFields) {
                     onUpdateItemFields(item.id, { assigned_member_id, assigned_to });
@@ -1117,8 +1158,11 @@ export default function DeliverableRowItem({
           }
 
           // Directly sync to partner_album_orders for immediate visibility in Team & Partners
+          const prevPaid = Number(item.paid_amount) || 0;
+          const paidDelta = Math.max(0, data.paidAmount - prevPaid);
           try {
             const cat = detectDeliverableCategory(item.category, item.title);
+            await removeStalePartnerOrder(item.id, cat, data.memberId);
             await saveVendorAlbumOrder(workspaceId || 'ws_default', {
               partner_id: data.memberId,
               partner_name: data.memberName,
@@ -1147,13 +1191,13 @@ export default function DeliverableRowItem({
             console.warn('[DeliverableRowItem] Failed to sync to partner_album_orders:', err);
           }
 
-          // Sync payout to Studio Owner's finance expenses if paid amount recorded
-          if (data.paidAmount > 0) {
+          // Sync ONLY the newly paid delta to Studio Owner's finance expenses
+          if (paidDelta > 0) {
             try {
               await syncTeamPaymentToFinanceExpense(workspaceId || '', {
                 title: `${data.memberName} - ${item.title}`,
                 category: 'Post-Production & Editing Fee',
-                amount: data.paidAmount,
+                amount: paidDelta,
                 date: new Date().toISOString().split('T')[0],
                 payment_mode: data.payMode || 'UPI',
                 reference_no: data.payRef || undefined,
@@ -1196,7 +1240,10 @@ export default function DeliverableRowItem({
           }
 
           // Directly sync to partner_album_orders for immediate visibility in Team & Partners
+          const prevPrintPaid = Number(item.printing_paid_amount) || 0;
+          const printPaidDelta = Math.max(0, data.paidAmount - prevPrintPaid);
           try {
+            await removeStalePartnerOrder(item.id, 'album_printing', data.memberId);
             await saveVendorAlbumOrder(workspaceId || 'ws_default', {
               partner_id: data.memberId,
               partner_name: data.memberName,
@@ -1220,13 +1267,13 @@ export default function DeliverableRowItem({
             console.warn('[DeliverableRowItem] Failed to sync printing order:', err);
           }
 
-          // Sync payout to Studio Owner's finance expenses if paid amount recorded
-          if (data.paidAmount > 0) {
+          // Sync ONLY the newly paid delta to Studio Owner's finance expenses
+          if (printPaidDelta > 0) {
             try {
               await syncTeamPaymentToFinanceExpense(workspaceId || '', {
                 title: `Album Printing: ${data.memberName} - ${item.title}`,
                 category: 'Album Printing & Binding',
-                amount: data.paidAmount,
+                amount: printPaidDelta,
                 date: new Date().toISOString().split('T')[0],
                 payment_mode: data.payMode || 'UPI',
                 reference_no: data.payRef || undefined,

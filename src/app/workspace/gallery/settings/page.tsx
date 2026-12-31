@@ -31,6 +31,7 @@ import StudioCoreLiquidLoader from '@/components/ui/StudioCoreLiquidLoader';
 import GalleryDesignStudio from '@/components/gallery/GalleryDesignStudio';
 import CountryPhoneInput from '@/components/ui/CountryPhoneInput';
 import GalleryWhatsAppLogsPanel from '@/components/gallery/GalleryWhatsAppLogsPanel';
+import GalleryShareTemplatesEditor from '@/components/gallery/GalleryShareTemplatesEditor';
 
 function InstagramIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
@@ -55,6 +56,14 @@ function FacebookIcon({ className = 'w-4 h-4' }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>
+    </svg>
+  );
+}
+
+function WhatsAppIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.47 0 .1 5.37.1 11.96c0 2.11.55 4.17 1.6 5.99L0 24l6.2-1.62a11.92 11.92 0 0 0 5.86 1.5h.01c6.59 0 11.96-5.37 11.96-11.96 0-3.2-1.25-6.2-3.51-8.44ZM12.07 21.86h-.01a9.89 9.89 0 0 1-5.04-1.38l-.36-.21-3.68.96.98-3.59-.23-.37a9.88 9.88 0 0 1-1.52-5.31c0-5.46 4.44-9.9 9.9-9.9 2.64 0 5.13 1.03 7 2.9a9.84 9.84 0 0 1 2.9 7c0 5.46-4.44 9.9-9.94 9.9Zm5.43-7.41c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.16-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.76-1.66-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.08c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.62.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.69.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35Z" />
     </svg>
   );
 }
@@ -132,7 +141,7 @@ const DEFAULT_SETTINGS: GallerySettingsData = {
   cover_overlay_opacity: 40,
 };
 
-type ActiveTab = 'profile' | 'branding' | 'design' | 'framing' | 'whatsapp_logs';
+type ActiveTab = 'profile' | 'branding' | 'design' | 'share_messages' | 'whatsapp_logs';
 
 export default function GallerySettingsPage() {
   const { workspaceId, activeWorkspace, workspaceName, workspaceConfig, userId, loading: wsLoading } = useWorkspace();
@@ -227,8 +236,8 @@ export default function GallerySettingsPage() {
     { id: 'profile', label: 'Profile & Identity', icon: Camera, desc: 'Studio name, bio & guest portal logo' },
     { id: 'branding', label: 'Branding & Social', icon: Globe, desc: 'Contact info, phone & social channels' },
     { id: 'design', label: 'Design & Templates', icon: Palette, desc: 'Color palettes, typography & themes' },
-    { id: 'framing', label: 'Cover Framing', icon: Layout, desc: 'Desktop vs. mobile responsive crop preview' },
-    { id: 'whatsapp_logs', label: 'WhatsApp Logs', icon: MessageCircle, desc: 'Card-wise guest dispatch & anti-ban audit' },
+    { id: 'share_messages', label: 'Share Messages', icon: MessageCircle, desc: 'Custom WhatsApp templates for Guest, Full & Selection links' },
+    { id: 'whatsapp_logs', label: 'WhatsApp Logs', icon: WhatsAppIcon, desc: 'Card-wise guest dispatch & anti-ban audit' },
   ];
 
   if (loading) {
@@ -236,7 +245,7 @@ export default function GallerySettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF9F5] text-zinc-900 font-sans p-4 sm:p-8 space-y-6 max-w-6xl mx-auto">
+    <div className="min-h-screen bg-[#FAF9F5] text-zinc-900 font-sans p-3 sm:p-6 lg:p-8 space-y-4 sm:space-y-6 max-w-[1440px] mx-auto">
       
       {/* ─────────────────────────────────────────────────────────────
           1. HEADER & SAVE BAR
@@ -289,35 +298,40 @@ export default function GallerySettingsPage() {
       </div>
 
       {/* ─────────────────────────────────────────────────────────────
-          2. LUXURY PILL TABS
+          2. LEFT VERTICAL MENU + RIGHT CONTENT PANEL
       ───────────────────────────────────────────────────────────── */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 menu-scrollbar">
-        {tabs.map((tab) => {
-          const isSelected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2.5 px-5 py-3 rounded-2xl text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
-                isSelected
-                  ? 'bg-white text-zinc-900 border border-[#E7E2D8] shadow-xs'
-                  : 'bg-[#F4F1EA]/80 text-zinc-500 hover:text-zinc-800 hover:bg-white/60 border border-transparent'
-              }`}
-            >
-              <tab.icon className={`w-4 h-4 ${isSelected ? 'text-amber-600' : 'text-zinc-400'}`} />
-              <div className="text-left">
-                <span className="block leading-none">{tab.label}</span>
-                <span className="text-[10px] font-normal text-zinc-400 block mt-0.5">{tab.desc}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      <div className="flex flex-col lg:flex-row gap-5 items-start">
+        <aside className="group w-full lg:w-[68px] lg:hover:w-64 transition-all duration-200 shrink-0 flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-hidden pb-1 lg:pb-2 lg:sticky lg:top-6 bg-white rounded-3xl p-2 border border-[#E7E2D8] shadow-2xs">
+          {tabs.map((tab) => {
+            const isSelected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                title={tab.label}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex items-center gap-3 px-2.5 lg:px-2 lg:group-hover:px-3 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer shrink-0 lg:w-full text-left overflow-hidden whitespace-nowrap ${
+                  isSelected
+                    ? 'bg-amber-50 text-zinc-900 border border-amber-200/80 shadow-2xs'
+                    : 'bg-transparent text-zinc-600 hover:text-zinc-900 hover:bg-[#FAF9F5] border border-transparent'
+                }`}
+              >
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  isSelected ? 'bg-amber-500 text-white shadow-2xs' : 'bg-[#F4F1EA] text-zinc-500'
+                }`}>
+                  <tab.icon className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity duration-150">
+                  <span className="block leading-tight font-extrabold truncate">{tab.label}</span>
+                  <span className="hidden lg:block text-[10px] font-normal text-zinc-400 mt-0.5 truncate">{tab.desc}</span>
+                </div>
+              </button>
+            );
+          })}
+        </aside>
 
-      {/* ─────────────────────────────────────────────────────────────
-          3. TAB CONTENT PANELS
-      ───────────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#E7E2D8] shadow-2xs space-y-6">
+        {/* RIGHT: TAB CONTENT PANELS */}
+        <div className={`flex-1 min-w-0 w-full bg-white rounded-3xl border border-[#E7E2D8] shadow-2xs ${activeTab === 'design' ? 'p-0' : 'p-6 sm:p-8 space-y-6'}`}>
 
         {/* TAB 1: PROFILE & IDENTITY */}
         {activeTab === 'profile' && (
@@ -493,7 +507,7 @@ export default function GallerySettingsPage() {
               />
             </div>
 
-            {/* Social Channels with Authentic Logos & Visibility Toggles */}
+            {/* Social Channels with Monochrome Authentic Icons & Uniform Toggles */}
             <div className="p-5 rounded-3xl bg-[#FBF9F5] border border-[#E7E2D8] space-y-4">
               <div className="space-y-0.5">
                 <span className="text-xs font-black text-zinc-900 block">Social Media Handles</span>
@@ -505,21 +519,16 @@ export default function GallerySettingsPage() {
                 <div className="p-4 rounded-2xl bg-white border border-[#E7E2D8] shadow-2xs space-y-3 transition">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-[#25D366]/10 border border-[#25D366]/30 flex items-center justify-center shrink-0 shadow-2xs overflow-hidden p-1">
-                        <img src="/assets/icons/Whatsapp.png" alt="WhatsApp" className="w-full h-full object-contain" />
+                      <div className="w-9 h-9 rounded-xl bg-[#F4F1EA] border border-[#E7E2D8] text-zinc-700 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                        <img src="/assets/icons/Whatsapp.png" alt="WhatsApp" className="w-full h-full object-contain grayscale opacity-80" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-zinc-900 leading-tight">WhatsApp Contact</span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                            Direct Connect
-                          </span>
-                        </div>
+                        <span className="text-xs font-black text-zinc-900 leading-tight block">WhatsApp Contact</span>
                         <span className="text-[11px] text-zinc-400 font-medium">Click-to-chat button on gallery footer</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.whatsapp !== false ? 'text-emerald-700' : 'text-zinc-400'}`}>
+                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.whatsapp !== false ? 'text-zinc-900' : 'text-zinc-400'}`}>
                         {settings.social_visibility?.whatsapp !== false ? 'Shown' : 'Hidden'}
                       </span>
                       <button
@@ -537,7 +546,7 @@ export default function GallerySettingsPage() {
                           });
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                          settings.social_visibility?.whatsapp !== false ? 'bg-[#25D366]' : 'bg-zinc-200'
+                          settings.social_visibility?.whatsapp !== false ? 'bg-zinc-900' : 'bg-zinc-200'
                         }`}
                       >
                         <span
@@ -567,21 +576,16 @@ export default function GallerySettingsPage() {
                 <div className="p-4 rounded-2xl bg-white border border-[#E7E2D8] shadow-2xs space-y-3 transition">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-yellow-500 via-pink-500 to-purple-600 flex items-center justify-center text-white shrink-0 shadow-2xs">
+                      <div className="w-9 h-9 rounded-xl bg-[#F4F1EA] border border-[#E7E2D8] text-zinc-700 flex items-center justify-center shrink-0">
                         <InstagramIcon className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-zinc-900 leading-tight">Instagram</span>
-                          <span className="px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 text-[10px] font-bold">
-                            Profile
-                          </span>
-                        </div>
+                        <span className="text-xs font-black text-zinc-900 leading-tight block">Instagram</span>
                         <span className="text-[11px] text-zinc-400 font-medium">Link to studio Instagram portfolio</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.instagram !== false ? 'text-pink-600' : 'text-zinc-400'}`}>
+                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.instagram !== false ? 'text-zinc-900' : 'text-zinc-400'}`}>
                         {settings.social_visibility?.instagram !== false ? 'Shown' : 'Hidden'}
                       </span>
                       <button
@@ -599,7 +603,7 @@ export default function GallerySettingsPage() {
                           });
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                          settings.social_visibility?.instagram !== false ? 'bg-pink-600' : 'bg-zinc-200'
+                          settings.social_visibility?.instagram !== false ? 'bg-zinc-900' : 'bg-zinc-200'
                         }`}
                       >
                         <span
@@ -621,7 +625,7 @@ export default function GallerySettingsPage() {
                       })
                     }
                     placeholder="https://instagram.com/yourhandle"
-                    className="w-full px-4 py-2.5 bg-[#FBF9F5] rounded-xl border border-[#E7E2D8] text-xs font-bold text-zinc-900 focus:bg-white focus:outline-hidden focus:border-pink-500 disabled:opacity-50 transition"
+                    className="w-full px-4 py-2.5 bg-[#FBF9F5] rounded-xl border border-[#E7E2D8] text-xs font-bold text-zinc-900 focus:bg-white focus:outline-hidden focus:border-zinc-500 disabled:opacity-50 transition"
                   />
                 </div>
 
@@ -629,21 +633,16 @@ export default function GallerySettingsPage() {
                 <div className="p-4 rounded-2xl bg-white border border-[#E7E2D8] shadow-2xs space-y-3 transition">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-[#1877F2] flex items-center justify-center text-white shrink-0 shadow-2xs">
+                      <div className="w-9 h-9 rounded-xl bg-[#F4F1EA] border border-[#E7E2D8] text-zinc-700 flex items-center justify-center shrink-0">
                         <FacebookIcon className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-zinc-900 leading-tight">Facebook</span>
-                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">
-                            Business Page
-                          </span>
-                        </div>
+                        <span className="text-xs font-black text-zinc-900 leading-tight block">Facebook</span>
                         <span className="text-[11px] text-zinc-400 font-medium">Link to studio Facebook page</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.facebook !== false ? 'text-blue-600' : 'text-zinc-400'}`}>
+                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.facebook !== false ? 'text-zinc-900' : 'text-zinc-400'}`}>
                         {settings.social_visibility?.facebook !== false ? 'Shown' : 'Hidden'}
                       </span>
                       <button
@@ -661,7 +660,7 @@ export default function GallerySettingsPage() {
                           });
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                          settings.social_visibility?.facebook !== false ? 'bg-[#1877F2]' : 'bg-zinc-200'
+                          settings.social_visibility?.facebook !== false ? 'bg-zinc-900' : 'bg-zinc-200'
                         }`}
                       >
                         <span
@@ -683,7 +682,7 @@ export default function GallerySettingsPage() {
                       })
                     }
                     placeholder="https://facebook.com/yourpage"
-                    className="w-full px-4 py-2.5 bg-[#FBF9F5] rounded-xl border border-[#E7E2D8] text-xs font-bold text-zinc-900 focus:bg-white focus:outline-hidden focus:border-blue-500 disabled:opacity-50 transition"
+                    className="w-full px-4 py-2.5 bg-[#FBF9F5] rounded-xl border border-[#E7E2D8] text-xs font-bold text-zinc-900 focus:bg-white focus:outline-hidden focus:border-zinc-500 disabled:opacity-50 transition"
                   />
                 </div>
 
@@ -691,21 +690,16 @@ export default function GallerySettingsPage() {
                 <div className="p-4 rounded-2xl bg-white border border-[#E7E2D8] shadow-2xs space-y-3 transition">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-[#FF0000] flex items-center justify-center text-white shrink-0 shadow-2xs">
+                      <div className="w-9 h-9 rounded-xl bg-[#F4F1EA] border border-[#E7E2D8] text-zinc-700 flex items-center justify-center shrink-0">
                         <YoutubeIcon className="w-4 h-4" />
                       </div>
                       <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-zinc-900 leading-tight">YouTube</span>
-                          <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">
-                            Cinematics
-                          </span>
-                        </div>
+                        <span className="text-xs font-black text-zinc-900 leading-tight block">YouTube</span>
                         <span className="text-[11px] text-zinc-400 font-medium">Link to films and wedding teasers</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5">
-                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.youtube !== false ? 'text-red-600' : 'text-zinc-400'}`}>
+                      <span className={`text-[10px] font-bold uppercase tracking-wider ${settings.social_visibility?.youtube !== false ? 'text-zinc-900' : 'text-zinc-400'}`}>
                         {settings.social_visibility?.youtube !== false ? 'Shown' : 'Hidden'}
                       </span>
                       <button
@@ -723,7 +717,7 @@ export default function GallerySettingsPage() {
                           });
                         }}
                         className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                          settings.social_visibility?.youtube !== false ? 'bg-[#FF0000]' : 'bg-zinc-200'
+                          settings.social_visibility?.youtube !== false ? 'bg-zinc-900' : 'bg-zinc-200'
                         }`}
                       >
                         <span
@@ -745,7 +739,7 @@ export default function GallerySettingsPage() {
                       })
                     }
                     placeholder="https://youtube.com/@channel"
-                    className="w-full px-4 py-2.5 bg-[#FBF9F5] rounded-xl border border-[#E7E2D8] text-xs font-bold text-zinc-900 focus:bg-white focus:outline-hidden focus:border-red-500 disabled:opacity-50 transition"
+                    className="w-full px-4 py-2.5 bg-[#FBF9F5] rounded-xl border border-[#E7E2D8] text-xs font-bold text-zinc-900 focus:bg-white focus:outline-hidden focus:border-zinc-500 disabled:opacity-50 transition"
                   />
                 </div>
               </div>
@@ -755,11 +749,11 @@ export default function GallerySettingsPage() {
 
         {/* TAB 3: DESIGN & TEMPLATES (GLOBAL STUDIO DEFAULTS) */}
         {activeTab === 'design' && (
-          <div className="w-full -mx-4 sm:-mx-8 -my-6 bg-white rounded-3xl overflow-hidden border border-[#E7E2D8] shadow-xs">
+          <div className="w-full bg-white rounded-3xl">
             <GalleryDesignStudio
               isGlobalDefault={true}
               gallery={{
-                title: 'Studio Wedding Archive',
+                title: 'Prem & Pranita',
                 event_date: new Date().toISOString(),
                 studio_branding: {
                   studio_name: settings.studio_name,
@@ -779,141 +773,15 @@ export default function GallerySettingsPage() {
           </div>
         )}
 
-        {/* TAB 4: COVER FRAMING */}
-        {activeTab === 'framing' && (
-          <div className="space-y-6">
-            <div className="space-y-1">
-              <h2 className="text-lg font-black text-zinc-900">Responsive Cover Framing Preview</h2>
-              <p className="text-xs text-zinc-500 font-medium">
-                Test how your event hero banner frames seamlessly across wide desktop monitors and narrow mobile smartphone screens.
+        {activeTab === 'share_messages' && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-lg font-black text-zinc-900">Share Message Templates</h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Customize WhatsApp messages for Guest Access, Full Access, and Photo Selection links. Changes sync automatically with every event&apos;s Share modal.
               </p>
             </div>
-
-            {/* Controls */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-5 rounded-3xl bg-[#FBF9F5] border border-[#E7E2D8]">
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-bold text-zinc-700">
-                  <span>Horizontal Focal Point</span>
-                  <span>{settings.cover_focal_point.x}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={settings.cover_focal_point.x}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      cover_focal_point: { ...settings.cover_focal_point, x: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full accent-amber-600"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-bold text-zinc-700">
-                  <span>Vertical Focal Point</span>
-                  <span>{settings.cover_focal_point.y}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={settings.cover_focal_point.y}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      cover_focal_point: { ...settings.cover_focal_point, y: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full accent-amber-600"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between text-xs font-bold text-zinc-700">
-                  <span>Cover Dim Overlay</span>
-                  <span>{settings.cover_overlay_opacity}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="10"
-                  max="80"
-                  value={settings.cover_overlay_opacity}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      cover_overlay_opacity: Number(e.target.value),
-                    })
-                  }
-                  className="w-full accent-amber-600"
-                />
-              </div>
-            </div>
-
-            {/* Dual Screen Simulator */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Desktop Monitor Simulator */}
-              <div className="lg:col-span-8 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-black text-zinc-700">
-                  <Monitor className="w-4 h-4 text-amber-600" />
-                  <span>Desktop Widescreen View (16:9 Aspect)</span>
-                </div>
-
-                <div className="relative h-64 rounded-3xl overflow-hidden border border-[#E7E2D8] bg-zinc-900 shadow-md">
-                  <img
-                    src="https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1600&q=80"
-                    alt="Desktop Cover Simulated"
-                    className="w-full h-full object-cover transition-all duration-300"
-                    style={{
-                      objectPosition: `${settings.cover_focal_point.x}% ${settings.cover_focal_point.y}%`,
-                    }}
-                  />
-                  <div
-                    className="absolute inset-0 bg-black transition-opacity"
-                    style={{ opacity: settings.cover_overlay_opacity / 100 }}
-                  />
-                  <div className="absolute inset-0 p-6 flex flex-col justify-end text-white">
-                    <span className="text-[10px] uppercase font-black tracking-widest text-amber-300">
-                      {settings.studio_name} Presents
-                    </span>
-                    <h3 className="text-xl font-black">Rohit &amp; Anjali Grand Wedding</h3>
-                    <p className="text-xs text-white/80 mt-0.5">Taj Lake Palace, Udaipur • 24 Dec 2026</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Mobile Phone Simulator */}
-              <div className="lg:col-span-4 space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-black text-zinc-700">
-                  <Smartphone className="w-4 h-4 text-amber-600" />
-                  <span>Mobile Phone View (9:16 Portrait)</span>
-                </div>
-
-                <div className="relative h-64 w-48 mx-auto rounded-3xl overflow-hidden border-4 border-zinc-800 bg-zinc-900 shadow-md">
-                  <img
-                    src="https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1600&q=80"
-                    alt="Mobile Cover Simulated"
-                    className="w-full h-full object-cover transition-all duration-300"
-                    style={{
-                      objectPosition: `${settings.cover_focal_point.x}% ${settings.cover_focal_point.y}%`,
-                    }}
-                  />
-                  <div
-                    className="absolute inset-0 bg-black transition-opacity"
-                    style={{ opacity: settings.cover_overlay_opacity / 100 }}
-                  />
-                  <div className="absolute inset-0 p-4 flex flex-col justify-end text-white text-center">
-                    <span className="text-[8px] uppercase font-black tracking-wider text-amber-300 truncate">
-                      {settings.studio_name}
-                    </span>
-                    <h4 className="text-xs font-black line-clamp-1">Rohit &amp; Anjali</h4>
-                    <p className="text-[9px] text-white/70">Udaipur, Rajasthan</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <GalleryShareTemplatesEditor workspaceId={activeWorkspace?.workspaceId} />
           </div>
         )}
 
@@ -924,6 +792,7 @@ export default function GallerySettingsPage() {
             subtitle="Card-wise & guest-wise record of every gallery WhatsApp notification, delivery status, and failure reason."
           />
         )}
+        </div>
       </div>
     </div>
   );

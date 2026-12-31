@@ -1336,8 +1336,9 @@ export function LeadQuotationModal({
                               {!isReadOnly && (
                                 <button
                                   type="button"
+                                  disabled={creating}
                                   onClick={() => handleBranchAndEdit(q)}
-                                  className="p-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-all cursor-pointer flex items-center justify-center hover:scale-105"
+                                  className="p-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-all cursor-pointer flex items-center justify-center hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
                                   title="Edit in Builder (Creates new Version)"
                                 >
                                   <Pencil className="w-4 h-4 text-white" />

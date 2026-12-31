@@ -25,6 +25,9 @@ export async function GET(req: NextRequest) {
 
     // Verify Session
     const authResult = await verifyMetaAuth(req, requestedWorkspaceId);
+    if (!authResult.authorized) {
+      return authResult.errorResponse!;
+    }
     let workspaceId = requestedWorkspaceId || authResult.workspaceId || authResult.userId;
 
     if (!workspaceId) {
@@ -33,8 +36,8 @@ export async function GET(req: NextRequest) {
 
     const currentUserId = authResult.userId;
 
-    // Check RAM micro-cache for high-concurrency page 0 requests
-    const cacheKey = `leads_${workspaceId}_${currentUserId}_p${page}_s${search}`;
+    // Check RAM micro-cache for high-concurrency page 0 requests (include pageSize to avoid collisions)
+    const cacheKey = `leads_${workspaceId}_${currentUserId}_p${page}_ps${pageSize}_s${search}`;
     const now = Date.now();
     if (!bypassCache && !search && page === 0) {
       const cached = leadsMemoryCache.get(cacheKey);
@@ -168,9 +171,9 @@ export async function GET(req: NextRequest) {
 
         return (
           (memberId && assignedId === memberId) ||
-          (currentUserId && (assignedId === currentUserId || owner === currentUserId)) ||
-          (uName && (owner.includes(uName) || uName.includes(owner) || rawOwner.includes(uName))) ||
-          (uEmail && (owner === uEmail || rawOwner === uEmail))
+          (currentUserId && (assignedId === currentUserId || (owner && owner === currentUserId))) ||
+          (uName && ((owner && owner === uName) || (rawOwner && rawOwner === uName))) ||
+          (uEmail && ((owner && owner === uEmail) || (rawOwner && rawOwner === uEmail)))
         );
       });
       totalCount = dbLeads.length;
@@ -241,6 +244,9 @@ export async function POST(req: NextRequest) {
 
     // Verify Session
     const authResult = await verifyMetaAuth(req, requestedWorkspaceId);
+    if (!authResult.authorized) {
+      return authResult.errorResponse!;
+    }
     let workspaceId = requestedWorkspaceId || authResult.workspaceId || authResult.userId;
 
     if (!workspaceId) {

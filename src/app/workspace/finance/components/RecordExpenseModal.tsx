@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Receipt, Check, AlertCircle, Plus } from 'lucide-react';
 import Searchable3DCreamSelect, { Searchable3DCreamSelectOption } from '@/components/ui/Searchable3DCreamSelect';
+import PaymentProofUploader from '@/components/finance/PaymentProofUploader';
 import { supabase } from '@/lib/supabase';
 import type { WorkspaceClient } from '@/types';
 
@@ -20,6 +21,8 @@ export interface ExpenseFormData {
   client_id?: string;
   notes?: string;
   reference_id?: string;
+  proof_image_urls?: string[];
+  proof_image_url?: string | null;
 }
 
 export interface RecordExpenseModalProps {
@@ -27,7 +30,7 @@ export interface RecordExpenseModalProps {
   mode?: 'add' | 'edit';
   initialData?: Partial<ExpenseFormData>;
   clients: WorkspaceClient[];
-  teamMembers?: Array<{ id?: string; name: string; role?: string; avatar_url?: string; email?: string }>;
+  teamMembers?: Array<{ id?: string; name: string; role?: string; avatar_url?: string; email?: string; phone?: string; phone_number?: string; primary_type?: string; member_types?: string[] }>;
   teamMembersList?: string[];
   currentWorkspaceId?: string;
   categories: string[];
@@ -80,7 +83,33 @@ export default function RecordExpenseModal({
     client_id: '',
     notes: '',
     reference_id: '',
+    proof_image_urls: [],
+    proof_image_url: null,
   });
+
+  const [enrichedCrew, setEnrichedCrew] = useState<any[]>([]);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    (async () => {
+      try {
+        let wsId = currentWorkspaceId;
+        if (!wsId || wsId === 'ws_demo') {
+          const { data: { session } } = await supabase.auth.getSession();
+          wsId = session?.user?.id || '';
+        }
+        if (!wsId) return;
+        const { data } = await supabase
+          .from('fw_team_members')
+          .select('id, name, primary_role, primary_type, member_types, avatar_url, phone_number, email')
+          .eq('user_id', wsId);
+        if (active && Array.isArray(data) && data.length > 0) {
+          setEnrichedCrew(data);
+        }
+      } catch (_) {}
+    })();
+    return () => { active = false; };
+  }, [isOpen, currentWorkspaceId]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -111,6 +140,12 @@ export default function RecordExpenseModal({
           client_id: initialData.client_id || '',
           notes: initialData.notes || '',
           reference_id: initialData.reference_id || '',
+          proof_image_urls: Array.isArray(initialData.proof_image_urls)
+            ? initialData.proof_image_urls
+            : initialData.proof_image_url
+            ? [initialData.proof_image_url]
+            : [],
+          proof_image_url: initialData.proof_image_url || null,
         });
       } else {
         setFormData({
@@ -125,6 +160,8 @@ export default function RecordExpenseModal({
           client_id: '',
           notes: '',
           reference_id: '',
+          proof_image_urls: [],
+          proof_image_url: null,
         });
       }
       setErrorMessage('');
@@ -167,7 +204,8 @@ export default function RecordExpenseModal({
     return opts;
   }, [clients]);
 
-  // 2. Team Member / Crew Options for 3D Cream Dropdown
+  // 2. Team Member / Crew Options — Strictly grouped: In-House → Freelancers → Partners
+  //    Each option shows profile photo/initials, name, and phone • email underneath.
   const crewOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
     const opts: Searchable3DCreamSelectOption[] = [
       {
@@ -178,40 +216,109 @@ export default function RecordExpenseModal({
       },
     ];
 
-    const seenNames = new Set<string>();
+    const classifyGroup = (m: any): 'in_house' | 'freelancer' | 'partner' => {
+      const pt = String(m.primary_type || '').toUpperCase().trim().replace(/[-\s]+/g, '_');
+      const types = Array.isArray(m.member_types)
+        ? m.member_types.map((t: any) => String(t).toUpperCase().trim().replace(/[-\s]+/g, '_'))
+        : [];
+      const roleStr = String(m.primary_role || m.role || '').toLowerCase();
+      if (pt === 'PARTNER' || pt === 'VENDOR' || pt === 'LAB' || types.includes('PARTNER') || types.includes('VENDOR') || /partner|vendor|lab|printing|binder/i.test(roleStr)) {
+        return 'partner';
+      }
+      if (pt === 'FREELANCER' || types.includes('FREELANCER')) {
+        return 'freelancer';
+      }
+      if (pt === 'IN_HOUSE' || pt === 'INHOUSE' || types.includes('IN_HOUSE') || types.includes('INHOUSE')) {
+        return 'in_house';
+      }
+      return 'freelancer';
+    };
 
-    // A. From workspaceMembers (has full structured objects)
-    teamMembers.forEach((m) => {
-      const name = m.name?.trim();
-      if (!name || seenNames.has(name.toLowerCase())) return;
-      seenNames.add(name.toLowerCase());
-
-      opts.push({
-        value: m.id || name,
-        label: name,
-        initials: getMemberInitials(name),
-        roleTag: m.role || 'Crew Member',
-        subLabel: m.email || undefined,
-      });
+    const byName = new Map<string, any>();
+    // Seed from enrichedCrew (live DB with phone, email, avatar, exact tags)
+    enrichedCrew.forEach((m) => {
+      const name = String(m.name || '').trim();
+      if (!name || name.toLowerCase().startsWith('not fixed')) return;
+      const key = name.toLowerCase();
+      const prev = byName.get(key);
+      if (!prev) {
+        byName.set(key, {
+          id: m.id,
+          name,
+          role: m.primary_role || m.role || 'Crew Member',
+          avatar_url: m.avatar_url || '',
+          phone: m.phone_number || m.phone || '',
+          email: m.email || '',
+          group: classifyGroup(m),
+        });
+      } else {
+        const g = classifyGroup(m);
+        if (g === 'freelancer') prev.group = 'freelancer';
+        if (!prev.phone && (m.phone_number || m.phone)) prev.phone = m.phone_number || m.phone;
+        if (!prev.email && m.email) prev.email = m.email;
+        if (!prev.avatar_url && m.avatar_url) prev.avatar_url = m.avatar_url;
+      }
     });
 
-    // B. From teamMembersList (strings, e.g. "Rahul Sharma (Lead Photo)")
+    // Merge prop teamMembers (don't overwrite richer DB fields)
+    teamMembers.forEach((m) => {
+      const name = String(m.name || '').trim();
+      if (!name || name.toLowerCase().startsWith('not fixed')) return;
+      const key = name.toLowerCase();
+      if (!byName.has(key)) {
+        byName.set(key, {
+          id: m.id || name,
+          name,
+          role: m.role || 'Crew Member',
+          avatar_url: m.avatar_url || '',
+          phone: (m as any).phone_number || (m as any).phone || '',
+          email: m.email || '',
+          group: classifyGroup(m),
+        });
+      }
+    });
+
+    // Merge plain string fallback list
     teamMembersList.forEach((raw) => {
       const cName = cleanMemberName(raw);
-      if (!cName || seenNames.has(cName.toLowerCase())) return;
-      seenNames.add(cName.toLowerCase());
-
+      if (!cName || cName.toLowerCase().startsWith('not fixed') || byName.has(cName.toLowerCase())) return;
       const role = extractRoleFromRaw(raw) || 'Crew Member';
-      opts.push({
-        value: cName,
-        label: cName,
-        initials: getMemberInitials(cName),
-        roleTag: role,
+      byName.set(cName.toLowerCase(), {
+        id: cName,
+        name: cName,
+        role,
+        avatar_url: '',
+        phone: '',
+        email: '',
+        group: /partner|vendor|lab|printing/i.test(role) ? 'partner' : 'freelancer',
       });
     });
 
+    const all = Array.from(byName.values());
+    const inHouse = all.filter((m) => m.group === 'in_house').sort((a, b) => a.name.localeCompare(b.name));
+    const freelancers = all.filter((m) => m.group === 'freelancer').sort((a, b) => a.name.localeCompare(b.name));
+    const partners = all.filter((m) => m.group === 'partner').sort((a, b) => a.name.localeCompare(b.name));
+
+    const pushMember = (m: any, badge: string, badgeClassName: string) => {
+      const contactLine = [m.phone, m.email].filter(Boolean).join(' • ');
+      opts.push({
+        value: m.id || m.name,
+        label: m.name,
+        avatarUrl: m.avatar_url || undefined,
+        initials: getMemberInitials(m.name),
+        roleTag: m.role,
+        badge,
+        badgeClassName,
+        subLabel: contactLine || m.role || undefined,
+      } as any);
+    };
+
+    inHouse.forEach((m) => pushMember(m, 'IN-HOUSE', 'bg-amber-100 text-amber-900 border border-amber-200'));
+    freelancers.forEach((m) => pushMember(m, 'FREELANCER', 'bg-sky-50 text-sky-700 border border-sky-200'));
+    partners.forEach((m) => pushMember(m, 'PARTNER', 'bg-purple-50 text-purple-700 border border-purple-200'));
+
     return opts;
-  }, [teamMembers, teamMembersList]);
+  }, [enrichedCrew, teamMembers, teamMembersList]);
 
   // 3. Category Options for 3D Cream Dropdown
   const categoryOptions: Searchable3DCreamSelectOption[] = useMemo(() => {
@@ -300,22 +407,24 @@ export default function RecordExpenseModal({
     setErrorMessage('');
 
     const amt = Math.round(parseFloat(String(formData.amount)) || 0);
-    if (!formData.title.trim()) {
-      setErrorMessage('Please enter an expense title or description.');
-      return;
-    }
     if (amt <= 0) {
       setErrorMessage('Please enter a valid expense amount greater than 0.');
       return;
     }
 
+    const fallbackTitle = formData.title.trim()
+      || (formData.paid_to.trim() ? `${formData.category} — ${formData.paid_to.trim()}` : formData.category || 'Studio Expense');
+
     setIsSubmitting(true);
     try {
+      const proofs = Array.isArray(formData.proof_image_urls) ? formData.proof_image_urls : [];
       await onSave({
         ...formData,
         amount: amt,
-        title: formData.title.trim(),
+        title: fallbackTitle,
         paid_to: formData.paid_to.trim(),
+        proof_image_urls: proofs,
+        proof_image_url: proofs[0] || null,
       });
       onClose();
     } catch (err: any) {
@@ -452,14 +561,13 @@ export default function RecordExpenseModal({
             />
           </div>
 
-          {/* Field 4: Title / Description */}
+          {/* Field 4: Title / Description (Optional) */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold text-slate-700 dark:text-stone-300 uppercase tracking-wider block">
-              4. Title / Description *
+              4. Title / Description (Optional)
             </label>
             <input
               type="text"
-              required
               placeholder="e.g. Lead Photographer Advance / Hotel Stay"
               value={formData.title}
               onChange={(e) => setFormData((prev) => ({ ...prev, title: e.target.value }))}
@@ -521,8 +629,13 @@ export default function RecordExpenseModal({
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-slate-700 dark:text-stone-300 uppercase tracking-wider block">
-                Payment Date
+              <label className="text-[11px] font-bold text-slate-700 dark:text-stone-300 uppercase tracking-wider flex items-center justify-between">
+                <span>Payment Date</span>
+                {formData.payment_date && /^\d{4}-\d{2}-\d{2}/.test(formData.payment_date) && (
+                  <span className="text-[10px] font-mono font-bold text-amber-700">
+                    {formData.payment_date.split('T')[0].split('-').reverse().join('-')}
+                  </span>
+                )}
               </label>
               <input
                 type="date"
@@ -546,6 +659,15 @@ export default function RecordExpenseModal({
               className="w-full px-3.5 py-2.5 bg-white dark:bg-stone-900 border border-[#EAE5DA] dark:border-stone-700 rounded-xl font-semibold text-slate-800 dark:text-stone-100 placeholder:text-slate-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 shadow-2xs"
             />
           </div>
+
+          {/* Field 8: Upload Photo (Up to 5 KB-compressed WebP photos on Backblaze B2) */}
+          <PaymentProofUploader
+            value={Array.isArray(formData.proof_image_urls) ? formData.proof_image_urls : []}
+            onChange={(urls) => setFormData((prev) => ({ ...prev, proof_image_urls: urls, proof_image_url: urls[0] || null }))}
+            maxImages={5}
+            folder="expense-proofs"
+            label="Upload Photo (Optional)"
+          />
 
           {/* Modal Actions */}
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EAE5DA] dark:border-stone-800">

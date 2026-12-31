@@ -266,8 +266,13 @@ export default function SalarySlipModal({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider block">
-                  Payout Date *
+                <label className="text-[10px] font-black uppercase text-stone-500 tracking-wider flex items-center justify-between">
+                  <span>Payout Date *</span>
+                  {payoutDate && /^\d{4}-\d{2}-\d{2}/.test(payoutDate) && (
+                    <span className="text-[10px] font-mono font-bold text-amber-700">
+                      {payoutDate.split('T')[0].split('-').reverse().join('-')}
+                    </span>
+                  )}
                 </label>
                 <input
                   type="date"

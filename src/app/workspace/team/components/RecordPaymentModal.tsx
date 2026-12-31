@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, CreditCard, IndianRupee, Calendar, CheckCircle2, ShieldCheck, AlertCircle, Sparkles, Clock, MinusCircle } from 'lucide-react';
+import PaymentProofUploader from '@/components/finance/PaymentProofUploader';
 
 export interface PaymentTarget {
   id: string | number;
@@ -41,6 +42,7 @@ export interface RecordPaymentModalProps {
     paymentMode: string;
     paymentRef: string;
     paymentNotes: string;
+    proofImageUrls?: string[];
     autoSyncFinance: boolean;
   }) => Promise<void> | void;
   isSubmitting?: boolean;
@@ -76,6 +78,7 @@ function formatDdmmyyyy(iso?: string): string {
   const [paymentMode, setPaymentMode] = useState<string>('UPI');
   const [paymentRef, setPaymentRef] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
+  const [proofImageUrls, setProofImageUrls] = useState<string[]>([]);
   const [autoSyncFinance, setAutoSyncFinance] = useState<boolean>(true);
 
   // Sync state whenever paymentTarget changes or opens
@@ -94,6 +97,7 @@ function formatDdmmyyyy(iso?: string): string {
       setPaymentMode(paymentTarget.paymentMethod || 'UPI');
       setPaymentRef('');
       setPaymentNotes('');
+      setProofImageUrls([]);
       setAutoSyncFinance(true);
     }
   }, [paymentTarget]);
@@ -122,6 +126,7 @@ function formatDdmmyyyy(iso?: string): string {
       paymentMode,
       paymentRef,
       paymentNotes,
+      proofImageUrls,
       autoSyncFinance,
     });
   };
@@ -333,6 +338,15 @@ function formatDdmmyyyy(iso?: string): string {
                   className="w-full h-8 px-2.5 bg-stone-50 border border-stone-200 rounded-lg text-xs font-semibold text-stone-900 focus:outline-none"
                 />
               </div>
+
+              {/* Payment Proof / Screenshot Upload (Up to 5 compressed KB WebP images) */}
+              <PaymentProofUploader
+                value={proofImageUrls}
+                onChange={setProofImageUrls}
+                maxImages={5}
+                folder="team-payment-proofs"
+                label="Upload Photo (Optional)"
+              />
 
               {/* Notes */}
               <div className="space-y-1">

@@ -147,10 +147,29 @@ export function MilestoneSchedule({
     }
   };
 
+  const deleteProofFromB2 = async (url?: string | null) => {
+    if (!url || url.startsWith('data:')) return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      await fetch('/api/upload/moodboard', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ url }),
+      });
+    } catch (err) {
+      console.warn('[MilestoneSchedule] Failed to delete proof from B2:', err);
+    }
+  };
+
   const openRemarkModalForMilestone = (ms: FinanceMilestoneItem) => {
     setEditingRemarkMilestoneId(ms.id);
     setRemarkDraft(ms.remarks || ms.notes || '');
-    setProofImageDraft((ms as any).proof_image_url || '');
+    const existingUrls: string[] = Array.isArray((ms as any).proof_image_urls) ? (ms as any).proof_image_urls : [];
+    setProofImageDraft(existingUrls[0] || (ms as any).proof_image_url || '');
   };
   const commitAmountDraft = (msItem: FinanceMilestoneItem) => {
     const raw = draftAmounts[msItem.id];
@@ -652,7 +671,7 @@ export function MilestoneSchedule({
             >
               <div className="flex items-center justify-between border-b border-[#EAE5DA] pb-3">
                 <div>
-                  <h4 className="text-sm font-black text-slate-900">Payment Step Remark &amp; Proof</h4>
+                  <h4 className="text-sm font-black text-slate-900">Payment Step Remark</h4>
                   <p className="text-[11px] font-semibold text-slate-500">{activeMs.step_name || activeMs.title || 'Milestone Step'}</p>
                 </div>
                 <button
@@ -677,70 +696,6 @@ export function MilestoneSchedule({
                 />
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                    <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Attach Screenshot / Receipt</span>
-                  </label>
-                  {proofImageDraft && !isReadOnly && (
-                    <button
-                      type="button"
-                      onClick={() => setProofImageDraft('')}
-                      className="text-[11px] font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" /> Remove
-                    </button>
-                  )}
-                </div>
-
-                {proofImageDraft ? (
-                  <div className="relative rounded-xl border border-[#EAE5DA] bg-white p-2 flex items-center gap-3">
-                    <img
-                      src={proofImageDraft}
-                      alt="Payment Proof"
-                      onClick={() => setLightboxImageUrl(proofImageDraft)}
-                      className="w-16 h-16 rounded-lg object-cover border border-slate-200 cursor-pointer hover:opacity-90"
-                    />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <p className="text-xs font-bold text-slate-800">Receipt Attached</p>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setLightboxImageUrl(proofImageDraft)}
-                          className="text-[11px] font-bold text-amber-700 hover:underline flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye className="w-3 h-3" /> View Photo
-                        </button>
-                        {!isReadOnly && (
-                          <label className="text-[11px] font-bold text-slate-600 hover:text-slate-900 cursor-pointer">
-                            Replace
-                            <input type="file" accept="image/*" onChange={handleProofImageUpload} className="hidden" />
-                          </label>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  !isReadOnly && (
-                    <label className="w-full py-3 px-4 rounded-xl border-2 border-dashed border-amber-300/80 bg-amber-50/40 hover:bg-amber-50 text-xs font-bold text-amber-900 flex items-center justify-center gap-2 cursor-pointer transition">
-                      {isUploadingProof ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin text-amber-600" />
-                          <span>Uploading...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="w-4 h-4 text-amber-600" />
-                          <span>Upload Receipt / Photo</span>
-                        </>
-                      )}
-                      <input type="file" accept="image/*" onChange={handleProofImageUpload} className="hidden" disabled={isUploadingProof} />
-                    </label>
-                  )
-                )}
-              </div>
-
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#EAE5DA]">
                 <button
                   type="button"
@@ -752,13 +707,11 @@ export function MilestoneSchedule({
                 {!isReadOnly && (
                   <button
                     type="button"
-                    disabled={isUploadingProof}
                     onClick={() => {
                       onMilestoneChange(record.id, activeMs.id, 'remarks', remarkDraft.trim());
-                      onMilestoneChange(record.id, activeMs.id, 'proof_image_url', proofImageDraft || null);
                       setEditingRemarkMilestoneId(null);
                     }}
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-xs font-black text-white cursor-pointer shadow-xs disabled:opacity-50"
+                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-xs font-black text-white cursor-pointer shadow-xs"
                   >
                     Save Remark
                   </button>
