@@ -1628,6 +1628,7 @@ function GuestSlugGalleryContent() {
         parseInt(canvasHex.substring(2, 4), 16) * 0.587 +
         parseInt(canvasHex.substring(4, 6), 16) * 0.114) > 150)
     : true;
+  const isDarkCanvas = !isLightPalette;
 
   // Entrance motion animation classes
   const getMotionClass = (type: string) => {

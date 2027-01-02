@@ -10,7 +10,6 @@ import { UploadManagerDrawer } from '@/components/gallery/UploadManagerDrawer';
 import { ReviewUploadProvider } from '@/context/ReviewUploadContext';
 import { ReviewUploadDrawer } from '@/components/review/ReviewUploadDrawer';
 import { WorkspaceHydrationGate } from '@/components/auth/WorkspaceHydrationGate';
-import WhatsNewModal from '@/components/ui/WhatsNewModal';
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -90,7 +89,6 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
         </WorkspaceHydrationGate>
         <UploadManagerDrawer />
         <ReviewUploadDrawer />
-        <WhatsNewModal />
       </ReviewUploadProvider>
     </UploadQueueProvider>
   );
