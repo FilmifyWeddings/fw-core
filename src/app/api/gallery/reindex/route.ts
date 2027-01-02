@@ -187,18 +187,32 @@ export async function POST(req: NextRequest) {
         }
 
         const photoIds = chunk.map((p) => p.id);
-        await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
-        if (allFaceRecords.length > 0) {
-          await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+        let insertOk = true;
+        const { error: delErr } = await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
+        if (delErr) {
+          console.error('[reindex] photo_faces delete error:', delErr.message);
+          insertOk = false;
         }
-        if (galleryId) {
-          upsertGalleryFacesInCache(
-            galleryId,
-            photoIds,
-            allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
-          );
+        if (insertOk && allFaceRecords.length > 0) {
+          for (let fi = 0; fi < allFaceRecords.length; fi += 200) {
+            const { error: insErr } = await supabaseAdmin.from('photo_faces').insert(allFaceRecords.slice(fi, fi + 200));
+            if (insErr) {
+              console.error('[reindex] photo_faces insert error:', insErr.message);
+              insertOk = false;
+              break;
+            }
+          }
         }
-        await Promise.all(photoUpdatePromises);
+        if (insertOk) {
+          if (galleryId) {
+            upsertGalleryFacesInCache(
+              galleryId,
+              photoIds,
+              allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+            );
+          }
+          await Promise.all(photoUpdatePromises);
+        }
       })
     );
 

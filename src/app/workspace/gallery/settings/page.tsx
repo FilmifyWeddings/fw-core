@@ -753,6 +753,7 @@ export default function GallerySettingsPage() {
             <GalleryDesignStudio
               isGlobalDefault={true}
               gallery={{
+                workspace_id: effectiveWsId,
                 title: 'Prem & Pranita',
                 event_date: new Date().toISOString(),
                 studio_branding: {
@@ -765,7 +766,10 @@ export default function GallerySettingsPage() {
                   design: (settings as any).gallery_design,
                 },
               }}
-              onSaveSuccess={() => {
+              onSaveSuccess={(savedDesign?: any) => {
+                if (savedDesign) {
+                  setSettings((prev) => ({ ...prev, gallery_design: savedDesign } as any));
+                }
                 setSaveSuccess(true);
                 setTimeout(() => setSaveSuccess(false), 3000);
               }}
@@ -781,7 +785,7 @@ export default function GallerySettingsPage() {
                 Customize WhatsApp messages for Guest Access, Full Access, and Photo Selection links. Changes sync automatically with every event&apos;s Share modal.
               </p>
             </div>
-            <GalleryShareTemplatesEditor workspaceId={activeWorkspace?.workspaceId} />
+            <GalleryShareTemplatesEditor workspaceId={effectiveWsId} />
           </div>
         )}
 

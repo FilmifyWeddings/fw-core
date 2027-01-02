@@ -214,39 +214,34 @@ async function loadAllGalleryFaceVectorsGentle(galleryId: string): Promise<Index
 
   if (photoIds.length === 0) return [];
 
+  const validPhotoIdSet = new Set(photoIds);
   const entries: IndexedFaceEntry[] = [];
-  const PHOTO_CHUNK = 200;
-  const CONCURRENCY = 4;
+  const PAGE_SIZE = 1000;
+  let lastFaceId: string | null = null;
 
-  const slices: string[][] = [];
-  for (let i = 0; i < photoIds.length; i += PHOTO_CHUNK) {
-    slices.push(photoIds.slice(i, i + PHOTO_CHUNK));
-  }
+  while (true) {
+    let q = supabaseAdmin
+      .from('photo_faces')
+      .select('id, photo_id, embedding')
+      .eq('gallery_id', galleryId)
+      .order('id', { ascending: true })
+      .limit(PAGE_SIZE);
+    if (lastFaceId) q = q.gt('id', lastFaceId);
 
-  for (let i = 0; i < slices.length; i += CONCURRENCY) {
-    const batch = slices.slice(i, i + CONCURRENCY);
-    const results = await Promise.all(
-      batch.map(async (slice) => {
-        const { data: faceRows, error: fErr } = await supabaseAdmin
-          .from('photo_faces')
-          .select('photo_id, embedding')
-          .in('photo_id', slice);
-        if (fErr) {
-          console.warn('[FaceMatchEngine] photo_faces chunk warning:', fErr.message);
-          return [];
-        }
-        return faceRows || [];
-      })
-    );
-
-    for (const faceRows of results) {
-      for (const row of faceRows) {
-        const vec = toNormalizedFloat32(row.embedding);
-        if (vec && row.photo_id) {
-          entries.push({ photoId: row.photo_id, vec });
-        }
-      }
+    const { data: faceRows, error: fErr } = await q;
+    if (fErr) {
+      throw new Error(`[FaceMatchEngine] photo_faces pagination failed: ${fErr.message}`);
     }
+    if (!faceRows || faceRows.length === 0) break;
+
+    for (const row of faceRows) {
+      if (!row.photo_id || !validPhotoIdSet.has(row.photo_id)) continue;
+      const vec = toNormalizedFloat32(row.embedding);
+      if (vec) entries.push({ photoId: row.photo_id, vec });
+    }
+
+    lastFaceId = faceRows[faceRows.length - 1].id;
+    if (faceRows.length < PAGE_SIZE) break;
   }
 
   return entries;

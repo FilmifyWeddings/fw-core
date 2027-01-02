@@ -463,11 +463,10 @@ export async function GET(req: NextRequest) {
       const assignedDesign = studioEventDesigns[g.id] || (g as any).raw_payload?.design || studioGlobalDesign || null;
 
       const a = analyticsMap[g.id];
-      const realRegistered = g.total_registered_guests || faceSearchesMap[g.id] || 0;
-      // Real views with realistic baseline based on actual activity
-      const realViews = Math.max(a?.views || 0, realRegistered > 0 ? realRegistered * 3 : (totalPhotos > 0 ? 1 : 0));
-      const realDownloads = a?.downloads || 0;
-      const realFaceSearches = faceSearchesMap[g.id] || realRegistered;
+      const realRegistered = faceSearchesMap[g.id] ?? g.total_registered_guests ?? 0;
+      const realViews = Number(a?.views || 0);
+      const realDownloads = Number(a?.downloads || 0);
+      const realFaceSearches = faceSearchesMap[g.id] ?? g.total_registered_guests ?? 0;
 
       return {
         ...g,

@@ -23,11 +23,16 @@ export async function getGalleryWatermarkConfig(galleryId?: string | null): Prom
   if (cached && Date.now() - cached.ts < 60_000) return cached.cfg;
 
   try {
-    const { data } = await supabaseAdmin
-      .from('galleries')
+    const { data, error } = await supabaseAdmin
+      .from('event_galleries')
       .select('raw_payload')
       .eq('id', galleryId)
       .maybeSingle();
+
+    if (error) {
+      console.warn('[getGalleryWatermarkConfig] DB error:', error.message);
+      return null;
+    }
 
     const design = (data?.raw_payload as any)?.design;
     const cfg: GalleryWatermarkConfig | null = design?.watermarkEnabled
@@ -59,10 +64,16 @@ async function fetchLogoBuffer(url: string): Promise<Buffer | null> {
   if (cached && Date.now() - cached.ts < 5 * 60_000) return cached.buf;
 
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (ct && !ct.startsWith('image/')) return null;
     const ab = await res.arrayBuffer();
     const buf = Buffer.from(ab);
+    if (logoBufCache.size >= 30) {
+      const oldestKey = logoBufCache.keys().next().value;
+      if (oldestKey) logoBufCache.delete(oldestKey);
+    }
     logoBufCache.set(url, { ts: Date.now(), buf });
     return buf;
   } catch {
@@ -117,8 +128,11 @@ export async function applyWatermarkToBuffer(
     const sharp = (await import('sharp')).default;
     const baseImg = sharp(imageBuffer).rotate();
     const meta = await baseImg.metadata();
-    const baseW = meta.width || 1600;
-    const baseH = meta.height || 1067;
+    const isRotated = (meta.orientation || 1) >= 5;
+    const rawW = meta.width || 1600;
+    const rawH = meta.height || 1067;
+    const baseW = isRotated ? rawH : rawW;
+    const baseH = isRotated ? rawW : rawH;
 
     const sizePct = Math.min(80, Math.max(10, Number(cfg.watermarkSize) || 24));
     const opacity = Math.min(1, Math.max(0.1, (Number(cfg.watermarkOpacity) || 55) / 100));
@@ -132,8 +146,9 @@ export async function applyWatermarkToBuffer(
       const rawLogo = await fetchLogoBuffer(cfg.watermarkImageUrl);
       if (rawLogo) {
         const targetW = Math.max(48, Math.round((baseW * sizePct) / 100));
+        const maxH = Math.max(48, Math.round(baseH * 0.8));
         const resized = await sharp(rawLogo)
-          .resize({ width: targetW, withoutEnlargement: false })
+          .resize({ width: targetW, height: maxH, fit: 'inside', withoutEnlargement: false })
           .ensureAlpha()
           .raw()
           .toBuffer({ resolveWithObject: true });

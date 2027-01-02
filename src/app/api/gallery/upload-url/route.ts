@@ -10,6 +10,8 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+let corsEnsuredAt = 0;
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -38,21 +40,34 @@ export async function POST(req: NextRequest) {
 
     // 2. Validate multi-tenant isolation
     const auth = await resolveRequestUser(req);
-    const targetWorkspaceId = gallery.workspace_id || requestedWorkspaceId || auth.userId || 'default';
+    if (!auth.userId) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    const targetWorkspaceId = gallery.workspace_id || auth.userId;
 
-    if (auth.userId && !auth.isSuperAdmin) {
-      // If user is authenticated and not superadmin, verify workspace ownership
+    if (!auth.isSuperAdmin) {
       if (gallery.workspace_id && gallery.workspace_id !== '00000000-0000-0000-0000-000000000000') {
-        if (gallery.workspace_id !== auth.userId && gallery.workspace_id !== requestedWorkspaceId) {
-          // Check if user is a member of this workspace
-          const { data: membership } = await supabaseAdmin
+        if (gallery.workspace_id !== auth.userId) {
+          // Check if user is a member of this workspace (parameterized, no string interpolation)
+          const { data: membershipById } = await supabaseAdmin
             .from('workspace_members')
             .select('workspace_id')
             .eq('workspace_id', gallery.workspace_id)
-            .or(`user_id.eq.${auth.userId},email.ilike.${auth.userEmail || ''}`)
+            .eq('user_id', auth.userId)
             .maybeSingle();
 
-          if (!membership) {
+          let isMember = Boolean(membershipById);
+          if (!isMember && auth.userEmail) {
+            const { data: membershipByEmail } = await supabaseAdmin
+              .from('workspace_members')
+              .select('workspace_id')
+              .eq('workspace_id', gallery.workspace_id)
+              .ilike('email', auth.userEmail)
+              .maybeSingle();
+            isMember = Boolean(membershipByEmail);
+          }
+
+          if (!isMember) {
             return NextResponse.json({ success: false, error: 'Unauthorized to upload to this studio gallery' }, { status: 403 });
           }
         }
@@ -103,8 +118,13 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    // Asynchronously ensure CORS is configured on the bucket
-    ensureGalleryCors(B2_GALLERY_BUCKET_NAME).catch(() => {});
+    // Asynchronously ensure CORS is configured on the bucket (at most once per hour per worker)
+    if (Date.now() - corsEnsuredAt > 3600_000) {
+      corsEnsuredAt = Date.now();
+      ensureGalleryCors(B2_GALLERY_BUCKET_NAME).catch(() => {
+        corsEnsuredAt = 0;
+      });
+    }
 
     if (isBatch) {
       return NextResponse.json({

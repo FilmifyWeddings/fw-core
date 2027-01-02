@@ -31,38 +31,53 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Missing gallery_id' }, { status: 400 });
     }
 
-    // 1. Fetch all faces in gallery
-    const { data: rawFaces, error: faceErr } = await supabaseAdmin
-      .from('photo_faces')
-      .select('id, photo_id, gallery_id, bounding_box, embedding')
-      .eq('gallery_id', galleryId);
+    // 1. Fetch all faces in gallery (keyset-paginated so PostgREST never truncates at 1,000 rows)
+    const rawFaces: any[] = [];
+    let lastFaceId: string | null = null;
+    while (true) {
+      let q = supabaseAdmin
+        .from('photo_faces')
+        .select('id, photo_id, gallery_id, bounding_box, embedding')
+        .eq('gallery_id', galleryId)
+        .order('id', { ascending: true })
+        .limit(1000);
+      if (lastFaceId) q = q.gt('id', lastFaceId);
 
-    if (faceErr) {
-      return NextResponse.json({ success: false, error: faceErr.message }, { status: 500 });
+      const { data: pageRows, error: faceErr } = await q;
+      if (faceErr) {
+        return NextResponse.json({ success: false, error: faceErr.message }, { status: 500 });
+      }
+      if (!pageRows || pageRows.length === 0) break;
+      rawFaces.push(...pageRows);
+      lastFaceId = pageRows[pageRows.length - 1].id;
+      if (pageRows.length < 1000) break;
     }
 
-    if (!rawFaces || rawFaces.length === 0) {
+    if (rawFaces.length === 0) {
       return NextResponse.json({ success: true, people: [], totalFaces: 0, totalPeople: 0 });
     }
 
-    // 2. Fetch associated photos for preview keys
-    const photoIds = Array.from(new Set(rawFaces.map(f => f.photo_id)));
-    const { data: rawPhotos } = await supabaseAdmin
-      .from('gallery_photos')
-      .select('id, preview_key, thumbnail_key, width, height')
-      .in('id', photoIds);
-
+    // 2. Fetch associated photos in safe <=200 ID chunks
+    const photoIds = Array.from(new Set(rawFaces.map(f => f.photo_id).filter(Boolean)));
     const photoMap = new Map<string, PhotoRecord>();
-    (rawPhotos || []).forEach((p: any) => photoMap.set(p.id, p));
+    for (let i = 0; i < photoIds.length; i += 200) {
+      const slice = photoIds.slice(i, i + 200);
+      const { data: rawPhotos } = await supabaseAdmin
+        .from('gallery_photos')
+        .select('id, preview_key, thumbnail_key, width, height')
+        .in('id', slice);
+      (rawPhotos || []).forEach((p: any) => photoMap.set(p.id, p));
+    }
 
-    // 3. Prepare normalized face records with 512-D embeddings
+    // 3. Prepare normalized face records with 512-D embeddings (safe JSON parse)
     const validFaces: any[] = [];
     for (const f of rawFaces) {
-      const emb = Array.isArray(f.embedding)
-        ? f.embedding
-        : typeof f.embedding === 'string'
-        ? JSON.parse(f.embedding)
-        : null;
+      let emb: any = null;
+      if (Array.isArray(f.embedding)) {
+        emb = f.embedding;
+      } else if (typeof f.embedding === 'string') {
+        try { emb = JSON.parse(f.embedding); } catch { emb = null; }
+      }
 
       if (emb && emb.length === 512) {
         validFaces.push({

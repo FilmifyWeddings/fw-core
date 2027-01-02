@@ -370,7 +370,8 @@ export async function batchUploadPhotos(
       if (batchJson.success && Array.isArray(batchJson.results)) {
         batchJson.results.forEach((resItem: any, idx: number) => {
           if (fileBatch[idx]) {
-            presignedUrlCache.set(fileBatch[idx].name, resItem);
+            const f = fileBatch[idx];
+            presignedUrlCache.set(`${f.name}::${f.size}::${f.lastModified}`, resItem);
           }
         });
       }
@@ -446,7 +447,7 @@ export async function batchUploadPhotos(
           const variants = await generateImageVariants(file, qualityLevel, includeOriginals);
 
           // 2B. Resolve Presigned URL (from cache or immediate fallback)
-          let presignedData = presignedUrlCache.get(file.name);
+          let presignedData = presignedUrlCache.get(`${file.name}::${file.size}::${file.lastModified}`);
           if (!presignedData) {
             const cleanName = encodeURIComponent(file.name.replace(/[^a-zA-Z0-9._-]/g, '_'));
             const urlRes = await fetch('/api/gallery/upload-url', {

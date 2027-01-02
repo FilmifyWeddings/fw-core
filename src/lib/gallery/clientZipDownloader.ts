@@ -153,10 +153,11 @@ export async function downloadPhotosAsZip({
         });
 
         // 1. Fetch direct signed download URL for original full-quality photo
-        let downloadUrl = `/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1&format=jpg&name=${encodeURIComponent(uniqueFileName)}`;
+        const gidParam = (photo as any).gallery_id ? `&gallery_id=${encodeURIComponent((photo as any).gallery_id)}` : '';
+        let downloadUrl = `/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1&format=jpg&name=${encodeURIComponent(uniqueFileName)}${gidParam}`;
         try {
           const urlRes = await fetch(
-            `/api/gallery/download-url?key=${encodeURIComponent(targetKey)}&name=${encodeURIComponent(uniqueFileName)}`,
+            `/api/gallery/download-url?key=${encodeURIComponent(targetKey)}&name=${encodeURIComponent(uniqueFileName)}${gidParam}`,
             { signal }
           );
           const urlJson = await urlRes.json();

@@ -182,21 +182,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Deduplicate against existing gdrive photos in this gallery
+    // 3. Deduplicate against existing gdrive photos in this gallery (keyset paginated so >1,000 photos never duplicate)
     const existingDriveFileIds = new Set<string>();
     try {
-      const { data: existingRows } = await supabaseAdmin
-        .from('gallery_photos')
-        .select('preview_key, original_key')
-        .eq('gallery_id', galleryId)
-        .like('preview_key', 'gdrive/%');
+      let lastId: string | null = null;
+      while (true) {
+        let q = supabaseAdmin
+          .from('gallery_photos')
+          .select('id, preview_key, original_key')
+          .eq('gallery_id', galleryId)
+          .like('preview_key', 'gdrive/%')
+          .order('id', { ascending: true })
+          .limit(1000);
+        if (lastId) q = q.gt('id', lastId);
 
-      for (const row of existingRows || []) {
-        const keyStr = row.preview_key || row.original_key || '';
-        const parts = keyStr.split('/');
-        if (parts.length >= 4 && parts[3]) {
-          existingDriveFileIds.add(parts[3]);
+        const { data: existingRows, error: exErr } = await q;
+        if (exErr || !existingRows || existingRows.length === 0) break;
+
+        for (const row of existingRows) {
+          const keyStr = row.preview_key || row.original_key || '';
+          const parts = keyStr.split('/');
+          if (parts.length >= 4 && parts[3]) {
+            existingDriveFileIds.add(parts[3]);
+          }
         }
+        lastId = existingRows[existingRows.length - 1].id;
+        if (existingRows.length < 1000) break;
       }
     } catch (_) {}
 

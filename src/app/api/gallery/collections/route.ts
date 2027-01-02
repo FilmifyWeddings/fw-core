@@ -171,6 +171,7 @@ export async function DELETE(req: NextRequest) {
         .from('gallery_photos')
         .select('id, original_key, preview_key, thumbnail_key, thumb_key, size_bytes')
         .or(`collection_id.eq.${id},folder_id.eq.${id}`)
+        .order('id', { ascending: true })
         .range(colFrom, colFrom + COL_PAGE - 1);
 
       if (pageErr) {

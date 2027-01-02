@@ -41,7 +41,8 @@ export async function GET(req: NextRequest) {
         .from('gallery_photos')
         .select('*')
         .eq('gallery_id', targetGalleryId)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false });
 
       if (ids) {
         const idList = ids.split(',').map((s) => s.trim()).filter(Boolean);

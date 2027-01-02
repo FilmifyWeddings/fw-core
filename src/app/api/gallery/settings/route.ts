@@ -92,10 +92,21 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const requestedWsId = searchParams.get('workspace_id');
     const auth = await resolveRequestUser(req);
+    if (!auth.userId) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
 
     const workspaceId = requestedWsId || auth.userId;
-    if (!workspaceId) {
-      return NextResponse.json({ success: true, settings: DEFAULT_GALLERY_SETTINGS });
+    if (!auth.isSuperAdmin && workspaceId !== auth.userId) {
+      const { data: member } = await supabaseAdmin
+        .from('workspace_members')
+        .select('workspace_id')
+        .eq('workspace_id', workspaceId)
+        .eq('user_id', auth.userId)
+        .maybeSingle();
+      if (!member) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
     }
 
     // 1. Fetch from workspace_settings table
@@ -181,8 +192,23 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const auth = await resolveRequestUser(req);
+    if (!auth.userId) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const body = await req.json();
     const { workspace_id: bodyWsId, settings } = body;
+    const targetWs = bodyWsId || auth.userId;
+    if (!auth.isSuperAdmin && targetWs !== auth.userId) {
+      const { data: member } = await supabaseAdmin
+        .from('workspace_members')
+        .select('workspace_id')
+        .eq('workspace_id', targetWs)
+        .eq('user_id', auth.userId)
+        .maybeSingle();
+      if (!member) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
+    }
 
     const workspaceId = bodyWsId || auth.userId;
     if (!workspaceId) {

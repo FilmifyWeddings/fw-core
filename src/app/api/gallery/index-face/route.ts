@@ -53,9 +53,13 @@ export async function POST(req: NextRequest) {
       const { error: insertErr } = await supabaseAdmin.from('photo_faces').insert(faceRecords);
       if (insertErr) {
         console.error('Error inserting face vectors:', insertErr);
+        return NextResponse.json(
+          { success: false, error: 'Failed to store face embeddings in database' },
+          { status: 500 }
+        );
       }
 
-      // 3. Update face count on gallery_photos
+      // 3. Update face count on gallery_photos only after photo_faces insert succeeds
       await supabaseAdmin
         .from('gallery_photos')
         .update({ face_count: faces.length })

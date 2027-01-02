@@ -210,18 +210,32 @@ export async function POST(req: NextRequest) {
               }
             }
 
-            // Clean previous records and bulk insert new faces
+            // Clean previous records and bulk insert new faces in safe <=200 row chunks
             const photoIds = chunk.map((p) => p.id);
-            await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
-            if (allFaceRecords.length > 0) {
-              await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+            let insertOk = true;
+            const { error: delErr } = await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
+            if (delErr) {
+              console.error('[photos/register] photo_faces delete error:', delErr.message);
+              insertOk = false;
             }
-            upsertGalleryFacesInCache(
-              galleryId,
-              photoIds,
-              allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
-            );
-            await Promise.all(photoUpdatePromises);
+            if (insertOk && allFaceRecords.length > 0) {
+              for (let fi = 0; fi < allFaceRecords.length; fi += 200) {
+                const { error: insErr } = await supabaseAdmin.from('photo_faces').insert(allFaceRecords.slice(fi, fi + 200));
+                if (insErr) {
+                  console.error('[photos/register] photo_faces insert error:', insErr.message);
+                  insertOk = false;
+                  break;
+                }
+              }
+            }
+            if (insertOk) {
+              upsertGalleryFacesInCache(
+                galleryId,
+                photoIds,
+                allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+              );
+              await Promise.all(photoUpdatePromises);
+            }
           }
 
           // Update gallery aggregate total_faces safely (estimated count avoids sequential scan timeout)

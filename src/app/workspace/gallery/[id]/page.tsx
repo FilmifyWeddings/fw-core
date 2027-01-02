@@ -763,6 +763,12 @@ function AlbumStudioContent() {
     } catch (_) {}
   };
 
+  useEffect(() => {
+    if (activeTab === 'analytics' && gallery?.id && people.length === 0) {
+      loadPeople(gallery.id);
+    }
+  }, [activeTab, gallery?.id, people.length]);
+
   const loadRegisteredGuests = async (galId?: string) => {
     const id = galId || gallery?.id;
     if (!id) return;
@@ -3609,7 +3615,9 @@ function AlbumStudioContent() {
 
                       <div className="bg-white rounded-2xl p-4 border border-[#E7E2D8] shadow-2xs space-y-1">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Total Photos</span>
-                        <div className="text-2xl font-black text-zinc-900 font-mono">{photos.length}</div>
+                        <div className="text-2xl font-black text-zinc-900 font-mono">
+                          {Number((gallery as any)?.photo_count || photos.length).toLocaleString()}
+                        </div>
                         <span className="text-[10px] font-bold text-amber-600">Event Album</span>
                       </div>
                     </div>

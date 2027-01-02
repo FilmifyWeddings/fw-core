@@ -484,7 +484,7 @@ function GuestSlugGalleryContent() {
               body: JSON.stringify({
                 gallery_id: gallery.id,
                 embedding: rawEmb,
-                match_threshold: 0.40,
+                match_threshold: 0.36,
               }),
             });
             const matchJson = await matchRes.json();
@@ -770,7 +770,7 @@ function GuestSlugGalleryContent() {
           galleryId: gallery.id,
           query_embedding: regJson?.embedding || undefined,
           selfieBase64: regJson?.embedding ? undefined : data.selfieBase64,
-          threshold: 0.40,
+          threshold: 0.36,
         }),
       });
 
@@ -861,7 +861,7 @@ function GuestSlugGalleryContent() {
             body: JSON.stringify({
               gallery_id: gallery.id,
               embedding: gJson.guest.face_embedding,
-              threshold: 0.40,
+              threshold: 0.36,
             }),
           });
           const mJson = await mRes.json();
@@ -900,8 +900,9 @@ function GuestSlugGalleryContent() {
     const originalFileName = extractOriginalFileName(photo);
 
     try {
+      const gidParam = gallery?.id ? `&gallery_id=${encodeURIComponent(gallery.id)}` : '';
       const res = await fetch(
-        `/api/gallery/download-url?key=${encodeURIComponent(targetKey)}&name=${encodeURIComponent(originalFileName)}`
+        `/api/gallery/download-url?key=${encodeURIComponent(targetKey)}&name=${encodeURIComponent(originalFileName)}${gidParam}`
       );
       const json = await res.json();
       const directUrl = (json.success && json.downloadUrl) ? json.downloadUrl : photo.preview_url;
@@ -930,7 +931,8 @@ function GuestSlugGalleryContent() {
 
     // Fallback: fetch blob or stream directly
     try {
-      const fallbackUrl = `/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1&format=jpg&name=${encodeURIComponent(originalFileName)}`;
+      const gidParam = gallery?.id ? `&gallery_id=${encodeURIComponent(gallery.id)}` : '';
+      const fallbackUrl = `/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1&format=jpg&name=${encodeURIComponent(originalFileName)}${gidParam}`;
       window.open(fallbackUrl, '_blank');
     } catch (_) {
       window.open(photo.preview_url, '_blank');
@@ -2960,11 +2962,11 @@ function GuestSlugGalleryContent() {
       {/* 1.5 STICKY SUB-EVENTS HORIZONTAL BAR & MAIN CONTENT */}
       {!isGuestPreRegistration && (
         <>
-          <div id="sub-events-bar" className="scroll-mt-14" />
+          <div id="sub-events-bar" className="scroll-mt-24 sm:scroll-mt-28" />
           
           {/* 1.5 STICKY SUB-EVENTS HORIZONTAL BAR (GLOSSY LIQUID BLUR - SYNCED WITH PALETTE) */}
           <div
-            className="sticky top-[52px] sm:top-[57px] z-30 transition-all backdrop-blur-xl border-y shadow-2xs"
+            className="sticky top-[57px] sm:top-[61px] z-30 transition-all backdrop-blur-xl border-y shadow-2xs"
             style={{
               backgroundColor: `${designPalette.galleryBg || (isDarkCanvas ? '#121317' : '#FFFFFF')}F0`,
               borderColor: `${isDarkCanvas && !designPalette.galleryBg ? '#F5F5F7' : '#18181B'}18`,
@@ -4108,7 +4110,7 @@ function GuestSlugGalleryContent() {
         <button
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          className="fixed bottom-16 sm:bottom-6 right-4 sm:right-6 z-40 w-10 h-10 rounded-full bg-white/90 text-zinc-900 shadow-xl border border-black/10 flex items-center justify-center hover:bg-white hover:scale-105 active:scale-95 transition-all cursor-pointer backdrop-blur-md"
+          className={`fixed ${isSelectionMode ? 'bottom-24' : 'bottom-16'} sm:bottom-6 right-4 sm:right-6 z-40 w-10 h-10 rounded-full bg-white/90 text-zinc-900 shadow-xl border border-black/10 flex items-center justify-center hover:bg-white hover:scale-105 active:scale-95 transition-all cursor-pointer backdrop-blur-md`}
           title="Scroll to top"
           aria-label="Scroll to top"
         >

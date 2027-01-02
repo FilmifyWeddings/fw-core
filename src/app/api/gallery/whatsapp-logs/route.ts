@@ -11,10 +11,13 @@ export async function GET(req: NextRequest) {
     const requestedWsId = searchParams.get('workspace_id') || searchParams.get('workspaceId');
     const statusFilter = searchParams.get('status');
     const auth = await resolveRequestUser(req);
+    if (!auth.userId) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
 
     let workspaceId = requestedWsId || auth.userId || null;
 
-    if (!workspaceId && galleryId) {
+    if (galleryId) {
       const { data: gal } = await supabaseAdmin
         .from('event_galleries')
         .select('workspace_id')
@@ -25,6 +28,24 @@ export async function GET(req: NextRequest) {
 
     if (!workspaceId && !galleryId) {
       return NextResponse.json({ success: false, error: 'workspace_id or gallery_id required' }, { status: 400 });
+    }
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(workspaceId || ''));
+    if (!isUuid) {
+      return NextResponse.json({ success: false, error: 'Invalid workspace_id' }, { status: 400 });
+    }
+
+    // Verify ownership or membership unless superadmin
+    if (!auth.isSuperAdmin && workspaceId !== auth.userId) {
+      const { data: member } = await supabaseAdmin
+        .from('workspace_members')
+        .select('workspace_id')
+        .eq('workspace_id', workspaceId)
+        .eq('user_id', auth.userId)
+        .maybeSingle();
+      if (!member) {
+        return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
     }
 
     let query = supabaseAdmin

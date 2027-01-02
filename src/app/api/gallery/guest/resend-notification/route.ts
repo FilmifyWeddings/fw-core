@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
+import { verifyMetaAuth } from '@/lib/meta-auth';
 import { sendGuestGalleryPublishedEmail } from '@/lib/email-service';
 import { resolveOfficialStudioBranding } from '@/lib/gallery/studioBranding';
 import { queueAntiBanGalleryWhatsAppBatch, type GuestDispatchInput } from '@/lib/gallery/whatsappGuestDispatcher';
@@ -27,6 +28,9 @@ export async function POST(req: NextRequest) {
     if (galErr || !gallery) {
       return NextResponse.json({ success: false, error: 'Gallery not found' }, { status: 404 });
     }
+
+    const auth = await verifyMetaAuth(req, gallery.workspace_id);
+    if (!auth.authorized) return auth.errorResponse!;
 
     const workspaceId = gallery.workspace_id || '00000000-0000-0000-0000-000000000000';
     let baseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://studiocore.in').trim();

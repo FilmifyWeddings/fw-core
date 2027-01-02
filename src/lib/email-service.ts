@@ -28,7 +28,7 @@ interface SendEmailOtpParams {
 function createTransporter(port: number, secure: boolean) {
   const host = process.env.SMTP_HOST || 'smtp.hostinger.com';
   const user = process.env.SMTP_USER || process.env.EMAIL_USER || 'support@studiocore.in';
-  const pass = process.env.SMTP_PASS || process.env.EMAIL_PASSWORD || 'Sushant@102310#';
+  const pass = process.env.SMTP_PASS || process.env.EMAIL_PASSWORD || '';
 
   return nodemailer.createTransport({
     host,
@@ -37,9 +37,6 @@ function createTransporter(port: number, secure: boolean) {
     auth: {
       user,
       pass,
-    },
-    tls: {
-      rejectUnauthorized: false,
     },
     connectionTimeout: 6000,
     greetingTimeout: 6000,

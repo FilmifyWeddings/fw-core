@@ -298,6 +298,7 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
         return;
       }
 
+      const wasForceRescan = Boolean(entry.forceFullRescan);
       if (entry.forceFullRescan) {
         entry.scannedSet = new Set<string>();
         entry.forceFullRescan = false;
@@ -306,9 +307,11 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
       }
 
       entry.allPhotos = await fetchAllGalleryPhotosForIndexing(galleryId);
-      for (const p of entry.allPhotos) {
-        if (p.face_count && p.face_count > 0) {
-          entry.scannedSet.add(p.id);
+      if (!wasForceRescan) {
+        for (const p of entry.allPhotos) {
+          if (p.face_count && p.face_count > 0) {
+            entry.scannedSet.add(p.id);
+          }
         }
       }
       entry.initialized = true;
@@ -471,16 +474,46 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
             }
 
             const photoIds = chunk.map((p) => p.id);
-            await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
-            if (allFaceRecords.length > 0) {
-              await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+            let insertOk = true;
+            // Delete existing rows in safe <=100 photo_id batches
+            for (let di = 0; di < photoIds.length; di += 100) {
+              const delSlice = photoIds.slice(di, di + 100);
+              const { error: delErr } = await supabaseAdmin.from('photo_faces').delete().in('photo_id', delSlice);
+              if (delErr) {
+                console.error('[FaceIndexWorker] photo_faces delete error:', delErr.message);
+                insertOk = false;
+                break;
+              }
             }
-            upsertGalleryFacesInCache(
-              galleryId,
-              photoIds,
-              allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
-            );
-            await Promise.all(updatePromises);
+            // Insert embeddings in safe <=200 row chunks so PostgREST never rejects giant JSON payloads
+            if (insertOk && allFaceRecords.length > 0) {
+              for (let fi = 0; fi < allFaceRecords.length; fi += 200) {
+                const faceSlice = allFaceRecords.slice(fi, fi + 200);
+                let { error: insErr } = await supabaseAdmin.from('photo_faces').insert(faceSlice);
+                if (insErr) {
+                  // Single transient retry
+                  await new Promise((r) => setTimeout(r, 400));
+                  const retry = await supabaseAdmin.from('photo_faces').insert(faceSlice);
+                  insErr = retry.error;
+                }
+                if (insErr) {
+                  console.error('[FaceIndexWorker] photo_faces insert error (skipping face_count update):', insErr.message);
+                  insertOk = false;
+                  break;
+                }
+              }
+            }
+            if (insertOk) {
+              upsertGalleryFacesInCache(
+                galleryId,
+                photoIds,
+                allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+              );
+              await Promise.all(updatePromises);
+            } else {
+              // Remove failed chunk from scannedSet so it will be retried cleanly
+              for (const pid of photoIds) entry.scannedSet.delete(pid);
+            }
           }
         }
       }
@@ -556,16 +589,38 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
           }
 
           const photoIds = sub.map((p) => p.id);
-          await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
-          if (allFaceRecords.length > 0) {
-            await supabaseAdmin.from('photo_faces').insert(allFaceRecords);
+          let subInsertOk = true;
+          const { error: subDelErr } = await supabaseAdmin.from('photo_faces').delete().in('photo_id', photoIds);
+          if (subDelErr) {
+            console.error('[FaceIndexWorker] fallback photo_faces delete error:', subDelErr.message);
+            subInsertOk = false;
           }
-          upsertGalleryFacesInCache(
-            galleryId,
-            photoIds,
-            allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
-          );
-          await Promise.all(updatePromises);
+          if (subInsertOk && allFaceRecords.length > 0) {
+            for (let fi = 0; fi < allFaceRecords.length; fi += 200) {
+              const faceSlice = allFaceRecords.slice(fi, fi + 200);
+              let { error: insErr } = await supabaseAdmin.from('photo_faces').insert(faceSlice);
+              if (insErr) {
+                await new Promise((r) => setTimeout(r, 400));
+                const retry = await supabaseAdmin.from('photo_faces').insert(faceSlice);
+                insErr = retry.error;
+              }
+              if (insErr) {
+                console.error('[FaceIndexWorker] fallback photo_faces insert error:', insErr.message);
+                subInsertOk = false;
+                break;
+              }
+            }
+          }
+          if (subInsertOk) {
+            upsertGalleryFacesInCache(
+              galleryId,
+              photoIds,
+              allFaceRecords.map((r) => ({ photoId: r.photo_id, embedding: r.embedding }))
+            );
+            await Promise.all(updatePromises);
+          } else {
+            for (const pid of photoIds) entry.scannedSet.delete(pid);
+          }
         })
       );
     }
@@ -576,8 +631,8 @@ async function processOneRoundRobinTurn(entry: RoundRobinEntry): Promise<void> {
     const remainingAfter = Math.max(0, pendingPhotos.length - chunk.length);
     const doneNow = Math.max(0, totalPhotos - remainingAfter);
 
-    // Progressive guest re-match every ~800 newly scanned photos
-    if (entry.newlyScannedInRun > 0 && entry.newlyScannedInRun % 800 < CHUNK_SIZE) {
+    // Progressive guest re-match every ~800 newly scanned photos (works for both 32 and 320 chunk sizes)
+    if (entry.newlyScannedInRun > 0 && (entry.newlyScannedInRun % 800) < Math.max(CHUNK_SIZE, chunk.length)) {
       rematchRegisteredGuestsForGallery(galleryId).catch(() => {});
     }
 

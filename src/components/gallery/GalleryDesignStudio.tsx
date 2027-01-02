@@ -871,7 +871,7 @@ interface GalleryDesignStudioProps {
   photos?: any[];
   isGlobalDefault?: boolean;
   isStandalonePage?: boolean;
-  onSaveSuccess?: () => void;
+  onSaveSuccess?: (savedDesign?: any) => void;
   onUpdateGallery?: (updated: any) => void;
 }
 
@@ -1250,6 +1250,7 @@ export default function GalleryDesignStudio({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            workspace_id: gallery?.workspace_id || undefined,
             settings: {
               gallery_design: safeDesign,
             },
@@ -1258,6 +1259,7 @@ export default function GalleryDesignStudio({
 
         const json = await res.json();
         if (!json.success) throw new Error(json.error || 'Failed to save global design');
+        if (onSaveSuccess) onSaveSuccess(safeDesign);
         showToast('Default gallery design saved for all events!', 'success');
       } else {
         if (!gallery?.id) throw new Error('Missing Gallery ID');

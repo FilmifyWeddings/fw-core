@@ -64,14 +64,17 @@ export function DownloadSelectionModal({
 
   const calculateSelectedCount = () => {
     if (downloadMode === 'all') return totalPhotosCount;
+    if (selectedIds.size === 0) return 0;
     let count = 0;
+    let hasKnownCounts = false;
     collections.forEach((col) => {
       if (selectedIds.has(col.id)) {
+        if (typeof col.photo_count === 'number') hasKnownCounts = true;
         count += col.photo_count || 0;
       }
     });
-    // Fallback if photo_count is 0 or undefined on sub-events
-    return count > 0 ? count : totalPhotosCount;
+    // Only fall back to totalPhotosCount when sub-events have no photo_count metadata at all
+    return hasKnownCounts ? count : totalPhotosCount;
   };
 
   const selectedCount = calculateSelectedCount();

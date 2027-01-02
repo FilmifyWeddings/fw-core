@@ -226,11 +226,15 @@ function StrictZeroKnowledgeGuestContent() {
         } catch (_) {}
 
         // Fetch Full Photos
-        const pRes = await fetch(`/api/gallery/photos?gallery_id=${gal.id}`);
-        const pJson = await pRes.json();
-        if (pJson.success && Array.isArray(pJson.photos)) {
-          setFullPhotos(pJson.photos);
-        }
+        try {
+          const pRes = await fetch(`/api/gallery/photos?gallery_id=${gal.id}`);
+          if (pRes.ok) {
+            const pJson = await pRes.json();
+            if (pJson.success && Array.isArray(pJson.photos)) {
+              setFullPhotos(pJson.photos);
+            }
+          }
+        } catch (_) {}
 
         // Fetch People Clusters
         try {
@@ -291,7 +295,7 @@ function StrictZeroKnowledgeGuestContent() {
               body: JSON.stringify({
                 gallery_id: gallery.id,
                 embedding: g.face_embedding,
-                threshold: 0.40,
+                threshold: 0.36,
               }),
             });
             const matchJson = await matchRes.json();
@@ -434,7 +438,7 @@ function StrictZeroKnowledgeGuestContent() {
           galleryId: gallery.id,
           query_embedding: regJson?.embedding || undefined,
           selfieBase64: regJson?.embedding ? undefined : data.selfieBase64,
-          threshold: 0.40,
+          threshold: 0.36,
         }),
       });
 
@@ -511,7 +515,7 @@ function StrictZeroKnowledgeGuestContent() {
             body: JSON.stringify({
               gallery_id: gallery.id,
               embedding: gJson.guest.face_embedding,
-              threshold: 0.40,
+              threshold: 0.36,
             }),
           });
           const mJson = await mRes.json();
@@ -533,8 +537,9 @@ function StrictZeroKnowledgeGuestContent() {
     try {
       const targetKey = photo.preview_key || photo.original_key || photo.preview_url;
       const cleanName = (photo.preview_key || photo.original_key || '').split('/').pop()?.replace(/^\d+_[a-z0-9]+_/, '') || `photo_${photo.id.slice(0, 8)}.webp`;
+      const gidParam = gallery?.id ? `&gallery_id=${encodeURIComponent(gallery.id)}` : '';
       const res = await fetch(
-        `/api/gallery/download-url?key=${encodeURIComponent(targetKey)}&name=${encodeURIComponent(cleanName || 'photo.webp')}`
+        `/api/gallery/download-url?key=${encodeURIComponent(targetKey)}&name=${encodeURIComponent(cleanName || 'photo.webp')}${gidParam}`
       );
       const json = await res.json();
       if (json.success && json.downloadUrl) {
@@ -546,12 +551,13 @@ function StrictZeroKnowledgeGuestContent() {
         link.click();
         document.body.removeChild(link);
       } else {
-        const fallbackUrl = `/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1&name=${encodeURIComponent(cleanName || 'photo.webp')}`;
+        const fallbackUrl = `/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1&name=${encodeURIComponent(cleanName || 'photo.webp')}${gidParam}`;
         window.open(fallbackUrl, '_blank');
       }
     } catch (_) {
       const targetKey = photo.preview_key || photo.original_key || photo.preview_url;
-      window.open(`/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1`, '_blank');
+      const gidParam = gallery?.id ? `&gallery_id=${encodeURIComponent(gallery.id)}` : '';
+      window.open(`/api/gallery/image?key=${encodeURIComponent(targetKey)}&download=1${gidParam}`, '_blank');
     } finally {
       setDownloadingId(null);
     }
@@ -584,11 +590,11 @@ function StrictZeroKnowledgeGuestContent() {
   }, [fullPhotos, selectedCollectionId]);
 
   const activeFullPhotos = useMemo(() => {
-    if (isPrivilegedMode && isUnlocked) {
+    if ((isPrivilegedMode && isUnlocked) || guestActiveTab === 'all') {
       return targetFullPhotos;
     }
     return matchedPhotos;
-  }, [isPrivilegedMode, isUnlocked, targetFullPhotos, matchedPhotos]);
+  }, [isPrivilegedMode, isUnlocked, guestActiveTab, targetFullPhotos, matchedPhotos]);
 
   const displayedPrivilegedPhotos = useMemo(() => {
     return targetFullPhotos.slice(0, visibleFullCount);

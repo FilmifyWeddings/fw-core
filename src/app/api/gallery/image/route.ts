@@ -93,7 +93,20 @@ export async function GET(req: NextRequest) {
       let outBuffer: Buffer = driveObj.buffer;
       let outContentType = driveObj.contentType || 'image/jpeg';
 
-      if (shouldConvertToJpg && !outContentType.includes('jpeg') && !outContentType.includes('jpg')) {
+      let wmApplied = false;
+      if (isDownload) {
+        const galleryIdParam = searchParams.get('gallery_id');
+        if (galleryIdParam) {
+          const wmCfg = await getGalleryWatermarkConfig(galleryIdParam);
+          if (wmCfg?.watermarkEnabled) {
+            outBuffer = await applyWatermarkToBuffer(outBuffer, wmCfg);
+            outContentType = 'image/jpeg';
+            wmApplied = true;
+          }
+        }
+      }
+
+      if (!wmApplied && shouldConvertToJpg && !outContentType.includes('jpeg') && !outContentType.includes('jpg')) {
         try {
           const sharp = (await import('sharp')).default;
           outBuffer = await sharp(outBuffer)
@@ -107,22 +120,13 @@ export async function GET(req: NextRequest) {
       headers.set('Content-Type', outContentType);
       headers.set('Content-Length', String(outBuffer.length));
       headers.set('Access-Control-Allow-Origin', '*');
-      if (driveEtag) headers.set('ETag', driveEtag);
+      if (driveEtag) headers.set('ETag', shouldConvertToJpg ? driveEtag.replace(/"$/, '-jpg"') : driveEtag);
 
       if (isDownload) {
-        const galleryIdParam = searchParams.get('gallery_id');
-        if (galleryIdParam) {
-          const wmCfg = await getGalleryWatermarkConfig(galleryIdParam);
-          if (wmCfg?.watermarkEnabled) {
-            outBuffer = await applyWatermarkToBuffer(outBuffer, wmCfg);
-            outContentType = 'image/jpeg';
-          }
-        }
         let dlName = searchParams.get('name') || parsedDrive?.filename || 'photo.jpg';
         if (shouldConvertToJpg && !/\.jpe?g$/i.test(dlName)) {
           dlName = dlName.replace(/\.[a-z0-9]+$/i, '') + '.jpg';
         }
-        headers.set('Content-Length', String(outBuffer.length));
         headers.set('Content-Disposition', `attachment; filename="${dlName.replace(/["\r\n]/g, '').trim()}"`);
       } else {
         headers.set('Cache-Control', 'public, max-age=31536000, s-maxage=31536000, immutable');
@@ -229,16 +233,11 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Fallback: If direct stream not possible, fallback to presigned URL
+    // If all S3 probes failed, cache the 404 briefly so we stop hammering B2
     if (!s3Response || !s3Response.Body) {
-      try {
-        const signedUrl = await getGalleryPresignedDownloadUrl(cleanKey, 7200);
-        return NextResponse.redirect(signedUrl, { status: 307 });
-      } catch (_) {
-        if (notFoundKeyCache.size > 2000) notFoundKeyCache.clear();
-        notFoundKeyCache.set(cleanKey, Date.now());
-        return new NextResponse('Image not found', { status: 404 });
-      }
+      if (notFoundKeyCache.size > 2000) notFoundKeyCache.clear();
+      notFoundKeyCache.set(cleanKey, Date.now());
+      return new NextResponse('Image not found', { status: 404 });
     }
 
     const isDownload = searchParams.get('download') === '1';
@@ -264,22 +263,41 @@ export async function GET(req: NextRequest) {
 
     let contentType = s3Response.ContentType || (cleanKey.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
 
-    // On-the-fly True JPG Transcoding (Preserves 100% original high resolution and sharpness)
-    if (shouldConvertToJpg) {
+    const toBufferFromBody = async (body: any): Promise<Buffer> => {
+      if (body instanceof Buffer) return body;
+      if (body instanceof Uint8Array) return Buffer.from(body);
+      const chunks: Buffer[] = [];
+      for await (const chunk of body) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      return Buffer.concat(chunks);
+    };
+
+    // Apply watermark first (single encode) so we never double-transcode JPEG lossily
+    let s3WmApplied = false;
+    if (isDownload) {
+      const galleryIdParam = searchParams.get('gallery_id');
+      if (galleryIdParam) {
+        const wmCfg = await getGalleryWatermarkConfig(galleryIdParam);
+        if (wmCfg?.watermarkEnabled) {
+          const buf = await toBufferFromBody(responseBody);
+          const wmBuf = await applyWatermarkToBuffer(buf, wmCfg);
+          if (wmBuf !== buf) {
+            responseBody = wmBuf;
+            contentType = 'image/jpeg';
+            s3WmApplied = true;
+          } else {
+            responseBody = buf;
+          }
+        }
+      }
+    }
+
+    // On-the-fly True JPG Transcoding (skipped if watermark already encoded JPEG)
+    if (!s3WmApplied && shouldConvertToJpg) {
       try {
         const sharp = (await import('sharp')).default;
-        let inputBuffer: Buffer;
-        if (responseBody instanceof Buffer) {
-          inputBuffer = responseBody;
-        } else if (responseBody instanceof Uint8Array) {
-          inputBuffer = Buffer.from(responseBody);
-        } else {
-          const chunks: Buffer[] = [];
-          for await (const chunk of responseBody) {
-            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-          }
-          inputBuffer = Buffer.concat(chunks);
-        }
+        const inputBuffer = await toBufferFromBody(responseBody);
 
         // Convert to high-quality JPEG (Full 4:4:4 chroma subsampling for crisp details)
         const jpegBuffer = await sharp(inputBuffer)
@@ -302,35 +320,11 @@ export async function GET(req: NextRequest) {
     }
 
     if (isDownload) {
-      const galleryIdParam = searchParams.get('gallery_id');
-      if (galleryIdParam) {
-        const wmCfg = await getGalleryWatermarkConfig(galleryIdParam);
-        if (wmCfg?.watermarkEnabled) {
-          let buf: Buffer;
-          if (responseBody instanceof Buffer) {
-            buf = responseBody;
-          } else {
-            const chunks: Uint8Array[] = [];
-            const reader = (responseBody as ReadableStream).getReader();
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (value) chunks.push(value);
-            }
-            buf = Buffer.concat(chunks);
-          }
-          responseBody = await applyWatermarkToBuffer(buf, wmCfg);
-          contentType = 'image/jpeg';
-          headers.set('Content-Type', contentType);
-          headers.set('Content-Length', String(responseBody.length));
-        }
-      }
       let downloadFilename = searchParams.get('name') || cleanKey.split('/').pop() || 'photo.jpg';
       if (shouldConvertToJpg) {
-        downloadFilename = downloadFilename.replace(/\.webp$/i, '.jpg');
-        if (!downloadFilename.toLowerCase().endsWith('.jpg') && !downloadFilename.toLowerCase().endsWith('.jpeg')) {
-          downloadFilename += '.jpg';
-        }
+        downloadFilename = /\.[a-z0-9]{2,5}$/i.test(downloadFilename)
+          ? downloadFilename.replace(/\.[a-z0-9]{2,5}$/i, '.jpg')
+          : `${downloadFilename}.jpg`;
       }
       const safeFilename = downloadFilename.replace(/["\r\n]/g, '').trim();
       headers.set('Content-Disposition', `attachment; filename="${safeFilename}"`);

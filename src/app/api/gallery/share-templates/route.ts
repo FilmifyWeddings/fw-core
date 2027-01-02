@@ -12,8 +12,8 @@ export async function GET(req: NextRequest) {
     const auth = await verifyMetaAuth(req, reqWsId);
     if (!auth.authorized) return auth.errorResponse!;
 
-    const workspaceId = reqWsId || auth.workspaceId || auth.userId;
-    if (!workspaceId) {
+    const workspaceId = (auth.workspaceId && auth.workspaceId !== 'all') ? auth.workspaceId : auth.userId;
+    if (!workspaceId || workspaceId === 'all') {
       return NextResponse.json({ success: true, templates: { ...DEFAULT_GALLERY_SHARE_TEMPLATES } });
     }
 
@@ -52,17 +52,17 @@ export async function PUT(req: NextRequest) {
     const auth = await verifyMetaAuth(req, reqWsId);
     if (!auth.authorized) return auth.errorResponse!;
 
-    const workspaceId = reqWsId || auth.workspaceId || auth.userId;
-    if (!workspaceId) {
+    const workspaceId = (auth.workspaceId && auth.workspaceId !== 'all') ? auth.workspaceId : auth.userId;
+    if (!workspaceId || workspaceId === 'all') {
       return NextResponse.json({ success: false, error: 'workspace_id required' }, { status: 400 });
     }
 
     const templates = body.templates || body;
     const row = {
       workspace_id: workspaceId,
-      guest_template: String(templates.guest ?? DEFAULT_GALLERY_SHARE_TEMPLATES.guest),
-      full_template: String(templates.full ?? DEFAULT_GALLERY_SHARE_TEMPLATES.full),
-      selection_template: String(templates.selection ?? DEFAULT_GALLERY_SHARE_TEMPLATES.selection),
+      guest_template: typeof templates.guest === 'string' ? templates.guest.slice(0, 4000) : DEFAULT_GALLERY_SHARE_TEMPLATES.guest,
+      full_template: typeof templates.full === 'string' ? templates.full.slice(0, 4000) : DEFAULT_GALLERY_SHARE_TEMPLATES.full,
+      selection_template: typeof templates.selection === 'string' ? templates.selection.slice(0, 4000) : DEFAULT_GALLERY_SHARE_TEMPLATES.selection,
       updated_at: new Date().toISOString(),
     };
 

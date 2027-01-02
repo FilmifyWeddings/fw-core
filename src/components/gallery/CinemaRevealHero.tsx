@@ -229,13 +229,21 @@ export default function CinemaRevealHero({
           </div>
         )}
 
-        {/* Subtle Scroll Cue (visible only while small box is centered) */}
-        {progress < 0.25 && (
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5 text-zinc-500 pointer-events-none">
-            <span className="text-[8.5px] font-mono uppercase tracking-[0.24em]">
-              Scroll to Reveal
-            </span>
-            <ArrowDown className="w-3.5 h-3.5 opacity-60 animate-bounce" />
+        {/* Subtle Scroll Cue or Immediate Action (visible before Stage 2 reveal) */}
+        {revealP <= 0.01 && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2">
+            {footerAction ? (
+              <div className="pointer-events-auto">{footerAction}</div>
+            ) : (
+              progress < 0.25 && (
+                <div className="flex flex-col items-center gap-1.5 text-zinc-500 pointer-events-none">
+                  <span className="text-[8.5px] font-mono uppercase tracking-[0.24em]">
+                    Scroll to Reveal
+                  </span>
+                  <ArrowDown className="w-3.5 h-3.5 opacity-60 animate-bounce" />
+                </div>
+              )
+            )}
           </div>
         )}
       </div>
